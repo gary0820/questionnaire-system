@@ -24,8 +24,11 @@ public class ExamLoginVO {
     /** student / teacher / principal */
     private String audience;
 
-    /** 应填问卷编号 */
+    /** 本次要答的问卷编号 —— 用户选的，不是 roster.quiz_code */
     private String quizCode;
+
+    /** 问卷显示名，如「小学问卷」—— 首页身份卡直接显示它，不用前端再查一次 */
+    private String quizName;
 
     private String schoolCode;
     private String schoolName;

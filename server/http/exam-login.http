@@ -1,57 +1,100 @@
 ### ============================================================
-### 阶段 2.1 答卷端登录验收（IntelliJ IDEA 里点绿色三角逐个跑）
-### 前提：后端已启动在 8190，Redis 已启动，roster 里有 test_data_scope.sql 那 8 条名单
-### 预期速查：① 成功 / ② 姓名错 / ③ 学号不存在 / ④ 空格容忍 / ⑤ 停用账号 / ⑥ 端隔离
+### 阶段 3.1 答卷端登录验收（IntelliJ IDEA 里点绿色三角逐个跑）
+### 前提：
+###   1. 后端已启动在 8190，Redis 已启动
+###   2. 已执行 sql/test_data_scope.sql（8 条学生名单）
+###   3. 已执行 sql/test_data_exam.sql（13 套问卷 + 5 个教师/校长账号）
+### 预期速查：① 选项列表 / ② 小学登录 / ③ 初中登录 / ④ 跨身份被拒
+###          ⑤ 跨学段被拒 / ⑥ 账号不存在 / ⑦ 问卷已下线 / ⑧ 端隔离
 ### ============================================================
 
-### ① 正确：学号 gy001_s01 + 姓名 张伟 → code=0，data.token 有值
+### ① 登录页选项（免登录）→ code=0，7 组，草稿 test99 不出现
+###    预期顺序：小学生(2) → 初中生(2) → 小学老师(4) → 初中老师(2)
+###              → 小学校长(1) → 初中校长(1) → 学校(1)
+GET http://localhost:8190/api/exam/questionnaires
+
+### ② 小学账号答小学卷 → code=0
+###    gy002_s01 王芳，五年级 → 学段 primary，选 test11（student/primary）对得上
 POST http://localhost:8190/api/exam/login
 Content-Type: application/json
 
 {
-  "username": "gy001_s01",
-  "realName": "张伟"
+  "quizCode": "test11",
+  "username": "gy002_s01"
 }
 
-### ② 姓名不对 → code=401，"学号或姓名不正确，请核对后重试"
+### ③ 初中账号答初中卷 → code=0
+###    gy001_s01 张伟，八年级 → 学段 junior，选 test21（student/junior）
 POST http://localhost:8190/api/exam/login
 Content-Type: application/json
 
 {
-  "username": "gy001_s01",
-  "realName": "李四"
+  "quizCode": "test21",
+  "username": "gy001_s01"
 }
 
-### ③ 学号不存在 → code=401，话术必须和 ② 一模一样（不能让人试出学号是否存在）
+### ④ 跨身份：学生账号选老师卷 → code=403，"该账号不能填写这类问卷，请重新选择"
 POST http://localhost:8190/api/exam/login
 Content-Type: application/json
 
 {
-  "username": "gy999_s99",
-  "realName": "张伟"
+  "quizCode": "test31",
+  "username": "gy002_s01"
 }
 
-### ④ 姓名带空格和全角空格 → 仍然成功（验证 normalizeName 生效）
-###    注意 "张 伟" 中间是普通空格，"张　伟" 是全角空格，两种都试
+### ⑤ 跨学段：五年级学生选初中卷 → code=403，"所选问卷与账号所在学段不符，请重新选择"
 POST http://localhost:8190/api/exam/login
 Content-Type: application/json
 
 {
-  "username": "gy001_s01",
-  "realName": "  张 伟  "
+  "quizCode": "test21",
+  "username": "gy002_s01"
 }
 
-### ⑤ 空姓名 → code=400，"姓名不能为空"（@NotBlank 拦下，不进 Service）
+### ⑥ 账号不存在 → code=401，"账号不存在，请检查后重试"
 POST http://localhost:8190/api/exam/login
 Content-Type: application/json
 
 {
-  "username": "gy001_s01",
-  "realName": ""
+  "quizCode": "test11",
+  "username": "gy999_s99"
 }
 
-### ⑥ 端隔离：把 ① 拿到的 token 粘到下面，访问后台名单接口
+### ⑦ 草稿问卷（test99 status=0）→ code≠0，"所选问卷不存在或已下线，请刷新页面后重试"
+###    这条验证「未发布的问卷学生选不到」，也防住手改参数硬登
+POST http://localhost:8190/api/exam/login
+Content-Type: application/json
+
+{
+  "quizCode": "test99",
+  "username": "gy002_s01"
+}
+
+### ⑧ 空问卷编号 → code=400，"请选择问卷类型"（@NotBlank 拦下，不进 Service）
+POST http://localhost:8190/api/exam/login
+Content-Type: application/json
+
+{
+  "quizCode": "",
+  "username": "gy002_s01"
+}
+
+### ⑨ 教师登录 → code=0，quizName = 小学科学教师问卷
+###    gy002_t01 钱老师，五年级 → primary，选 test32
+POST http://localhost:8190/api/exam/login
+Content-Type: application/json
+
+{
+  "quizCode": "test32",
+  "username": "gy002_t01"
+}
+
+### ⑩ 刷新恢复：把 ② 拿到的 token 粘到下面 → code=0，quizCode=test11，quizName=小学学生问卷
+GET http://localhost:8190/api/exam/me
+Authorization: Bearer 把②的token粘到这里
+
+### ⑪ 端隔离：学生 token 访问后台名单接口
 ###    预期 code=403，"该账号只能用于答卷，不能访问管理端"
-###    如果这里返回了名单数据 —— 说明拦截器的隔离没生效，必须回头查
+###    如果这里返回了名单数据 —— 说明拦截器隔离没生效，必须回头查
 GET http://localhost:8190/api/roster/page?pageNo=1&size=10
-Authorization: Bearer 把①的token粘到这里
+Authorization: Bearer 把②的token粘到这里

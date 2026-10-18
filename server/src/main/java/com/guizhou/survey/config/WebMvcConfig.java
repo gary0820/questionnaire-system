@@ -25,6 +25,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .excludePathPatterns(
                         "/api/auth/login",   // 后台登录本身当然不能要求先登录
                         "/api/exam/login",   // 答卷端登录同理：这时候还没 token
+                        // 问卷选项列表也得豁免：登录页要先渲染级联选择器，学生才点得到登录按钮。
+                        // 里面只有问卷编号和名称，不含任何学生数据，公开无风险。
+                        "/api/exam/questionnaires",
                         // 登出也必须豁免：它要做的事就是「让这个 token 失效」。
                         // 如果要求「先登录才能登出」，token 一旦过期，再点退出就是 401，
                         // 前端会误以为又出了别的问题 —— 而这时最该做的就是安静地清干净。

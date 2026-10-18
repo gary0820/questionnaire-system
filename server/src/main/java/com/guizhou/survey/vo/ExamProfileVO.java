@@ -22,8 +22,16 @@ public class ExamProfileVO {
     /** student / teacher / principal */
     private String audience;
 
-    /** 应填问卷编号 */
+    /**
+     * 本次要答的问卷编号。
+     *
+     * <p>注意它来自**会话**（登录时用户选的那套），不是 roster.quiz_code ——
+     * 一个人可能有多套问卷可答，roster 里那个字段只是"应填问卷"的建议值。
+     */
     private String quizCode;
+
+    /** 问卷显示名。问卷被下线/删除后为 null，前端降级显示 quizCode */
+    private String quizName;
 
     private String schoolCode;
     private String schoolName;

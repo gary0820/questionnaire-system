@@ -23,13 +23,16 @@ export default new Vuex.Store({
     /** 应填问卷编号 —— 后面进答题页要拿它去拉题目 */
     quizCode: state => (state.profile ? state.profile.quizCode : ''),
 
-    /** 学生 / 教师 / 校长 */
+    /** 问卷显示名 —— 首页优先显示它，问卷被下线时前端降级用 quizCode */
+    quizName: state => (state.profile ? state.profile.quizName : ''),
+
+    /** 学生 / 教师 / 校长 / 学校 */
     audienceText: state => {
       const p = state.profile
       if (!p) {
         return ''
       }
-      const labels = { student: '学生', teacher: '教师', principal: '校长' }
+      const labels = { student: '学生', teacher: '教师', principal: '校长', school: '学校' }
       return labels[p.audience] || p.audience || ''
     },
 

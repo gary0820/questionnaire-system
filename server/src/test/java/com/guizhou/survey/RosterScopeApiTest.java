@@ -1,10 +1,13 @@
 package com.guizhou.survey;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.guizhou.survey.common.JwtUtils;
 import com.guizhou.survey.common.LoginUser;
 import com.guizhou.survey.common.RedisKeys;
 import com.guizhou.survey.common.UserContext;
+import com.guizhou.survey.entity.Roster;
+import com.guizhou.survey.mapper.RosterMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,13 +34,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 那个测"条件拼得对不对"（纯单元、不连库）；这个测"接口真的只返回本辖区"
  * （起 Spring、连 MySQL、连 Redis、过拦截器、走分页插件）。
  *
- * <p>⚠️ 前提：库里要有 1.4 的验收数据（由 {@code sql\test_data_scope.sql} 插入）：
- * <pre>
- *   贵阳市 云岩区 2 人 ｜ 贵阳市 南明区 2 人
- *   遵义市 红花岗区 2 人 ｜ 遵义市 播州区 1 人
- *   毕节市 七星关区 1 人        合计 8 人
- * </pre>
- * 数据被改动后，本类的总数断言要跟着改。
+ * <p>⚠️ 前提：库里要有 1.4 的验收数据（由 {@code sql\test_data_scope.sql} 插入）。
+ *
+ * <p>但断言里**不写死人数**（原先是 8 / 4 / 2 / 3），期望值一律从库里现算。
+ * 原因：名单是业务数据，每加一个人——比如答卷端要补教师、校长账号——
+ * 写死人数的那几条就会红，而红的原因跟"权限过滤"一点关系都没有。
+ * 这种测试红几次之后就没人看了，等于自己废掉了。
+ * 真正要守住的断言是 {@code everyItem(is("贵阳市"))} 那几条：
+ * "返回的每一条都在本辖区"，这个才跟权限有关。
  *
  * <p>身份怎么造：不走登录接口，直接 jwt + 往 Redis 写会话 ——
  * 因为这里要测的是"拦截器之后的权限"，不是"密码校验"。
@@ -56,9 +60,24 @@ class RosterScopeApiTest {
     private StringRedisTemplate redis;
     @Autowired
     private ObjectMapper objectMapper;
+    @Autowired
+    private RosterMapper rosterMapper;
 
     /** 本用例造出来的 token，测完统一删掉，别在 Redis 里留垃圾 */
     private final List<String> tokens = new ArrayList<>();
+
+    /**
+     * 现算期望值：库里符合条件的名单条数。
+     *
+     * <p>city / county 传 null 表示不限，与接口的过滤参数语义一致。
+     */
+    private int countRoster(String city, String county) {
+        LambdaQueryWrapper<Roster> w = new LambdaQueryWrapper<>();
+        w.eq(city != null, Roster::getCity, city);
+        w.eq(county != null, Roster::getCounty, county);
+        // selectCount 返回 Long，jsonPath 里 total 被解析成 Integer，不转会永远不相等
+        return Math.toIntExact(rosterMapper.selectCount(w));
+    }
 
     private String loginAs(String role, String scopeType, String scopeValue) throws Exception {
         String token = jwtUtils.generate(900L, "tester", role);
@@ -80,54 +99,54 @@ class RosterScopeApiTest {
     }
 
     @Test
-    @DisplayName("管理员（全省）→ 8 条全看得见")
+    @DisplayName("管理员（全省）→ 看得见全部名单")
     void adminSeesAll() throws Exception {
         String t = loginAs("admin", "province", "");
-        mockMvc.perform(get(URL).param("size", "20").header("Authorization", "Bearer " + t))
+        mockMvc.perform(get(URL).param("size", "100").header("Authorization", "Bearer " + t))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data.total").value(8));
+                .andExpect(jsonPath("$.data.total").value(countRoster(null, null)));
     }
 
     @Test
-    @DisplayName("市级账号 → 只有贵阳市 4 条，且每条都是贵阳市")
+    @DisplayName("市级账号 → 只有本市的，且每条都是该市")
     void citySeesOwnCity() throws Exception {
         String t = loginAs("viewer", "city", "贵阳市");
-        mockMvc.perform(get(URL).param("size", "20").header("Authorization", "Bearer " + t))
-                .andExpect(jsonPath("$.data.total").value(4))
+        mockMvc.perform(get(URL).param("size", "100").header("Authorization", "Bearer " + t))
+                .andExpect(jsonPath("$.data.total").value(countRoster("贵阳市", null)))
                 .andExpect(jsonPath("$.data.records[*].city", everyItem(is("贵阳市"))));
     }
 
     @Test
-    @DisplayName("区级账号 → 只有云岩区 2 条")
+    @DisplayName("区级账号 → 只有本区县的")
     void countySeesOwnCounty() throws Exception {
         String t = loginAs("viewer", "county", "云岩区");
-        mockMvc.perform(get(URL).param("size", "20").header("Authorization", "Bearer " + t))
-                .andExpect(jsonPath("$.data.total").value(2))
+        mockMvc.perform(get(URL).param("size", "100").header("Authorization", "Bearer " + t))
+                .andExpect(jsonPath("$.data.total").value(countRoster(null, "云岩区")))
                 .andExpect(jsonPath("$.data.records[*].county", everyItem(is("云岩区"))));
     }
 
     @Test
-    @DisplayName("★核心：区级账号手工传 city=遵义市 → 结果一条都不变，还是云岩区 2 条")
+    @DisplayName("★核心：区级账号手工传 city=遵义市 → 结果一条都不变，还是本区县")
     void countyCannotEscapeByParam() throws Exception {
         String t = loginAs("viewer", "county", "云岩区");
         mockMvc.perform(get(URL)
-                        .param("size", "20")
+                        .param("size", "100")
                         .param("city", "遵义市")        // 越权尝试：想看别的市
                         .header("Authorization", "Bearer " + t))
-                .andExpect(jsonPath("$.data.total").value(2))
+                .andExpect(jsonPath("$.data.total").value(countRoster(null, "云岩区")))
                 .andExpect(jsonPath("$.data.records[*].county", everyItem(is("云岩区"))));
     }
 
     @Test
-    @DisplayName("对照：同样的 city 参数，管理员能用它收窄 → 遵义市 3 条")
+    @DisplayName("对照：同样的 city 参数，管理员能用它收窄")
     void adminCanNarrowByParam() throws Exception {
         String t = loginAs("admin", "province", "");
         mockMvc.perform(get(URL)
-                        .param("size", "20")
+                        .param("size", "100")
                         .param("city", "遵义市")
                         .header("Authorization", "Bearer " + t))
-                .andExpect(jsonPath("$.data.total").value(3))
+                .andExpect(jsonPath("$.data.total").value(countRoster("遵义市", null)))
                 .andExpect(jsonPath("$.data.records[*].city", everyItem(is("遵义市"))));
     }
 

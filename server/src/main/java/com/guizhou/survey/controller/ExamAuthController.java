@@ -6,8 +6,11 @@ import com.guizhou.survey.service.AuthService;
 import com.guizhou.survey.service.ExamAuthService;
 import com.guizhou.survey.vo.ExamLoginVO;
 import com.guizhou.survey.vo.ExamProfileVO;
+import com.guizhou.survey.vo.ExamQuestionnaireGroupVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+
+import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -40,6 +43,20 @@ public class ExamAuthController {
     @PostMapping("/login")
     public Result<ExamLoginVO> login(@Valid @RequestBody ExamLoginRequest request) {
         return Result.ok(examAuthService.login(request));
+    }
+
+    /**
+     * 登录页级联选择器的选项。
+     *
+     * <p>⚠️ 这个接口必须免登录（见 WebMvcConfig 豁免列表）—— 学生还没 token 就要先选它。
+     *
+     * <p>它返回的是一棵两级树：一级是「身份 + 学段」（小学生 / 初中老师 …），
+     * 二级是该组的问卷列表。**两级全部来自 database，前端一行硬编码都没有**：
+     * 后台加一套问卷 → 这里自动多一个选项，前端不用改、不用重新发版。
+     */
+    @GetMapping("/questionnaires")
+    public Result<List<ExamQuestionnaireGroupVO>> questionnaires() {
+        return Result.ok(examAuthService.groups());
     }
 
     /**

@@ -13,10 +13,10 @@
         <div slot="header" class="card-title">答卷信息</div>
 
         <el-descriptions :column="2" size="medium" :colon="false">
-          <el-descriptions-item label="学号">{{ profile.username }}</el-descriptions-item>
-          <el-descriptions-item label="姓名">{{ profile.realName }}</el-descriptions-item>
+          <el-descriptions-item label="账号">{{ profile.username }}</el-descriptions-item>
+          <el-descriptions-item label="姓名">{{ profile.realName || '—' }}</el-descriptions-item>
           <el-descriptions-item label="身份">{{ audienceText }}</el-descriptions-item>
-          <el-descriptions-item label="问卷编号">{{ profile.quizCode }}</el-descriptions-item>
+          <el-descriptions-item label="问卷">{{ profile.quizName || profile.quizCode || '—' }}</el-descriptions-item>
           <el-descriptions-item label="学校">{{ profile.schoolName || '—' }}</el-descriptions-item>
           <el-descriptions-item label="年级">{{ profile.grade || '—' }}</el-descriptions-item>
         </el-descriptions>
