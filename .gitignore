@@ -1,0 +1,30 @@
+# ---------- 构建产物 ----------
+target/
+dist/
+node_modules/
+
+# ---------- IDE ----------
+.idea/
+*.iml
+# VSCode：子工程里的推荐插件配置（Vetur）按需保留，
+# 但个人的 settings.json 不该跟着仓库走
+.vscode/
+
+# ---------- 日志与临时文件 ----------
+*.log
+logs/
+hs_err_pid*
+replay_pid*
+
+# ---------- 端到端测试输出 ----------
+# 每次跑都会重写，提交进来只是噪声；要留档的话放 docs/screens 那边
+**/e2e/result.txt
+
+# ---------- 系统垃圾 ----------
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ---------- 本地环境覆盖 ----------
+.env.local
+.env.*.local

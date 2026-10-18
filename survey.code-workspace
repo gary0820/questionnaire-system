@@ -1,0 +1,10 @@
+{
+  "folders": [
+    { "name": "答题端 · exam-web (8090)", "path": "exam-web" },
+    { "name": "管理端 · admin-web (8091)", "path": "admin-web" }
+  ],
+  "settings": {
+    "editor.tabSize": 2,
+    "files.eol": "\n"
+  }
+}

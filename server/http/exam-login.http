@@ -1,0 +1,57 @@
+### ============================================================
+### 阶段 2.1 答卷端登录验收（IntelliJ IDEA 里点绿色三角逐个跑）
+### 前提：后端已启动在 8190，Redis 已启动，roster 里有 test_data_scope.sql 那 8 条名单
+### 预期速查：① 成功 / ② 姓名错 / ③ 学号不存在 / ④ 空格容忍 / ⑤ 停用账号 / ⑥ 端隔离
+### ============================================================
+
+### ① 正确：学号 gy001_s01 + 姓名 张伟 → code=0，data.token 有值
+POST http://localhost:8190/api/exam/login
+Content-Type: application/json
+
+{
+  "username": "gy001_s01",
+  "realName": "张伟"
+}
+
+### ② 姓名不对 → code=401，"学号或姓名不正确，请核对后重试"
+POST http://localhost:8190/api/exam/login
+Content-Type: application/json
+
+{
+  "username": "gy001_s01",
+  "realName": "李四"
+}
+
+### ③ 学号不存在 → code=401，话术必须和 ② 一模一样（不能让人试出学号是否存在）
+POST http://localhost:8190/api/exam/login
+Content-Type: application/json
+
+{
+  "username": "gy999_s99",
+  "realName": "张伟"
+}
+
+### ④ 姓名带空格和全角空格 → 仍然成功（验证 normalizeName 生效）
+###    注意 "张 伟" 中间是普通空格，"张　伟" 是全角空格，两种都试
+POST http://localhost:8190/api/exam/login
+Content-Type: application/json
+
+{
+  "username": "gy001_s01",
+  "realName": "  张 伟  "
+}
+
+### ⑤ 空姓名 → code=400，"姓名不能为空"（@NotBlank 拦下，不进 Service）
+POST http://localhost:8190/api/exam/login
+Content-Type: application/json
+
+{
+  "username": "gy001_s01",
+  "realName": ""
+}
+
+### ⑥ 端隔离：把 ① 拿到的 token 粘到下面，访问后台名单接口
+###    预期 code=403，"该账号只能用于答卷，不能访问管理端"
+###    如果这里返回了名单数据 —— 说明拦截器的隔离没生效，必须回头查
+GET http://localhost:8190/api/roster/page?pageNo=1&size=10
+Authorization: Bearer 把①的token粘到这里

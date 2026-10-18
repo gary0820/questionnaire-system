@@ -1,0 +1,49 @@
+### 1. 正常请求（期望 code=0）
+POST http://localhost:8190/api/demo/echo
+Content-Type: application/json
+
+{"name": "张三", "age": 15}
+
+### 2. 缺 name（期望 code=400，提示"姓名不能为空"）
+POST http://localhost:8190/api/demo/echo
+Content-Type: application/json
+
+{"age": 15}
+
+### 3. 姓名超长（期望 code=400）
+POST http://localhost:8190/api/demo/echo
+Content-Type: application/json
+
+{"name": "一二三四五六七八九十一二三四五六七八九十一", "age": 15}
+
+### 4. 年龄越界（期望 code=400）
+POST http://localhost:8190/api/demo/echo
+Content-Type: application/json
+
+{"name": "张三", "age": 200}
+
+### 5. 姓名传空字符串（期望 code=400，这就是 @NotBlank 与 @NotNull 的区别）
+POST http://localhost:8190/api/demo/echo
+Content-Type: application/json
+
+{"name": "", "age": 15}
+### 登录（先把返回的 token 复制出来）
+POST http://localhost:8190/api/auth/login
+Content-Type: application/json
+
+{"username": "admin", "password": "admin123"}
+
+### 1. 不带 token → code=401
+GET http://localhost:8190/api/auth/me
+
+### 2. 带 token → code=0，返回 admin 信息
+GET http://localhost:8190/api/auth/me
+Authorization: Bearer eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiIxIiwidXNlcm5hbWUiOiJhZG1pbiIsInJvbGUiOiJhZG1pbiIsImlhdCI6MTc5MjIwNzA0NCwiZXhwIjoxNzkyMjUwMjQ0fQ.ORusoUhVsJJp2it7mRrYmQ6RwRnkGm7ufA-0X_Zwr-RwLcfhNbtxQLRhavVhbMAcW7AmKrO6-aVMm685YqTXsQ
+
+### 3. 登出 → code=0
+POST http://localhost:8190/api/auth/logout
+Authorization: Bearer 粘贴token
+
+### 4. 登出后再访问 → code=401（"主动吊销"生效）
+GET http://localhost:8190/api/auth/me
+Authorization: Bearer 粘贴token
