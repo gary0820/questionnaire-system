@@ -1,7 +1,7 @@
 package com.guizhou.survey.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.guizhou.survey.entity.ExamUser;
+import com.guizhou.survey.vo.ExamUserVO;
 
 /**
  * 答卷者（名单）查询。
@@ -20,6 +20,7 @@ public interface ExamUserService {
      * @param county 同上
      * @param roleId 按角色筛选，如只看「小学教师」。2026-10-20 新增：
      *               exam_user 删掉了 audience，按身份筛只能改走 role_id
+     * @return 分页结果，出参为 VO（实体不对外暴露，且名单表含密码列）
      */
-    Page<ExamUser> page(long pageNo, long size, String city, String county, Integer roleId);
+    Page<ExamUserVO> page(long pageNo, long size, String city, String county, Integer roleId);
 }

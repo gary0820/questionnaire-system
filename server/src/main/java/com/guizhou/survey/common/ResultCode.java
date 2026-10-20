@@ -19,13 +19,22 @@ import lombok.Getter;
 @Getter
 public enum ResultCode {
 
+    /** 成功 */
     OK(0, "ok"),
 
+    /** 参数不合法（@Valid 拦截、缺参、类型对不上） */
     PARAM_ERROR(400, "参数错误"),
+
+    /** 未登录 / token 过期 / 会话被吊销 */
     UNAUTHORIZED(401, "未登录或登录已过期"),
+
+    /** 已登录但无权访问（如答卷者打管理端接口） */
     FORBIDDEN(403, "没有权限"),
+
+    /** 资源不存在 */
     NOT_FOUND(404, "资源不存在"),
 
+    /** 未捕获的系统异常兜底 */
     SERVER_ERROR(500, "服务器内部错误"),
 
     /** 业务规则不满足，具体原因由抛异常时传入的 message 说明。 */

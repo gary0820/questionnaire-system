@@ -3,6 +3,7 @@ package com.guizhou.survey.entity;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -28,7 +29,8 @@ public class SysUser {
     private String username;
     private String realName;
 
-    /** BCrypt 哈希，绝不出现在任何返回给前端的对象里 */
+    /** BCrypt 哈希，绝不出现在任何返回给前端的对象里（@JsonIgnore 兜底，与 ExamUser.password 同一做法） */
+    @JsonIgnore
     private String password;
 
     /** admin 管理员（全权）/ viewer 只读（能看全部，不能改） */

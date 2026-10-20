@@ -30,13 +30,13 @@ public class JwtUtils {
     }
 
     public String generate(Long userId, String username, String role) {
-        Date now = new Date();
+        long nowMillis = System.currentTimeMillis();
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("username", username)
                 .claim("role", role)
-                .issuedAt(now)
-                .expiration(new Date(now.getTime() + expireMillis))
+                .issuedAt(new Date(nowMillis))
+                .expiration(new Date(nowMillis + expireMillis))
                 .signWith(key)
                 .compact();
     }

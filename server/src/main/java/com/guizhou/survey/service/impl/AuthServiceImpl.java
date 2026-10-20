@@ -6,6 +6,7 @@ import com.guizhou.survey.common.JwtUtils;
 import com.guizhou.survey.common.ResultCode;
 import com.guizhou.survey.dto.LoginRequestDTO;
 import com.guizhou.survey.entity.SysUser;
+import com.guizhou.survey.interceptor.AuthInterceptor;
 import com.guizhou.survey.mapper.SysUserMapper;
 import com.guizhou.survey.service.AuthService;
 import com.guizhou.survey.vo.LoginVO;
@@ -53,7 +54,7 @@ public class AuthServiceImpl implements AuthService {
 
         // 存整份会话快照而不是只存 userId：
         // 拦截器和 Controller 每个请求都要 role / username，只存 id 就得每请求查库。
-        // 用 builder 而不是全参构造：LoginUser 以后还会加字段（audience / quizCode 就是这么加的），
+        // 用 builder 而不是全参构造：LoginUser 以后还会加字段（roleCode / questionnaireId 就是这么加的），
         // 用构造器的话每加一个字段，这里就要跟着补一个 null，漏了就编译不过。
         LoginUser session = LoginUser.builder()
                 .userId(user.getId())
@@ -74,16 +75,16 @@ public class AuthServiceImpl implements AuthService {
             throw new BizException(ResultCode.SERVER_ERROR, "登录失败，请稍后重试");
         }
 
-
         return new LoginVO(token, user.getId(), user.getUsername(), user.getRealName(),
                 user.getRole());
     }
+
     @Override
     public void logout(String authorizationHeader) {
-        if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
+        if (authorizationHeader == null || !authorizationHeader.startsWith(AuthInterceptor.BEARER_PREFIX)) {
             return;   // 没带 token 也算登出成功，登出要幂等
         }
-        String token = authorizationHeader.substring("Bearer ".length()).trim();
+        String token = authorizationHeader.substring(AuthInterceptor.BEARER_PREFIX.length()).trim();
         Boolean deleted = redisTemplate.delete(RedisKeys.token(token));
         log.info("[登出] token 已吊销, deleted={}", deleted);
     }

@@ -8,7 +8,12 @@ import com.guizhou.survey.service.AuthService;
 import com.guizhou.survey.vo.LoginVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -21,6 +26,7 @@ public class AuthController {
     public Result<LoginVO> login(@Valid @RequestBody LoginRequestDTO request) {
         return Result.ok(authService.login(request));
     }
+
     /** 当前登录者信息 —— 前端刷新页面后用它恢复身份，也用来验收拦截器。 */
     @GetMapping("/me")
     public Result<LoginUser> me() {
@@ -33,5 +39,4 @@ public class AuthController {
         authService.logout(authorization);
         return Result.ok();
     }
-
 }

@@ -2,8 +2,8 @@ package com.guizhou.survey.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.common.Result;
-import com.guizhou.survey.entity.ExamUser;
 import com.guizhou.survey.service.ExamUserService;
+import com.guizhou.survey.vo.ExamUserVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -29,7 +29,7 @@ public class ExamUserController {
     private final ExamUserService examUserService;
 
     @GetMapping("/page")
-    public Result<Page<ExamUser>> page(
+    public Result<Page<ExamUserVO>> page(
             @RequestParam(defaultValue = "1") long page,
             @RequestParam(defaultValue = "10") long size,
             @RequestParam(required = false) String city,

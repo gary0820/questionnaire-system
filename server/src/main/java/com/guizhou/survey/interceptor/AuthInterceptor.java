@@ -28,8 +28,9 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class AuthInterceptor implements HandlerInterceptor {
 
+    /** public：登出（AuthServiceImpl.logout）也要解析同一个前缀，避免两处字面量漂移 */
+    public static final String BEARER_PREFIX = "Bearer ";
     private static final String HEADER = "Authorization";
-    private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtUtils jwtUtils;
     private final StringRedisTemplate redisTemplate;

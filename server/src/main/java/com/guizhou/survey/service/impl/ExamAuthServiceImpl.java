@@ -179,8 +179,8 @@ public class ExamAuthServiceImpl implements ExamAuthService {
             throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
         }
 
-        Questionnaire quiz = findPublishedById(request.getQuestionnaireId());
-        if (quiz == null) {
+        Questionnaire quiz = findById(request.getQuestionnaireId());
+        if (quiz == null || quiz.getStatus() == null || quiz.getStatus() != 1) {
             // 问卷下线了但登录页还开着（学生页面停了半小时才点登录）就会走到这里。
             // 提示「刷新重试」而不是「问卷不存在」，因为对它来说确实只是过期了。
             throw new BizException(ResultCode.BIZ_ERROR, "所选问卷不存在或已下线，请刷新页面后重试");
@@ -191,7 +191,10 @@ public class ExamAuthServiceImpl implements ExamAuthService {
         //   后台按角色统计出来的数据直接报废。
         //   注意这条校验同时覆盖了身份和学段 —— 学段写在角色码里（student_primary），
         //   小学学生这个角色根本挂不上初中卷，不需要再单独判学段。
-        if (roleQuizMapper.countRoleQuizById(role.getId(), quiz.getId()) <= 0) {
+        Long mapped = roleQuizMapper.selectCount(new LambdaQueryWrapper<ExamRoleQuestionnaire>()
+                .eq(ExamRoleQuestionnaire::getRoleId, role.getId())
+                .eq(ExamRoleQuestionnaire::getQuestionnaireId, quiz.getId()));
+        if (mapped == 0) {
             throw new BizException(ResultCode.FORBIDDEN, "你的身份不能填写这套问卷，请重新选择");
         }
 
@@ -209,7 +212,17 @@ public class ExamAuthServiceImpl implements ExamAuthService {
                 .questionnaireId(quiz.getId())
                 .build();
 
-        writeSession(token, session);
+        // 双写 Redis（与后台登录同一套）：修旧系统"重启即全员掉线"，也让双机共享会话。
+        // TTL 与 JWT 过期时间对齐，两道锁同时失效。
+        try {
+            redisTemplate.opsForValue().set(
+                    RedisKeys.token(token),
+                    objectMapper.writeValueAsString(session),
+                    Duration.ofMillis(jwtUtils.getExpireMillis()));
+        } catch (JsonProcessingException e) {
+            log.error("[答卷端登录] 会话序列化失败, userId={}", session.getUserId(), e);
+            throw new BizException(ResultCode.SERVER_ERROR, "登录失败，请稍后重试");
+        }
 
         return new ExamLoginVO(token, person.getId(), person.getUsername(), person.getRealName(),
                 role.getCode(), role.getName(), quiz.getId(), quiz.getName(),
@@ -264,7 +277,7 @@ public class ExamAuthServiceImpl implements ExamAuthService {
     /**
      * 校验密码 —— ⭐ 懒加密的实现就在这里。
      *
-     * <p>库里的 password 列可能是两种形态，靠 {@link #isBcryptHash} 区分：
+     * <p>库里的 password 列可能是两种形态：
      * <ul>
      *   <li><b>明文</b>（批量导入时的统一初始密码 123456）：直接字符串比对，
      *       比对成功后<b>立刻加密写回库</b>，这个人下次登录起走的就是 BCrypt 分支。</li>
@@ -284,7 +297,8 @@ public class ExamAuthServiceImpl implements ExamAuthService {
             throw new BizException(ResultCode.UNAUTHORIZED, "账号或密码错误");
         }
 
-        if (isBcryptHash(stored)) {
+        // BCrypt 密文的固定特征：$2a$ / $2b$ / $2y$ 开头，全长 60 字符
+        if (stored.length() == 60 && stored.startsWith("$2")) {
             if (!ENCODER.matches(rawPassword, stored)) {
                 throw new BizException(ResultCode.UNAUTHORIZED, "账号或密码错误");
             }
@@ -295,43 +309,20 @@ public class ExamAuthServiceImpl implements ExamAuthService {
         if (!stored.equals(rawPassword)) {
             throw new BizException(ResultCode.UNAUTHORIZED, "账号或密码错误");
         }
-        upgradeToBcrypt(person.getId(), rawPassword);
-    }
 
-    /**
-     * 把明文密码就地升级成 BCrypt 密文。
-     *
-     * <p>只 new 一个带 id 和 password 的壳去 updateById —— MyBatis-Plus 默认只更新非 null 字段，
-     * 所以<b>不会误伤</b> real_name / role_id 等其他列。
-     * {@code createTime / updateTime} 上标了 {@code updateStrategy = NEVER}，也不会被拼进 UPDATE。
-     */
-    private void upgradeToBcrypt(Long userId, String rawPassword) {
+        // 明文比对通过，立刻就地升级成 BCrypt 密文。
+        // 只 new 一个带 id 和 password 的壳去 updateById —— MyBatis-Plus 默认只更新非 null 字段，
+        // 不会误伤 real_name / role_id 等其他列；createTime / updateTime 标了 updateStrategy = NEVER，
+        // 也不会被拼进 UPDATE。
         try {
             ExamUser patch = new ExamUser();
-            patch.setId(userId);
+            patch.setId(person.getId());
             patch.setPassword(ENCODER.encode(rawPassword));
             examUserMapper.updateById(patch);
         } catch (Exception e) {
             // 升级失败不该影响本次登录 —— 密码本身是对的，
             // 大不了下次登录再走一遍明文比对。这里只记日志，不往上抛。
-            log.warn("[答卷端登录] 密码升级为 BCrypt 失败, userId={}", userId, e);
-        }
-    }
-
-    /** BCrypt 密文的固定特征：$2a$ / $2b$ / $2y$ 开头，全长 60 字符 */
-    private static boolean isBcryptHash(String s) {
-        return s.length() == 60 && s.startsWith("$2");
-    }
-
-    private void writeSession(String token, LoginUser session) {
-        try {
-            redisTemplate.opsForValue().set(
-                    RedisKeys.token(token),
-                    objectMapper.writeValueAsString(session),
-                    Duration.ofMillis(jwtUtils.getExpireMillis()));
-        } catch (JsonProcessingException e) {
-            log.error("[答卷端登录] 会话序列化失败, userId={}", session.getUserId(), e);
-            throw new BizException(ResultCode.SERVER_ERROR, "登录失败，请稍后重试");
+            log.warn("[答卷端登录] 密码升级为 BCrypt 失败, userId={}", person.getId(), e);
         }
     }
 
@@ -351,13 +342,6 @@ public class ExamAuthServiceImpl implements ExamAuthService {
             return null;
         }
         return role;
-    }
-
-    /** 登录用：必须存在且已发布 */
-    private Questionnaire findPublishedById(Integer id) {
-        Questionnaire quiz = findById(id);
-        boolean published = quiz != null && quiz.getStatus() != null && quiz.getStatus() == 1;
-        return published ? quiz : null;
     }
 
     /** 按主键查问卷，不判状态（me 接口要能显示已下线问卷的名字） */
