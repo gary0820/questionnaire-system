@@ -43,14 +43,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>登录页选项按角色分组，两级都不串味（小学学生的组里不该出现初中卷）</li>
  * </ol>
  *
- * <p>⚠️ 前提：库里要有 {@code sql\test_data_user.sql} 与 {@code sql\test_data_exam.sql}
+ * <p>⚠️ 前提：库里要有 {@code sql/schema.sql}
  * 造出来的账号（gy002_s01 = 小学学生，gy001_s01 = 初中学生），
- * 以及 {@code sql\init_data.sql} 建好的 7 个角色与映射。
+ * 以及 {@code sql/schema.sql} 第二部分建好的 7 个角色与映射。
  * 断言只针对"结构正确性"（属于哪个角色、清单里有没有），不写死任何人数。
  *
  * <p>⚠️ 问卷按 <b>id</b> 指认（code 列已被删除）：1=小学学生问卷 2=小学体育与心理
  * 3=初中学生问卷 5=小学数学教师问卷 14=【草稿】测试问卷。
- * 这几个 id 来自 {@code sql\test_data_exam.sql}，改造数脚本时这里要跟着改。
+ * 这几个 id 来自 {@code sql/schema.sql} 第三部分，改测试数据时这里要跟着改。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -59,7 +59,7 @@ class ExamLoginApiTest {
     private static final String LOGIN = "/api/exam/login";
     private static final String GROUPS = "/api/exam/questionnaires";
 
-    /** 统一初始密码：批量导入时写进 exam_user.password（见 test_data_user.sql） */
+    /** 统一初始密码：批量导入时写进 exam_user.password（见 schema.sql 第三/四部分） */
     private static final String INIT_PASSWORD = "123456";
 
     /** 问卷 id（原 test11 / test21 / test31 / test99） */

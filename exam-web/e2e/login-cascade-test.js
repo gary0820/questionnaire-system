@@ -198,7 +198,7 @@ async function waitCdp (url, timeoutMs) {
     check(typeof acc === 'string' && acc.indexOf('ok') === 0, '账号框提示语随身份变为「学号」', acc)
 
     // ── ⑤b 输入密码（2026-10-20 新增：答卷端改成「账号 + 密码」）
-    //     测试名单的初始密码统一 123456（sql/test_data_exam.sql 明文写入）。
+    //     测试名单的初始密码统一 123456（sql/schema.sql 第三部分明文写入）。
     //     后端是懒加密：第一次登录成功时把明文升级成 BCrypt 写回，
     //     所以这条用例对「库里还是明文」和「已被升级成密文」两种状态都成立。
     const pwd = await evalJs(`(function(){

@@ -6,14 +6,16 @@
 --   1) 建库（只做一次）—— 排序规则与表保持一致，统一用 MySQL 8 默认的 utf8mb4_0900_ai_ci
 --        CREATE DATABASE IF NOT EXISTS survey_db_new
 --          DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
---   2) 执行本脚本
+--   2) 执行本脚本（建表 + 字典 + 测试数据一体，一条命令全搞定）
 --        mysql -uroot -p1234 --default-character-set=utf8mb4 survey_db_new < schema.sql
---   3) 灌初始数据
---        mysql ... survey_db_new < init_data.sql
 -- ------------------------------------------------------------
--- 说明：本脚本为纯 CREATE，故意不写 DROP。
---       重复执行会因"表已存在"报错 —— 这是有意为之，避免误删数据。
+-- 说明：第一部分为纯 CREATE，故意不写 DROP —— 重复执行会因"表已存在"报错，
+--       这是有意为之，避免误删数据；第二/三/四部分的数据全部幂等
+--       （ON DUPLICATE KEY / INSERT IGNORE），只要 DDL 部分不报错就可整体重跑。
 --       开发期想重来：DROP DATABASE survey_db_new; 再走上面两步。
+-- ★ 2026-10-20 深夜：应用户要求，原 init_data.sql / test_data_exam.sql /
+--       test_data_user.sql 三份脚本并入本文件，仓库只留这一个 SQL
+--       （旧文件内容在 git 历史 d7a8e22 可查）。
 -- ------------------------------------------------------------
 -- ★ 2026-10-20 晚：采纳师兄导出的表结构，8 张表 57 列。
 --   与上一版的差异（改动原因写在每张表上方）：
@@ -235,3 +237,259 @@ CREATE TABLE sys_user (
   PRIMARY KEY (id),
   UNIQUE KEY uk_username (username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='后台用户（管理端账号：admin 全权 / viewer 只读）';
+
+-- ============================================================
+-- 第二部分 · 初始数据（管理员 + 角色字典）—— 原 init_data.sql，全部幂等可重复执行
+-- ============================================================
+-- 后台管理员账号（系统唯一的后台角色）
+--   用户名：admin
+--   密码  ：admin123   （BCrypt strength=10，见下方哈希）
+--   权限  ：全权，登录后即可查看全部数据
+-- 2026-10-19：取消「按省/市/区县划数据范围」，因此不再有 scope_type / scope_value。
+-- 注意：BCrypt 每次加密结果都不同（内含随机盐），
+--       所以这里写死的哈希无法通过"重新生成再比对"来校验，只能靠登录验证。
+INSERT INTO sys_user (username, real_name, password, role, status)
+VALUES ('admin', '系统管理员', '$2a$10$njZaz5Yxjp4kz5u5Otxi4OCybIZyAG8uUvEe.1boe5Oa7DHhwO/6W',
+        'admin', 1) AS new
+ON DUPLICATE KEY UPDATE
+  real_name = new.real_name,
+  password  = new.password,
+  role      = new.role,
+  status    = new.status;
+
+-- ------------------------------------------------------------
+-- 角色字典（7 条）
+--   code 命名规则 = 受众_学段（student / teacher / principal / school + primary / junior / all）
+--   sort_no 决定登录页一级选项的先后：学生 → 教师 → 校长 → 学校
+--
+-- ⚠️ 2026-10-20 晚：这一段下面原本还有「按 questionnaire.audience + stage 自动挂
+--   角色×问卷」的 INSERT ... SELECT。现在 questionnaire 那两列已被删除
+--   （采纳师兄版结构），自动挂载**永久不可用** —— 映射改为在
+--   test_data_exam.sql 里随问卷一起显式插入（那里才知道问卷 id）。
+--   也就是说：加一套新问卷，必须手工往 exam_role_questionnaire 插一行，
+--   漏了的话登录页看不到这套卷，学生会以为"我的问卷没有了"。
+-- ------------------------------------------------------------
+INSERT INTO exam_role (code, name, sort_no, status)
+VALUES
+  ('student_primary',   '小学学生', 10, 1),
+  ('student_junior',    '初中学生', 20, 1),
+  ('teacher_primary',   '小学教师', 30, 1),
+  ('teacher_junior',    '初中教师', 40, 1),
+  ('principal_primary', '小学校长', 50, 1),
+  ('principal_junior',  '初中校长', 60, 1),
+  ('school_all',        '学校',     70, 1)
+AS new
+ON DUPLICATE KEY UPDATE
+  name    = new.name,
+  sort_no = new.sort_no,
+  status  = new.status;
+
+-- 自查：每个角色挂了几套卷
+--   ⚠️ 刚跑完 init_data 时全部是 0 —— 映射要等 test_data_exam.sql 跑完才有
+SELECT r.name AS role_name,
+       COUNT(rq.questionnaire_id) AS quiz_cnt,
+       GROUP_CONCAT(CONCAT('#', q.id, ' ', q.name) ORDER BY q.sort_no) AS quiz_list
+FROM exam_role r
+LEFT JOIN exam_role_questionnaire rq ON rq.role_id = r.id
+LEFT JOIN questionnaire q ON q.id = rq.questionnaire_id
+GROUP BY r.id, r.name, r.sort_no
+ORDER BY r.sort_no;
+
+-- ============================================================
+-- 第三部分 · 测试数据（问卷 + 角色×问卷映射 + 教师/校长/学校账号）—— 原 test_data_exam.sql
+-- ============================================================
+-- ------------------------------------------------------------
+-- ① 问卷类型：13 套已发布 + 1 套草稿
+--
+-- ⚠️ 2026-10-20 晚：questionnaire 删掉了 code / audience / stage / subject / version，
+--    现在只有 id / name / status / sort_no。所以这里改成<b>显式指定 id</b>，
+--    否则重复执行会一直往后追加新行（没有 code 做唯一键了）。
+--
+--    下面这套 id 与旧系统的 code 是一一对应的（test11 → 1、test31 → 5 …），
+--    老文档里写 testXX 的地方，换算成 id 就是这张对照表。
+--    真实名单导入时 id 会自然增长，不必沿用这里的编号。
+-- ------------------------------------------------------------
+INSERT INTO questionnaire (id, name, status, sort_no)
+VALUES
+  -- 学生：小学 2 套、初中 2 套（同一组下多套，验证二级选项不只一条）
+  ( 1, '小学学生问卷',       1, 10),
+  ( 2, '小学体育与心理问卷', 1, 20),
+  ( 3, '初中学生问卷',       1, 10),
+  ( 4, '初中体育与心理问卷', 1, 20),
+
+  -- 教师：小学 4 套、初中 2 套
+  ( 5, '小学数学教师问卷',   1, 10),
+  ( 6, '小学科学教师问卷',   1, 20),
+  ( 7, '小学体育教师问卷',   1, 30),
+  ( 8, '小学心理教师问卷',   1, 40),
+  ( 9, '初中数学教师问卷',   1, 10),
+  (10, '初中物理教师问卷',   1, 20),
+
+  -- 校长：小学 1 套、初中 1 套
+  (11, '小学校长问卷',       1, 10),
+  (12, '初中校长问卷',       1, 10),
+
+  -- 学校账号：优质均衡（不分学段）
+  (13, '优质均衡（教学点）', 1, 10),
+
+  -- 草稿：status=0，绝不该出现在登录页
+  (14, '【草稿】测试问卷',   0, 99)
+AS new
+ON DUPLICATE KEY UPDATE
+  name    = new.name,
+  status  = new.status,
+  sort_no = new.sort_no;
+
+-- ------------------------------------------------------------
+-- ② 角色 × 问卷映射
+--
+-- ⚠️ 以前这段是 init_data.sql 里一条 INSERT ... SELECT，
+--    靠 CONCAT(questionnaire.audience,'_',stage) = exam_role.code 自动挂。
+--    questionnaire 的 audience/stage 两个列已被删除，那条 SQL 永久失效，
+--    所以映射只能在这里显式写死。
+--
+--    用角色 code 而不是写死 role_id：角色表的自增 id 会因环境不同而变，
+--    code 才是稳定标识（子查询取 id）。
+-- ------------------------------------------------------------
+INSERT IGNORE INTO exam_role_questionnaire (role_id, questionnaire_id)
+SELECT r.id, x.qid
+FROM (
+            SELECT 'student_primary'   AS code,  1 AS qid
+  UNION ALL SELECT 'student_primary',            2
+  UNION ALL SELECT 'student_primary',           14   -- 草稿也挂上：验证"挂了但没发布"仍不显示
+  UNION ALL SELECT 'student_junior',             3
+  UNION ALL SELECT 'student_junior',             4
+  UNION ALL SELECT 'teacher_primary',            5
+  UNION ALL SELECT 'teacher_primary',            6
+  UNION ALL SELECT 'teacher_primary',            7
+  UNION ALL SELECT 'teacher_primary',            8
+  UNION ALL SELECT 'teacher_junior',             9
+  UNION ALL SELECT 'teacher_junior',            10
+  UNION ALL SELECT 'principal_primary',         11
+  UNION ALL SELECT 'principal_junior',          12
+  UNION ALL SELECT 'school_all',                13
+) x
+JOIN exam_role r ON r.code = x.code
+JOIN questionnaire q ON q.id = x.qid;
+
+-- ------------------------------------------------------------
+-- ③ 教师 / 校长 / 学校账号
+--
+-- 2026-10-20：职能改用 role_id（原来写 audience + quiz_code 两列），
+--   grade 只用于统计/展示，不再承担"推断学段"的职责 ——
+--   学段已经写在角色里了（teacher_junior / teacher_primary）。
+-- ⭐ 2026-10-20 晚：答卷端改成账号 + 密码登录。
+--   · 列名 username（中间短暂叫过 login_account，已改回）
+--   · password 统一初始密码 123456，**存明文** —— 首次登录成功后
+--     服务端会自动把它升级成 BCrypt 密文（懒加密，见 ExamAuthServiceImpl）
+--   · 本脚本重复执行会把已升级的密文覆盖回明文 123456，
+--     开发期无所谓；正式名单导入不要用这个脚本。
+-- ------------------------------------------------------------
+INSERT INTO exam_user (username, password, real_name, school_name, city, county, grade, role_id, status)
+VALUES
+  ('gy001_t01', '123456', '赵老师', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', (SELECT id FROM exam_role WHERE code = 'teacher_junior'),   1),
+  ('gy002_t01', '123456', '钱老师', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', (SELECT id FROM exam_role WHERE code = 'teacher_primary'),  1),
+  ('zy001_t01', '123456', '孙老师', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', (SELECT id FROM exam_role WHERE code = 'teacher_primary'),  1),
+  ('gy001_p01', '123456', '李校长', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', (SELECT id FROM exam_role WHERE code = 'principal_junior'), 1),
+  ('gy002_p01', '123456', '周校长', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', (SELECT id FROM exam_role WHERE code = 'principal_primary'), 1),
+  -- 学校账号：grade 留空（学校本来就不分学段），角色直接是 school_all
+  ('gy001_sch', '123456', '贵阳市第一中学', '贵阳市第一中学', '贵阳市', '云岩区',   NULL,     (SELECT id FROM exam_role WHERE code = 'school_all'),        1)
+AS new
+ON DUPLICATE KEY UPDATE
+  password    = new.password,
+  real_name   = new.real_name,
+  school_name = new.school_name,
+  city        = new.city,
+  county      = new.county,
+  grade       = new.grade,
+  role_id     = new.role_id,
+  status      = new.status;
+
+-- ------------------------------------------------------------
+-- ④ 自查
+-- ------------------------------------------------------------
+
+-- 4.1 登录页选项：一级 = 角色，二级 = 该角色挂的已发布问卷
+--     （这正是 ExamAuthServiceImpl.groups() 读的数据）
+SELECT r.name AS 一级选项, r.sort_no,
+       GROUP_CONCAT(CONCAT('#', q.id, ' ', q.name) ORDER BY q.sort_no) AS 二级问卷,
+       COUNT(q.id) AS 套数
+FROM exam_role r
+LEFT JOIN exam_role_questionnaire rq ON rq.role_id = r.id
+LEFT JOIN questionnaire q ON q.id = rq.questionnaire_id AND q.status = 1
+WHERE r.status = 1
+GROUP BY r.id, r.name, r.sort_no
+ORDER BY r.sort_no;
+
+-- 4.2 草稿确实存在但状态是 0（预期 1 行，status=0）
+SELECT id, name, status FROM questionnaire WHERE id = 14;
+
+-- 4.3 答卷端测试账号的角色分布（预期 小学学生 5 / 初中学生 3 /
+--     小学教师 2 / 初中教师 1 / 小学校长 1 / 初中校长 1 / 学校 1，合计 14）
+SELECT r.name AS role_name, COUNT(*) AS cnt
+FROM exam_user u JOIN exam_role r ON r.id = u.role_id
+GROUP BY r.id, r.name, r.sort_no
+ORDER BY r.sort_no;
+
+-- 4.4 密码状态：明文初始密码 vs 已升级为 BCrypt 的条数
+--     （刚导完应该是 14 条明文、0 条密文；登录过几个人后密文会变多）
+SELECT IF(password LIKE '$2%', 'BCrypt 密文', '明文初始密码') AS 密码形态,
+       COUNT(*) AS 条数
+FROM exam_user
+GROUP BY 1;
+
+-- ============================================================
+-- 第四部分 · 测试名单（8 名学生）—— 原 test_data_user.sql
+-- ============================================================
+-- ------------------------------------------------------------
+-- 内容：8 条测试名单，分布在 3 个市 / 5 个区县
+--   这些名单是「答卷者」，不是后台账号，跟权限无关；
+--   city / county 留着是为了让报表能按市、区县下钻。
+-- ============================================================
+
+-- ① 测试名单：8 人，3 市 5 区县
+--    贵阳市 4 人（云岩区 2 + 南明区 2）
+--    遵义市 3 人（红花岗区 2 + 播州区 1）
+--    毕节市 1 人（七星关区 1）
+--
+-- 2026-10-20：删掉 school_code / quiz_code / audience，改用 role_id。
+--   学段还是从 grade 来（四年级~六年级 → 小学，七八九年级 → 初中），
+--   只不过这个判断现在只在"写测试数据"这一个地方做一次，
+--   而不是像以前那样每次登录都靠 grade 汉字去猜。
+--   role_id 用子查询取，避免写死自增 id（换机器 id 可能不一样）。
+-- 2026-10-20 晚：账号列 login_account → username（改回原列名），
+--   并且答卷端改成账号 + 密码登录 —— password 统一初始 123456（明文，
+--   首次登录成功后服务端会自动升级为 BCrypt 密文，见 ExamAuthServiceImpl）。
+INSERT INTO exam_user (username, password, real_name, school_name, city, county, grade, role_id, status)
+VALUES
+  ('gy001_s01', '123456', '张伟', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', (SELECT id FROM exam_role WHERE code = 'student_junior'),  1),
+  ('gy001_s02', '123456', '李静', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', (SELECT id FROM exam_role WHERE code = 'student_junior'),  1),
+  ('gy002_s01', '123456', '王芳', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', (SELECT id FROM exam_role WHERE code = 'student_primary'), 1),
+  ('gy002_s02', '123456', '刘洋', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', (SELECT id FROM exam_role WHERE code = 'student_primary'), 1),
+  ('zy001_s01', '123456', '陈晨', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', (SELECT id FROM exam_role WHERE code = 'student_primary'), 1),
+  ('zy001_s02', '123456', '杨光', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', (SELECT id FROM exam_role WHERE code = 'student_primary'), 1),
+  ('zy002_s01', '123456', '周涛', '遵义市播州区第二中学',   '遵义市', '播州区',   '八年级', (SELECT id FROM exam_role WHERE code = 'student_junior'),  1),
+  ('bj001_s01', '123456', '吴敏', '毕节市七星关区第一小学', '毕节市', '七星关区', '四年级', (SELECT id FROM exam_role WHERE code = 'student_primary'), 1)
+AS new
+ON DUPLICATE KEY UPDATE
+  password    = new.password,
+  real_name   = new.real_name,
+  school_name = new.school_name,
+  city        = new.city,
+  county      = new.county,
+  grade       = new.grade,
+  role_id     = new.role_id,
+  status      = new.status;
+
+-- ② 自查：各市/区县人数
+--    注意：这是 exam_user 全表（含 test_data_exam.sql 补的教师/校长/学校），
+--    当前实际是 云岩区5 / 南明区4 / 红花岗区3 / 播州区1 / 七星关区1
+SELECT city, county, COUNT(*) AS cnt
+FROM exam_user
+GROUP BY city, county
+ORDER BY city, county;
+
+-- ③ 自查：后台账号（预期只剩 admin 一个）
+SELECT id, username, real_name, role, status
+FROM sys_user
+ORDER BY id;

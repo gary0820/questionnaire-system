@@ -60,23 +60,20 @@ questionnaire-system-new/
 CREATE DATABASE survey_db_new DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_general_ci;
 ```
 
-然后在 `sql/` 目录下**严格按这个顺序**执行（后一个依赖前一个的数据）：
+然后在 `sql/` 目录下执行**唯一的**脚本（内部已按依赖顺序排好：建表 → 字典 → 问卷/映射 → 名单）：
 
-| 顺序 | 文件 | 作用 |
-|---|---|---|
-| 1 | `schema.sql` | **8 张表 / 57 列**的 DDL |
-| 2 | `init_data.sql` | 管理员账号 + **7 个角色字典** |
-| 3 | `test_data_exam.sql` | 14 套问卷（显式 id 1~14）+ **角色×问卷映射** + 教师/校长/学校账号 |
-| 4 | `test_data_user.sql` | 8 条学生测试名单（写入 `exam_user`，带 `role_id`） |
+| 文件 | 作用 |
+|---|---|
+| `schema.sql` | **唯一的 SQL 脚本**：第一部分 = 8 张表 / 57 列 DDL；第二部分 = 管理员 + 7 个角色字典；第三部分 = 14 套问卷（显式 id 1~14）+ 角色×问卷映射 + 教师/校长/学校账号；第四部分 = 8 条学生测试名单 |
 
-> ⚠️ **映射（角色×问卷）在 `test_data_exam.sql` 里，不在 `init_data.sql`。**
+> ⚠️ **映射（角色×问卷）在 `schema.sql` 第三部分，不在第二部分。**
 > 2026-10-20 晚采纳师兄版结构后，`questionnaire` 的 `audience` / `stage` 两列被删，
 > 原来那条「按 audience_stage 自动挂角色」的 `INSERT ... SELECT` 永久失效 ——
 > **加一套新问卷必须手工往 `exam_role_questionnaire` 插一行**，漏了登录页就看不到这套卷。
 > 全段仍是幂等，重复跑不会重复挂。
 
 > ⚠️ **老库升级路径已废弃**：本期只维护 `sql/schema.sql` 这一份权威 DDL，历史增量迁移脚本（`sql/migration_2026*.sql`，共 11 个）已全部清理。
-> 全新环境：按顺序跑 `schema.sql` + `init_data.sql` + `test_data_exam.sql` + `test_data_user.sql` 即可（数据脚本幂等，可重复跑）。
+> 全新环境：只跑 `schema.sql` 一个文件即可（建表+字典+测试数据一体，数据段幂等可重复跑）。
 > 已在旧结构的库如需升级，请凭 `D:/Question/exports` 里的备份或 git 历史恢复迁移脚本后另行处理（本期不维护该路径）。
 
 命令行示例：
@@ -85,10 +82,10 @@ CREATE DATABASE survey_db_new DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_general_ci
 mysql -uroot -p --default-character-set=utf8mb4 < sql/schema.sql
 ```
 
-> ⚠️ `test_data_exam.sql` 里同时插了「问卷」和「角色×问卷映射」两段，所以它必须在
-> `init_data.sql`（建 7 个角色）之后跑。全段幂等，重复跑不会重复挂。
-> **映射没挂上，答卷端登录页就是空的** —— 这是最常见的"页面空白但接口 200"原因。
-> ⚠️ 重复跑 `test_data_*.sql` 会把已升级成 BCrypt 的密码覆盖回明文 `123456`，开发期无所谓。
+> ⚠️ 脚本内部顺序已排好：先建 7 个角色（第二部分），后插问卷与映射（第三部分）。
+> 全段幂等，重复跑不会重复挂。**映射没挂上，答卷端登录页就是空的** ——
+> 这是最常见的"页面空白但接口 200"原因。
+> ⚠️ 重复跑脚本会把已升级成 BCrypt 的密码覆盖回明文 `123456`，开发期无所谓。
 
 ### 2. 启动 Redis
 

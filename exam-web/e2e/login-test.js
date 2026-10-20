@@ -9,7 +9,7 @@
  * 复用 admin-web/e2e/guard-test.js 那套「Edge CDP 零依赖」思路：
  * 用 Node 22 自带的 fetch + WebSocket 连本机 Edge 的调试端口，不装 Playwright。
  *
- * 测试账号来自 sql/test_data_exam.sql：gy001_s01 / 张伟（贵阳市第一中学 八年级，初中学生）
+ * 测试账号来自 sql/schema.sql（第三/四部分）：gy001_s01 / 张伟（贵阳市第一中学 八年级，初中学生）
  * 初始密码统一 123456（库里是明文，首次登录成功时后端会懒加密成 BCrypt 写回）。
  *
  * 2026-10-20 晚（采纳师兄版库 + 答卷端加密码）之后，登录页是四个控件：
