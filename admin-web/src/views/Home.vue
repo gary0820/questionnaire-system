@@ -4,41 +4,25 @@
     <div class="welcome">
       <div class="hello">你好，{{ displayName || '—' }}</div>
       <div class="sub">
-        {{ identityText }} ｜ 你能看到的数据范围由后端会话决定，前端改参数也扩大不了
+        {{ identityText }} ｜ 当前账号可查看全部数据（2026-10-19 起取消按辖区限权）
       </div>
     </div>
 
-    <el-row :gutter="16">
-      <el-col :span="8">
-        <el-card shadow="never">
-          <div slot="header">环境自检</div>
-          <el-button type="primary" size="small" :loading="loading" @click="ping">
-            测试后端连通
-          </el-button>
-          <p v-if="result" class="result">后端返回：{{ result }}</p>
-          <p v-if="error" class="error">失败：{{ error }}</p>
-        </el-card>
-      </el-col>
-
-      <el-col :span="16">
-        <el-card shadow="never">
-          <div slot="header">提交量（示例数据，验证 ECharts 可用）</div>
-          <div ref="chart" style="width: 100%; height: 260px;"></div>
-        </el-card>
-      </el-col>
-    </el-row>
+    <el-card shadow="never">
+      <div slot="header">提交量（示例数据，验证 ECharts 可用）</div>
+      <div ref="chart" style="width: 100%; height: 260px;"></div>
+    </el-card>
 
     <el-card shadow="never" class="roadmap">
       <div slot="header">当前进度</div>
-      <p>阶段 1（打地基）已完成：统一返回体、参数校验、登录认证、数据范围过滤、前端登录态。</p>
-      <p>阶段 1.6 后台框架已就绪：左侧菜单按角色渲染，省 / 市 / 区账号会自动少几项（题库、名单、系统管理）。</p>
-      <p>下一步：阶段 2 答题端 —— 学生 / 教师登录与答题流程。</p>
+      <p>阶段 1（打地基）已完成：统一返回体、参数校验、登录认证（JWT + Redis）、后台管理框架（菜单按角色渲染，admin / viewer 两级）。</p>
+      <p>答卷端登录已完成：选身份 → 选问卷 → 账号 + 密码，能答哪些卷由角色 × 问卷映射表决定。</p>
+      <p>下一步：阶段 2 题库 —— 后台录题与题库 JSON 契约。</p>
     </el-card>
   </div>
 </template>
 
 <script>
-import request from '@/utils/request'
 import * as echarts from 'echarts'
 
 export default {
@@ -46,9 +30,6 @@ export default {
 
   data() {
     return {
-      loading: false,
-      result: '',
-      error: '',
       chart: null
     }
   },
@@ -74,20 +55,6 @@ export default {
   },
 
   methods: {
-    async ping() {
-      this.loading = true
-      this.result = ''
-      this.error = ''
-      try {
-        // 后端 PingController: GET /api/ping -> "OK"
-        this.result = await request.get('/ping')
-      } catch (e) {
-        this.error = e.message
-      } finally {
-        this.loading = false
-      }
-    },
-
     initChart() {
       this.chart = echarts.init(this.$refs.chart)
       this.chart.setOption({
@@ -125,15 +92,6 @@ export default {
 .sub {
   font-size: 13px;
   color: #909399;
-}
-
-.result {
-  color: #67c23a;
-  font-weight: 500;
-}
-
-.error {
-  color: #f56c6c;
 }
 
 .roadmap {

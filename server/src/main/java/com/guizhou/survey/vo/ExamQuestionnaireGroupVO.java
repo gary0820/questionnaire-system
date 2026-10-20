@@ -6,29 +6,29 @@ import lombok.Data;
 import java.util.List;
 
 /**
- * 登录页级联选择器的一组选项（一级 = 身份 + 学段，二级 = 具体问卷）。
+ * 登录页级联选择器的一组选项（一级 = 角色，二级 = 该角色能答的问卷）。
  *
  * <p>字段名故意叫 value / label / children，跟 Element UI 的 el-cascader 默认约定一致 ——
  * 前端拿到直接 `:options="groups"` 就能渲染，不用在组件里再写一层 map 转换。
  *
- * <p>为什么由后端给结构、而不是前端把 20 个选项写死：
- * 写死的话，后台每加一套问卷都要发一次前端。现在加问卷只是往 questionnaire 表插一行。
+ * <p>2026-10-20：一级的 value 从「audience|stage」改成<b>角色机器码</b>（如 student_primary），
+ * label 直接来自 {@code exam_role.name}。
+ * <ul>
+ *   <li>好处一：中文名存在库里，代码里那张 {@code GROUP_LABEL} 翻译表可以整个删掉 ——
+ *       后台加一个角色，在 exam_role 插一行就有了显示名，前端和后端都不用改。</li>
+ *   <li>好处二：一级选项只出现在「exam_role 里启用、且确实挂了已发布问卷」的角色上，
+ *       不再由问卷表反推组合，口径只有一处。</li>
+ * </ul>
  */
 @Data
 @AllArgsConstructor
 public class ExamQuestionnaireGroupVO {
 
-    /** student / teacher / principal / school */
-    private String audience;
-
-    /** primary / junior / all */
-    private String stage;
-
-    /** 一级显示名，如「小学生」「初中老师」 */
-    private String label;
-
-    /** 一级值，如 student|primary —— 级联组件需要，前端实际只取二级的问卷编号 */
+    /** 角色机器码，即 exam_role.code，如 student_primary —— 同时用作 el-cascader 的 value */
     private String value;
+
+    /** 一级显示名，如「小学学生」—— 来自 exam_role.name */
+    private String label;
 
     private List<Item> children;
 
@@ -36,10 +36,16 @@ public class ExamQuestionnaireGroupVO {
     @AllArgsConstructor
     public static class Item {
 
-        /** 问卷编号，登录时回传给后端的就是它 */
+        /**
+         * 问卷 id 的字符串形式（{@code questionnaire.id}），登录时回传给后端的就是它。
+         *
+         * <p>为什么用 String 而不是 Integer：el-select / el-cascader 的 v-model
+         * 初始值通常是空字符串，value 若是数字类型会出现「看着选中了但校验不过」的类型不匹配问题。
+         * 统一成字符串，前端拿到什么回什么，少一类坑。
+         */
         private String value;
 
-        /** 问卷名称，如「小学问卷」 */
+        /** 问卷名称，如「小学学生问卷」 */
         private String label;
     }
 }

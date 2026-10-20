@@ -1,5 +1,5 @@
 /**
- * 给阶段 2.1-B 的登录页 / 答题首页各截一张图，存到 docs\\screens\\。
+ * 给阶段 2.1-B 的登录页 / 答题首页各截一张图，存到本脚本同级的 shots\ 目录。
  * 前提：exam-web serve 在 8090、后端 8190 已启动。
  */
 const { spawn, execSync } = require('child_process')
@@ -10,7 +10,9 @@ const path = require('path')
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 const PORT = 9233
 const BASE = 'http://localhost:8090'
-const OUTDIR = 'D:\\Question\\docs\\screens'
+// 2026-10-20：原来指向 D:\Question\docs\screens（那个目录早已删除，跑一次就报 ENOENT），
+// 改为脚本同级的 shots\ —— 跟着工程走，不依赖仓库外路径。已加进 .gitignore。
+const OUTDIR = path.join(__dirname, 'shots')
 const USER_DATA = path.join(os.tmpdir(), 'ab-shot-' + Date.now())
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))

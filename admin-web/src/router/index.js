@@ -23,7 +23,7 @@ Vue.use(VueRouter)
  *   meta.public   公开页，守卫放行（只有登录页）
  *   meta.title    浏览器标签 / 面包屑 / 侧边菜单 三处共用这一个标题
  *   meta.icon     菜单图标（Element UI 图标类名）
- *   meta.roles    允许进入的角色或数据范围；不写 = 所有登录者都能进
+ *   meta.roles    允许进入的角色（admin / viewer）；不写 = 所有登录者都能进
  *   meta.hidden   不进菜单（详情页这类只能从列表点进去的）
  *
  * ⚠️ meta.roles 只是「界面上不给入口」，真正的防越权永远在后端。

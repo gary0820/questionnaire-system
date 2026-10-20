@@ -19,26 +19,20 @@ export default new Vuex.Store({
     isAdmin: state => !!state.user && state.user.role === 'admin',
 
     /**
-     * 身份描述：角色 + 管辖范围，例如「管理员 · 全省」「区县级 · 云岩区」。
+     * 身份描述：只有角色，没有辖区。
      *
+     * 2026-10-19 之前是「管理员 · 全省」「区县级 · 云岩区」这种拼法，
+     * 现在后台账号不再按辖区限权，所以只剩角色名。
      * 放在 getter 里而不是各组件各写一遍：顶栏和首页都要显示它，
-     * 两处各写一份的话，将来加一个角色（比如校级）必然只改一处、漏掉另一处。
-     * 派生数据集中算一次，是 Vuex getter 的典型用法。
+     * 两处各写一份的话，将来加一个角色必然只改一处、漏掉另一处。
      */
     identityText: state => {
       const u = state.user
       if (!u) {
         return '未登录'
       }
-      if (u.role === 'admin') {
-        return '管理员 · 全省'
-      }
-      const labels = { province: '省级', city: '市级', county: '区县级', school: '学校' }
-      const base = labels[u.scopeType] || u.scopeType || '范围未知'
-      // 省级账号的 scope_value 是空的；其余级别按约定必须有值
-      return u.scopeType === 'province'
-        ? base + ' · 全省'
-        : base + ' · ' + (u.scopeValue || '未配置')
+      const labels = { admin: '管理员', viewer: '只读' }
+      return labels[u.role] || u.role || '身份未知'
     },
 
     /**
@@ -46,12 +40,9 @@ export default new Vuex.Store({
      *
      * 用法：store.getters.canAccess(route.meta)
      *
-     * meta.roles 的每一项既可以是「角色」（admin / viewer），
-     * 也可以是「数据范围」（province / city / county / school），
-     * 因为设计文档里的权限是按这两个维度交叉定义的：
-     *   管理员        → 全部功能
-     *   省级 viewer   → 全省的统计、分析、导出
-     *   市/区 viewer  → 本辖区的统计、分析、导出
+     * meta.roles 里放角色名（admin / viewer）。
+     * 2026-10-19 之前它还可以放「数据范围」（province / city / county / school），
+     * 那套东西已经删了，现在只认角色。
      *
      * 不写 meta.roles = 所有登录者都能进（比如数据看板）。
      */
@@ -68,7 +59,7 @@ export default new Vuex.Store({
       if (!need || need.length === 0) {
         return true
       }
-      return need.some(t => t === u.role || t === u.scopeType)
+      return need.indexOf(u.role) >= 0
     }
   },
 

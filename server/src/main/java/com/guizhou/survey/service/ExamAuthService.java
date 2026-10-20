@@ -1,6 +1,6 @@
 package com.guizhou.survey.service;
 
-import com.guizhou.survey.dto.ExamLoginRequest;
+import com.guizhou.survey.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.vo.ExamLoginVO;
 import com.guizhou.survey.vo.ExamProfileVO;
 import com.guizhou.survey.vo.ExamQuestionnaireGroupVO;
@@ -32,7 +32,7 @@ public interface ExamAuthService {
      *
      * @throws com.guizhou.survey.common.BizException 账号不存在 / 停用 / 问卷已下线 / 身份不匹配时抛出
      */
-    ExamLoginVO login(ExamLoginRequest request);
+    ExamLoginVO login(ExamLoginRequestDTO request);
 
     /**
      * 当前答卷者的完整档案 —— 前端刷新页面后用它恢复身份。

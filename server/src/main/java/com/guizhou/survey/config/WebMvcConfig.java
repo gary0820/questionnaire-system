@@ -33,7 +33,6 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         // 前端会误以为又出了别的问题 —— 而这时最该做的就是安静地清干净。
                         "/api/auth/logout",
                         "/api/exam/logout",
-                        "/api/ping",         // 健康探针，给运维/负载均衡用
                         "/error"             // 异常转发路径，拦了会把真实错误盖成 401
                 )
                 .order(1);

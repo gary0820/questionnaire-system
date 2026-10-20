@@ -10,13 +10,17 @@ package com.guizhou.survey.common;
  */
 public final class Roles {
 
-    /** 管理员：全权，且不受数据范围限制 */
+    /** 管理员：全权 */
     public static final String ADMIN = "admin";
 
-    /** 数据查看：按 scope_type / scope_value 限定管辖范围 */
+    /**
+     * 只读查看：能看全部数据，但不能做修改类操作。
+     * 2026-10-19 起不再有「辖区范围」概念，任何 viewer 也是看全省，
+     * 两级角色的差别只剩「能不能改」，不再有「能看哪一片」。
+     */
     public static final String VIEWER = "viewer";
 
-    /** 答卷者：来自 roster 表（学生 / 教师 / 校长），只能访问 /api/exam/** */
+    /** 答卷者：来自 exam_user 表（学生 / 教师 / 校长 / 学校），只能访问 /api/exam/** */
     public static final String EXAMINEE = "examinee";
 
     private Roles() {

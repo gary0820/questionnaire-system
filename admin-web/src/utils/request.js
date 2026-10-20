@@ -46,7 +46,7 @@ service.interceptors.response.use(
   response => {
     const res = response.data
 
-    // 非统一返回体（比如 /api/ping 返回的纯文本）原样吐出
+    // 非统一返回体的响应（如纯文本）原样吐出
     if (!res || typeof res !== 'object' || !('code' in res)) {
       return res
     }

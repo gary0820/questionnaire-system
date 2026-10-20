@@ -1,0 +1,69 @@
+### ============================================================
+### 答卷者名单接口验收（2026-10-19 起）
+### 用法：IDEA 里打开本文件，每个 ### 块左上角有绿色 ▶，从上往下依次点
+### 顺序很重要：先登录拿 token，后面的请求才有身份
+### ------------------------------------------------------------
+### 这个文件原名 roster.http（表 roster 已改名为 exam_user，接口同步改为 /api/user）。
+### 验收两件事：
+###   ① 后台账号看得到全部数据
+###   ② city / county 是筛选条件（传了就生效），不再承担任何安全职责
+### ============================================================
+
+### ① 管理员登录
+POST http://localhost:8190/api/auth/login
+Content-Type: application/json
+
+{
+  "username": "admin",
+  "password": "admin123"
+}
+
+> {%
+    client.global.set("tokenAdmin", response.body.data.token);
+%}
+
+
+### ② 查名单 —— 预期拿到全部（当前库里有 14 人：8 学生 + 5 教师校长 + 1 学校）
+###    注意返回里已经没有 scopeType / scopeValue 了
+GET http://localhost:8190/api/user/page?size=100
+Authorization: Bearer {{tokenAdmin}}
+
+
+### ③ 按市筛选 —— 预期 total = 3（遵义市：红花岗区 2 + 播州区 1）
+GET http://localhost:8190/api/user/page?size=100&city=遵义市
+Authorization: Bearer {{tokenAdmin}}
+
+
+### ④ 按区县筛选 —— 预期只有云岩区的人
+GET http://localhost:8190/api/user/page?size=100&county=云岩区
+Authorization: Bearer {{tokenAdmin}}
+
+
+### ⑤ size 传 999 —— 预期被压到 100
+GET http://localhost:8190/api/user/page?size=999
+Authorization: Bearer {{tokenAdmin}}
+
+
+### ⑥ 不带 token —— 预期 code = 401
+GET http://localhost:8190/api/user/page
+
+
+### ⑦ 端隔离：用答卷者 token 打后台接口 —— 预期 code = 403
+###    先登录答卷端（学生在「初中生」组里选一套问卷）
+POST http://localhost:8190/api/exam/login
+Content-Type: application/json
+
+{
+  "quizCode": "test22",
+  "loginAccount": "gy001_s01"
+}
+
+> {%
+    client.global.set("tokenExaminee", response.body.data.token);
+%}
+
+
+### ⑧ 答卷者拿自己的 token 打 /api/user/page —— 预期 403
+###    这是删掉范围机制之后，后台接口唯一的身份防线，必须验
+GET http://localhost:8190/api/user/page
+Authorization: Bearer {{tokenExaminee}}

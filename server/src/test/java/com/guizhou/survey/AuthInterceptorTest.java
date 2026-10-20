@@ -46,7 +46,7 @@ class AuthInterceptorTest {
         token = jwtUtils.generate(999L, "tester", "admin");
         LoginUser u = LoginUser.builder()
                 .userId(999L).username("tester").realName("测试员")
-                .role("admin").scopeType("province").scopeValue("")
+                .role("admin")
                 .build();
         redis.opsForValue().set(RedisKeys.token(token),
                 objectMapper.writeValueAsString(u), Duration.ofMinutes(5));
@@ -98,10 +98,9 @@ class AuthInterceptorTest {
     }
 
     @Test
-    @DisplayName("/api/ping 免登录")
-    void pingIsPublic() throws Exception {
-        mockMvc.perform(get("/api/ping"))
-                .andExpect(jsonPath("$.code").value(0))
-                .andExpect(jsonPath("$.data").value("OK"));
+    @DisplayName("/api/exam/questionnaires 免登录（原用 /api/ping 验证，PingController 已删）")
+    void questionnairesIsPublic() throws Exception {
+        mockMvc.perform(get("/api/exam/questionnaires"))
+                .andExpect(jsonPath("$.code").value(0));
     }
 }

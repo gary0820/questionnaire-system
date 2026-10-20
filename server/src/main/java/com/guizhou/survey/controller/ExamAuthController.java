@@ -1,7 +1,7 @@
 package com.guizhou.survey.controller;
 
 import com.guizhou.survey.common.Result;
-import com.guizhou.survey.dto.ExamLoginRequest;
+import com.guizhou.survey.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.service.AuthService;
 import com.guizhou.survey.service.ExamAuthService;
 import com.guizhou.survey.vo.ExamLoginVO;
@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>URL 前缀刻意用 /api/exam 而不是 /api/auth ——
  * 拦截器靠这个前缀区分"答卷者的 token 能进哪扇门"：
- * 后台是 /api/auth + /api/roster + ...，答卷端是 /api/exam/**。
+ * 后台是 /api/auth + /api/user + ...，答卷端是 /api/exam/**。
  */
 @RestController
 @RequestMapping("/api/exam")
@@ -41,7 +41,7 @@ public class ExamAuthController {
     private final AuthService authService;
 
     @PostMapping("/login")
-    public Result<ExamLoginVO> login(@Valid @RequestBody ExamLoginRequest request) {
+    public Result<ExamLoginVO> login(@Valid @RequestBody ExamLoginRequestDTO request) {
         return Result.ok(examAuthService.login(request));
     }
 

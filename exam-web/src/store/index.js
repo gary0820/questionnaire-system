@@ -18,22 +18,30 @@ export default new Vuex.Store({
     isLoggedIn: state => !!state.profile,
 
     displayName: state =>
+      // username 是 2026-10-20 晚改回来的（exam_user.username，
+      // 中间短暂叫过 loginAccount），没填姓名时才轮到它顶上
       state.profile ? (state.profile.realName || state.profile.username) : '',
 
-    /** 应填问卷编号 —— 后面进答题页要拿它去拉题目 */
-    quizCode: state => (state.profile ? state.profile.quizCode : ''),
+    /** 应填问卷 id —— 后面进答题页要拿它去拉题目 */
+    questionnaireId: state => (state.profile ? state.profile.questionnaireId : null),
 
-    /** 问卷显示名 —— 首页优先显示它，问卷被下线时前端降级用 quizCode */
-    quizName: state => (state.profile ? state.profile.quizName : ''),
+    /** 问卷显示名 —— 首页优先显示它，问卷被下线时前端降级用 id */
+    questionnaireName: state => (state.profile ? state.profile.questionnaireName : ''),
 
-    /** 学生 / 教师 / 校长 / 学校 */
-    audienceText: state => {
+    /**
+     * 角色显示名，如「小学学生」。
+     *
+     * 2026-10-20：原先叫 audienceText，靠前端一张 { student: '学生', … } 的表翻译。
+     * 现在角色（含学段）已经是数据库里的一行，中文名就在 exam_role.name 里，
+     * 后端随登录/档案接口一起返回 roleName —— 前端不再需要维护映射，
+     * 后台新增一个角色也不用发版。
+     */
+    roleText: state => {
       const p = state.profile
       if (!p) {
         return ''
       }
-      const labels = { student: '学生', teacher: '教师', principal: '校长', school: '学校' }
-      return labels[p.audience] || p.audience || ''
+      return p.roleName || p.roleCode || ''
     },
 
     /**

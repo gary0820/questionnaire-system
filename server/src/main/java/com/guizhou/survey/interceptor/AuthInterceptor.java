@@ -78,10 +78,10 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
         // ④ 端隔离：答卷者的 token 只对 /api/exam/** 有效。
         //
-        //    少了这一条，学生拿着自己的 token 就能去试打后台接口（比如 /api/roster/page）。
-        //    现在挡住他的，其实是"数据范围解析时 scopeType 为空所以抛异常"——
-        //    那是巧合，不是设计：哪个后台接口忘了走范围过滤，名单就漏出去了。
-        //    属于"碰巧没出事"，不叫安全。
+        //    少了这一条，学生拿着自己的 token 就能去试打后台接口（比如 /api/user/page）。
+        //    以前挡住他的，其实是"数据范围解析时 scopeType 为空所以抛异常"——
+        //    那是巧合，不是设计；2026-10-19 范围机制整体删掉之后，那个"巧合"也不存在了，
+        //    所以这道判断从"补漏"变成了唯一防线，更不能删。
         //
         //    getRequestURI() 带 contextPath；本项目没配 contextPath，所以就是 /api/xxx。
         //    将来若加了 contextPath，这里要换成 getServletPath()。

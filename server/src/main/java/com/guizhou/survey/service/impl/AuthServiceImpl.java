@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.guizhou.survey.common.BizException;
 import com.guizhou.survey.common.JwtUtils;
 import com.guizhou.survey.common.ResultCode;
-import com.guizhou.survey.dto.LoginRequest;
+import com.guizhou.survey.dto.LoginRequestDTO;
 import com.guizhou.survey.entity.SysUser;
 import com.guizhou.survey.mapper.SysUserMapper;
 import com.guizhou.survey.service.AuthService;
@@ -34,7 +34,7 @@ public class AuthServiceImpl implements AuthService {
     private final ObjectMapper objectMapper;
 
     @Override
-    public LoginVO login(LoginRequest request) {
+    public LoginVO login(LoginRequestDTO request) {
         // LambdaQueryWrapper 的字段来自实体方法引用，不拼字符串 → 天然免疫注入
         SysUser user = sysUserMapper.selectOne(new LambdaQueryWrapper<SysUser>()
                 .eq(SysUser::getUsername, request.getUsername()));
@@ -52,7 +52,7 @@ public class AuthServiceImpl implements AuthService {
         String token = jwtUtils.generate(user.getId(), user.getUsername(), user.getRole());
 
         // 存整份会话快照而不是只存 userId：
-        // 拦截器每个请求都要 role/scopeType/scopeValue，只存 id 就得每请求查库。
+        // 拦截器和 Controller 每个请求都要 role / username，只存 id 就得每请求查库。
         // 用 builder 而不是全参构造：LoginUser 以后还会加字段（audience / quizCode 就是这么加的），
         // 用构造器的话每加一个字段，这里就要跟着补一个 null，漏了就编译不过。
         LoginUser session = LoginUser.builder()
@@ -60,8 +60,6 @@ public class AuthServiceImpl implements AuthService {
                 .username(user.getUsername())
                 .realName(user.getRealName())
                 .role(user.getRole())
-                .scopeType(user.getScopeType())
-                .scopeValue(user.getScopeValue())
                 .build();
 
         // 双写 Redis：修旧系统"重启即全员掉线"，也让双机共享会话。
@@ -78,7 +76,7 @@ public class AuthServiceImpl implements AuthService {
 
 
         return new LoginVO(token, user.getId(), user.getUsername(), user.getRealName(),
-                user.getRole(), user.getScopeType(), user.getScopeValue());
+                user.getRole());
     }
     @Override
     public void logout(String authorizationHeader) {

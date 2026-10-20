@@ -1,11 +1,11 @@
 package com.guizhou.survey.service;
 
-import com.guizhou.survey.dto.LoginRequest;
+import com.guizhou.survey.dto.LoginRequestDTO;
 import com.guizhou.survey.vo.LoginVO;
 
 public interface AuthService {
 
-    LoginVO login(LoginRequest request);
+    LoginVO login(LoginRequestDTO request);
     /**
      * 登出：吊销 token。
      *

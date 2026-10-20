@@ -1,54 +1,68 @@
 ### ============================================================
-### 阶段 3.1 答卷端登录验收（IntelliJ IDEA 里点绿色三角逐个跑）
+### 答卷端登录验收（IntelliJ IDEA 里点绿色三角逐个跑）
 ### 前提：
 ###   1. 后端已启动在 8190，Redis 已启动
-###   2. 已执行 sql/test_data_scope.sql（8 条学生名单）
-###   3. 已执行 sql/test_data_exam.sql（13 套问卷 + 5 个教师/校长账号）
+###   2. 已执行 sql/test_data_user.sql（8 条学生名单）
+###   3. 已执行 sql/test_data_exam.sql（13 套问卷 + 6 个教师/校长/学校账号）
+###   4. 已执行 sql/init_data.sql（7 个角色 + 角色×问卷映射）
 ### 预期速查：① 选项列表 / ② 小学登录 / ③ 初中登录 / ④ 跨身份被拒
 ###          ⑤ 跨学段被拒 / ⑥ 账号不存在 / ⑦ 问卷已下线 / ⑧ 端隔离
 ### ============================================================
 
+### 2026-10-20 结构变化（跑之前先知道，否则会以为接口坏了）：
+###   exam_user 删掉了 audience / quiz_code / school_code，换成 role_id。
+###   「能答哪套卷」现在由 exam_role_questionnaire 决定：
+###   exam_user.role_id → exam_role → (role_id, questionnaire_id) → questionnaire
+###   一级选项的 value 从 "student|primary" 变成角色码 "student_primary"，
+###   label 直接来自 exam_role.name（后端那张 GROUP_LABEL 翻译表已删除）。
+###   登录入参 username 已改名 loginAccount（同 exam_user.login_account）。
+
 ### ① 登录页选项（免登录）→ code=0，7 组，草稿 test99 不出现
-###    预期顺序：小学生(2) → 初中生(2) → 小学老师(4) → 初中老师(2)
-###              → 小学校长(1) → 初中校长(1) → 学校(1)
+###    预期顺序（exam_role.sort_no）：小学学生(2) → 初中学生(2) → 小学教师(4)
+###              → 初中教师(2) → 小学校长(1) → 初中校长(1) → 学校(1)
+###    返回结构：[{ value:"student_primary", label:"小学学生", children:[{value,label}] }]
 GET http://localhost:8190/api/exam/questionnaires
 
-### ② 小学账号答小学卷 → code=0
-###    gy002_s01 王芳，五年级 → 学段 primary，选 test11（student/primary）对得上
+### ② 小学账号答小学卷 → code=0，roleCode=student_primary，roleName=小学学生
+###    gy002_s01 王芳 → role_id=1（student_primary），test11 在这个角色的清单里
 POST http://localhost:8190/api/exam/login
 Content-Type: application/json
 
 {
   "quizCode": "test11",
-  "username": "gy002_s01"
+  "loginAccount": "gy002_s01"
 }
 
-### ③ 初中账号答初中卷 → code=0
-###    gy001_s01 张伟，八年级 → 学段 junior，选 test21（student/junior）
+### ③ 初中账号答初中卷 → code=0，roleCode=student_junior
+###    gy001_s01 张伟 → role_id=2（student_junior）
 POST http://localhost:8190/api/exam/login
 Content-Type: application/json
 
 {
   "quizCode": "test21",
-  "username": "gy001_s01"
+  "loginAccount": "gy001_s01"
 }
 
-### ④ 跨身份：学生账号选老师卷 → code=403，"该账号不能填写这类问卷，请重新选择"
+### ④ 跨身份：学生账号选老师卷 → code=403，"你的身份不能填写这套问卷，请重新选择"
+###    student_primary 的清单里没有 test31，一句话就拦住了
 POST http://localhost:8190/api/exam/login
 Content-Type: application/json
 
 {
   "quizCode": "test31",
-  "username": "gy002_s01"
+  "loginAccount": "gy002_s01"
 }
 
-### ⑤ 跨学段：五年级学生选初中卷 → code=403，"所选问卷与账号所在学段不符，请重新选择"
+### ⑤ 跨学段：五年级学生选初中卷 → code=403，提示同 ④
+###    ⚠️ 这里以前报的是"所选问卷与账号所在学段不符"。
+###    现在学段已经写进角色码（student_primary），小学学生这个角色
+###    根本挂不上 test21，所以走的是同一条「清单里没有」的分支 —— 不用再猜 grade。
 POST http://localhost:8190/api/exam/login
 Content-Type: application/json
 
 {
   "quizCode": "test21",
-  "username": "gy002_s01"
+  "loginAccount": "gy002_s01"
 }
 
 ### ⑥ 账号不存在 → code=401，"账号不存在，请检查后重试"
@@ -57,17 +71,17 @@ Content-Type: application/json
 
 {
   "quizCode": "test11",
-  "username": "gy999_s99"
+  "loginAccount": "gy999_s99"
 }
 
-### ⑦ 草稿问卷（test99 status=0）→ code≠0，"所选问卷不存在或已下线，请刷新页面后重试"
+### ⑦ 草稿问卷（test99 status=0）→ code=1000，"所选问卷不存在或已下线，请刷新页面后重试"
 ###    这条验证「未发布的问卷学生选不到」，也防住手改参数硬登
 POST http://localhost:8190/api/exam/login
 Content-Type: application/json
 
 {
   "quizCode": "test99",
-  "username": "gy002_s01"
+  "loginAccount": "gy002_s01"
 }
 
 ### ⑧ 空问卷编号 → code=400，"请选择问卷类型"（@NotBlank 拦下，不进 Service）
@@ -76,25 +90,26 @@ Content-Type: application/json
 
 {
   "quizCode": "",
-  "username": "gy002_s01"
+  "loginAccount": "gy002_s01"
 }
 
 ### ⑨ 教师登录 → code=0，quizName = 小学科学教师问卷
-###    gy002_t01 钱老师，五年级 → primary，选 test32
+###    gy002_t01 钱老师 → role_id=3（teacher_primary），该角色挂了 test31~test34 四套
 POST http://localhost:8190/api/exam/login
 Content-Type: application/json
 
 {
   "quizCode": "test32",
-  "username": "gy002_t01"
+  "loginAccount": "gy002_t01"
 }
 
-### ⑩ 刷新恢复：把 ② 拿到的 token 粘到下面 → code=0，quizCode=test11，quizName=小学学生问卷
+### ⑩ 刷新恢复：把 ② 拿到的 token 粘到下面 → code=0，quizCode=test11
+###    返回里带 roleCode / roleName（2026-10-20 起用它们替代原来的 audience）
 GET http://localhost:8190/api/exam/me
 Authorization: Bearer 把②的token粘到这里
 
 ### ⑪ 端隔离：学生 token 访问后台名单接口
 ###    预期 code=403，"该账号只能用于答卷，不能访问管理端"
 ###    如果这里返回了名单数据 —— 说明拦截器隔离没生效，必须回头查
-GET http://localhost:8190/api/roster/page?pageNo=1&size=10
+GET http://localhost:8190/api/user/page?page=1&size=10
 Authorization: Bearer 把②的token粘到这里
