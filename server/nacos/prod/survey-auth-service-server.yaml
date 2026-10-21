@@ -1,16 +1,23 @@
 # auth 服务专属配置
 # Nacos：命名空间 survey-prod → 分组 survey → Data ID survey-auth-service-server.yaml
-# 只放这一个服务独有的值，公共项在 survey-common / survey-service 里
+# 数据源已分库：本服务独占 survey_auth schema（sys_user）
 
 mybatis-plus:
   type-aliases-package: com.guizhou.survey.auth.entity
 
 spring:
   datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/survey_auth?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
     hikari:
       pool-name: AuthHikari
       maximum-pool-size: 100
       minimum-idle: 20
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
 
   cloud:
     openfeign:

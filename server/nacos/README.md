@@ -50,18 +50,21 @@ NACOS_PASSWORD=<你的密码> NACOS_ADDR=<生产地址> ./publish.sh prod
 | Data ID | 谁读 | 放什么 |
 |---|---|---|
 | `survey-common.yaml` | 5 个服务 | Jackson、日志级别、`loadbalancer`、Sentinel 地址、Feign 连接超时、Redis 地址 |
-| `survey-service.yaml` | auth / question / exam / report | Tomcat 线程池、数据源、Hikari 超时、Redis 连接池、MyBatis 公共项、`survey.inner.token` |
+| `survey-service.yaml` | auth / question / exam / report | Tomcat 线程池、Redis 连接池、MyBatis 公共项、`survey.inner.token` |
 | `survey-gateway-service.yaml` | 网关 | 路由、HTTP 客户端超时、Sentinel `scg.order`、Redis 库号、JWT 密钥与有效期 |
-| `survey-auth-service-server.yaml` | auth | `type-aliases-package`、Hikari 池大小、Feign 读超时、JWT 密钥 |
-| `survey-question-service-server.yaml` | question | `type-aliases-package`、Hikari 池大小 |
-| `survey-exam-service-server.yaml` | exam | 同上 + Feign 读超时 |
+| `survey-auth-service-server.yaml` | auth | 独占数据源（`survey_auth` 库）、`type-aliases-package`、Hikari 池、Feign 读超时、JWT 密钥 |
+| `survey-question-service-server.yaml` | question | 独占数据源（`survey_question` 库）、`type-aliases-package`、Hikari 池 |
+| `survey-exam-service-server.yaml` | exam | 独占数据源（`survey_exam` 库）+ 同上、Feign 读超时 |
 | `survey-report-service-server.yaml` | report | 只有 Feign 读超时（不连库、不连 Redis） |
 | `survey-gateway-sentinel-flow.json` | 网关 | 每个路由的总额 QPS（字段说明见下节） |
 | `survey-gateway-sentinel-degrade.json` | 网关 | 每个路由的慢调用比例熔断（字段说明见下节） |
 
 **为什么网关不读 `survey-service.yaml`**：它是 WebFlux，没有 MyBatis / 数据源 / Tomcat。
 **为什么 report 读了却没生效**：它有 `survey.inner.token` 的需求所以也读这份，但 POM 里没有
-`mysql-connector-j` 和 MyBatis，`spring.datasource.*` / `mybatis-plus.*` 对它只是无人读取的键。
+`mysql-connector-j` 和 MyBatis，对它来说只是没人读取的键。
+**为什么数据源在各服务的 `-server.yaml` 里而不在 `survey-service.yaml`**：库已按服务拆分
+（`survey_auth` / `survey_question` / `survey_exam` 三个 schema，单实例多库，report 不连库），
+每个服务连自己那份，url 中的库名就是边界 —— 公共 yaml 里再放数据源反而暗示"共库"。
 
 `${...}` 形式的占位符由服务进程的环境变量解析，生产模板里所有密码都是这种形式 ——
 Nacos 里不落生产明文。想让改密码不用重启，把它换成实际值即可。

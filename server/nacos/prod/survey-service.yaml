@@ -10,16 +10,8 @@ server:
     max-connections: 10000
 
 spring:
-  # report 没有 mysql 驱动和 MyBatis，这一段对它无效
-  datasource:
-    driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/${DB_NAME:survey_db_new}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
-    username: ${DB_USER}
-    password: ${DB_PASSWORD}
-    hikari:
-      connection-timeout: 30000
-      idle-timeout: 600000
-      max-lifetime: 1800000
+  # 数据源已按服务分库，各自在 survey-{auth,question,exam}-service-server.yaml 里
+  # （survey_auth / survey_question / survey_exam 三个 schema，单实例多库）
 
   # 只有 auth 用 redis，其余服务读到也不生效
   data:

@@ -1,15 +1,23 @@
 # question 服务专属配置
 # Nacos：命名空间 survey-dev → 分组 survey → Data ID survey-question-service-server.yaml
+# 数据源已分库：本服务独占 survey_question schema（questionnaire / question / question_rule）
 
 mybatis-plus:
   type-aliases-package: com.guizhou.survey.question.entity
 
 spring:
   datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/survey_question?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:1234}
     hikari:
       pool-name: QuestionHikari
       maximum-pool-size: 20
       minimum-idle: 5
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
 
   cloud:
     openfeign:
