@@ -70,18 +70,26 @@ done
 | `survey-gateway-sentinel-degrade` | `degrade` | 每个路由的慢调用比例熔断 |
 
 ```bash
-# 发布时注意 type=json
-curl -X POST "http://127.0.0.1:8848/nacos/v1/cs/configs" \
-  --data-urlencode "dataId=survey-gateway-sentinel-flow" \
-  --data-urlencode "group=survey" \
-  --data-urlencode "tenant=f7567c0a-c9af-487c-a308-d47215e7aab1" \
-  --data-urlencode "type=json" \
-  --data-urlencode "content@survey-gateway-sentinel-flow.json" \
-  --data-urlencode "accessToken=$TOKEN"
+# dataId 去后缀，type 固定 json
+for f in server/nacos/survey-gateway-sentinel-*.json; do
+  id=$(basename "$f" .json)
+  curl -s -X POST "http://127.0.0.1:8848/nacos/v1/cs/configs" \
+    --data-urlencode "dataId=$id" \
+    --data-urlencode "group=survey" \
+    --data-urlencode "tenant=f7567c0a-c9af-487c-a308-d47215e7aab1" \
+    --data-urlencode "type=json" \
+    --data-urlencode "content@$f" \
+    --data-urlencode "accessToken=$TOKEN"
+  echo " <- $id"
+done
 ```
 
-字段速查：
+⚠️ **Data ID 不带 `.json` 后缀。** 本地文件名有后缀是为了标格式，发布时
+`dataId` 必须写成 `survey-gateway-sentinel-flow`。用文件名直接当 Data ID 会多出
+一份 `...-flow.json`，而网关只读不带后缀的那份 —— 于是改了带后缀的以为生效了，
+实际跑的还是旧规则。
 
+字段速查：
 | 字段 | 含义 |
 |---|---|
 | `resource` | 网关路由 id（`auth` / `exam` / `question` / `report` / `auth-exam-endpoints`） |
