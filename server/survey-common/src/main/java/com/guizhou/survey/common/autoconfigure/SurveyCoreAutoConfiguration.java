@@ -15,22 +15,31 @@ import org.springframework.context.annotation.Bean;
 public class SurveyCoreAutoConfiguration {
 
     /**
-     * 只有配置了 {@code survey.jwt.secret} 的服务才会创建它。
-     *
-     * <p>为什么做成条件装配：只有网关（解析）和 auth 服务（签发）需要 JWT，
-     * question / exam / report 三个服务不该被一条无关配置卡住启动。
+     * 签发端：只有配置了 {@code survey.jwt.private-key} 的服务才会创建它（auth）。
      *
      * <p>{@code @RefreshScope}：Nacos 里改了 {@code survey.jwt.*} 就重建这个 bean，
-     * 下次签发的 token 立刻按新配置走 —— 密钥本身在构造器里算成 SecretKey，
-     * 不做成可刷新的话改了密钥必须整进程重启。
-     * ⚠️ 已经签发出去的 token 不会因为密钥变了而失效，它们会走"验签失败"分支。
+     * 下次签发的 token 立刻按新配置走。
+     * ⚠️ 已经签发出去的 token 不会因为密钥变了而失效，它们会走"验签失败"分支 ——
+     * 轮换私钥时网关必须同步换上对应的新公钥，过渡期旧 token 全部失效。
      */
     @Bean
     @RefreshScope
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "survey.jwt", name = "secret")
-    public JwtUtils jwtUtils(@Value("${survey.jwt.secret}") String secret,
-                             @Value("${survey.jwt.expire-minutes:720}") long expireMinutes) {
-        return new JwtUtils(secret, expireMinutes);
+    @ConditionalOnProperty(prefix = "survey.jwt", name = "private-key")
+    public JwtUtils jwtIssuer(@Value("${survey.jwt.private-key}") String privateKeyPemBase64,
+                              @Value("${survey.jwt.expire-minutes:720}") long expireMinutes) {
+        return JwtUtils.issuer(privateKeyPemBase64, expireMinutes);
+    }
+
+    /**
+     * 校验端：只有配置了 {@code survey.jwt.public-key} 的服务才会创建它（网关）。
+     * 只持有公钥，就算网关配置文件泄露也签不出 token。
+     */
+    @Bean
+    @RefreshScope
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "survey.jwt", name = "public-key")
+    public JwtUtils jwtVerifier(@Value("${survey.jwt.public-key}") String publicKeyPemBase64) {
+        return JwtUtils.verifier(publicKeyPemBase64);
     }
 }

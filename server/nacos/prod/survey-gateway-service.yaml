@@ -44,6 +44,6 @@ spring:
 
 survey:
   jwt:
-    # 必须与 survey-auth-service-server 里的值一致
-    secret: ${JWT_SECRET}
-    expire-minutes: 720
+    # RS256 验签公钥：PEM 文本的 base64 单行（openssl base64 -A 产出），只验签签不出 token。
+    # 与 survey-auth-service-server 里的 JWT_PRIVATE_KEY 是一对，轮换时两边一起换。
+    public-key: ${JWT_PUBLIC_KEY}

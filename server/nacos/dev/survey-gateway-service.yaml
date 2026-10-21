@@ -44,5 +44,10 @@ spring:
 
 survey:
   jwt:
-    secret: guizhou-survey-2026-jwt-secret-key-change-me-in-production-0123456789
-    expire-minutes: 720
+    # RS256 验签公钥：PEM 文本的 base64 单行，只验签签不出 token。
+    # 与 survey-auth-service-server 里的私钥是一对，轮换时两边一起换（旧 token 全灭）。
+    # 生成命令：
+    #   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-private.pem
+    #   openssl pkey -in jwt-private.pem -pubout -out jwt-public.pem
+    #   openssl base64 -A -in jwt-public.pem
+    public-key: LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUFxTjhJcFU0NVZ3eFA2YTU4YTN6MAp0NXo5YUFRV3RBZHJqZmRXUlNXUk4vcnFaSlF4WmdWSTlvZS9pWmEwWnNNN1ZKM2RHZU5hR1dkSnMyQm9pMWRjCmd0UTloQ24yODExYWxQNWN4d0x4dUVuejdoSG5zM3U4eEhnbjJHZjFNK0JkUldTWGxpK2RxQ1k0a0s0UDFLUFMKQjU4OUVIeWFscXhiVlJ4R05oWHluLzQzT0FJQVUvM0ptQ0JjdlVRd3pBaFBGMFhLUnJjRGNPM1lyZHpiMXBUUQppemJueDJxSjVMdU5Eb0d3Wm5vaWxEQXFjMjFPK3Q0VHJPNDgvaTNyVXdnYkNaT3M0UHlMQWZLOWQvZzBIWlBhCmt6Z0lJdy8rb0RXeiswSEZEVnUyZmtWVG5WNXk3aFg2eEQxcVZOT0FDVm1nenNlYTQ2cXBIQ1VVeG41U2hJOXYKU3dJREFRQUIKLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg==

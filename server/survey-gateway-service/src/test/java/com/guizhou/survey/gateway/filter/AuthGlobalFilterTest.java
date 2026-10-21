@@ -21,6 +21,10 @@ import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.util.Base64;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,15 +43,17 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class AuthGlobalFilterTest {
 
-    private static final String SECRET = "guizhou-survey-2026-jwt-secret-key-change-me-in-production-0123456789";
-
     @Mock
     private ReactiveStringRedisTemplate redis;
     @Mock
     private ReactiveValueOperations<String, String> valueOps;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final JwtUtils jwtUtils = new JwtUtils(SECRET, 720);
+
+    // 模拟生产的密钥拓扑：token 由"auth 侧"的私钥签发，过滤器里只放公钥校验端
+    private final KeyPair keyPair = generateRsaPair();
+    private final JwtUtils issuer = JwtUtils.issuer(toPemBase64("PRIVATE KEY"), 720);
+    private final JwtUtils jwtUtils = JwtUtils.verifier(toPemBase64("PUBLIC KEY"));
 
     private AuthGlobalFilter filter;
 
@@ -76,7 +82,27 @@ class AuthGlobalFilterTest {
     }
 
     private String tokenOf(LoginUser u) {
-        return jwtUtils.generate(u.getUserId(), u.getUsername(), u.getRole());
+        return issuer.generate(u.getUserId(), u.getUsername(), u.getRole());
+    }
+
+    /** KeyPair → 配置文件里的形态：PEM 文本（64 列折行）再整体 base64 成单行。 */
+    private String toPemBase64(String keyType) {
+        byte[] der = "PRIVATE KEY".equals(keyType)
+                ? keyPair.getPrivate().getEncoded()
+                : keyPair.getPublic().getEncoded();
+        String body = Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.UTF_8)).encodeToString(der);
+        String pem = "-----BEGIN " + keyType + "-----\n" + body + "\n-----END " + keyType + "-----";
+        return Base64.getEncoder().encodeToString(pem.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static KeyPair generateRsaPair() {
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(2048);
+            return generator.generateKeyPair();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test

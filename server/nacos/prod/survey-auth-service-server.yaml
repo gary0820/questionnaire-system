@@ -29,6 +29,7 @@ spring:
 
 survey:
   jwt:
-    # 必须与网关里的值一致
-    secret: ${JWT_SECRET}
+    # RS256 签发私钥：PEM 文本的 base64 单行，auth 独占，网关只配对应公钥。
+    # expire-minutes 同时是 Redis 会话的 TTL。
+    private-key: ${JWT_PRIVATE_KEY}
     expire-minutes: 720

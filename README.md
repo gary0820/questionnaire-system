@@ -304,7 +304,7 @@ for i in $(seq 1 6); do curl -s http://127.0.0.1:8190/api/auth/me; echo; done
 |---|---|---|
 | `survey-common.yaml` | 5 个服务 | Jackson、日志级别、Sentinel 地址、Feign 连接超时、Redis 地址 |
 | `survey-service.yaml` | 4 个业务服务 | Tomcat 线程池、数据源、Hikari 超时、MyBatis 公共项、内部调用 token |
-| `{spring.application.name}.yaml` | 各自 | 服务独有项：`type-aliases-package`、Hikari 池大小、Feign 读超时、JWT 密钥 |
+| `{spring.application.name}.yaml` | 各自 | 服务独有项：`type-aliases-package`、Hikari 池大小、Feign 读超时、JWT 私钥（auth）/ 公钥（网关） |
 | `survey-gateway-sentinel-*.json` | 网关 | 限流 / 熔断规则 |
 
 配置的最终优先级（从高到低）：
@@ -329,7 +329,7 @@ NACOS_PASSWORD=xxx java -jar survey-gateway-service.jar                 # prod�
 | `SPRING_PROFILES_ACTIVE=prod` | 不设就走 dev |
 | `NACOS_NAMESPACE=survey-prod` | `application-prod.yml` 里已默认成 `survey-prod`，显式设置是为了防止部署脚本覆盖成别的值 |
 | `NACOS_PASSWORD` | Nacos 连接密码 |
-| `JWT_SECRET` / `INNER_TOKEN` | 生产 Nacos 模板里用这两个占位符，容器必须提供；gateway 与 auth 一致、四个业务服务一致 |
+| `JWT_PRIVATE_KEY` / `JWT_PUBLIC_KEY` | RS256 密钥对的 PEM base64 单行（`openssl base64 -A` 产出）；auth 容器提供私钥、网关容器提供对应公钥，两边不再共享秘密 |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD` | 同上，生产 Nacos 模板里的占位符；report 不连库 |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | 同上，gateway 与 auth 用 |
 | `NACOS_ADDR` / `NACOS_USERNAME` / `NACOS_GROUP` | 有默认值（`127.0.0.1:8848` / `nacos` / `survey`） |
