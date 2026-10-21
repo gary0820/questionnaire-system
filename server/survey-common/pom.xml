@@ -48,6 +48,12 @@
       <artifactId>mybatis-plus-jsqlparser</artifactId>
       <optional>true</optional>
     </dependency>
+    <!-- @RefreshScope：配合 Nacos 配置中心做配置热更新；由各业务模块的 nacos-config 传递进来 -->
+    <dependency>
+      <groupId>org.springframework.cloud</groupId>
+      <artifactId>spring-cloud-context</artifactId>
+      <optional>true</optional>
+    </dependency>
     <dependency>
       <groupId>org.springframework.cloud</groupId>
       <artifactId>spring-cloud-starter-openfeign</artifactId>

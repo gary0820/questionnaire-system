@@ -31,12 +31,24 @@ spring:
   # 只放与环境无关的公共项；连接信息在 application-{profile}.yml
   cloud:
     nacos:
+      # 地址与账号必须在 discovery / config 下各写一份：
+      # SCA 2025 的配置中心不读父级的 username/password，
+      # 只写在父级的话注册能成、拉配置会报 403 user not found
       discovery:
         server-addr: ${NACOS_ADDR:127.0.0.1:8848}
         username: ${NACOS_USERNAME:nacos}
-        # 分组与命名空间在 Nacos 控制台创建，不是凭据，所以放在公共配置里
+        # 命名空间与分组在 Nacos 控制台创建，不是凭据，所以放在公共配置里
         group: ${NACOS_GROUP:survey}
         namespace: ${NACOS_NAMESPACE:f7567c0a-c9af-487c-a308-d47215e7aab1}
+
+      config:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+        username: ${NACOS_USERNAME:nacos}
+        # 配置中心：data-id 从 Nacos 拉，改动热更新到运行中的进程
+        group: ${NACOS_GROUP:survey}
+        namespace: ${NACOS_NAMESPACE:f7567c0a-c9af-487c-a308-d47215e7aab1}
+        file-extension: yaml
+        refresh-enabled: true
     loadbalancer:
       nacos:
         enabled: true

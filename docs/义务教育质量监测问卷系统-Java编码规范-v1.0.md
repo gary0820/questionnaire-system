@@ -436,8 +436,11 @@
     - `application-dev.yml` 放本地连接信息与开发用密钥，**必须被 `.gitignore` 排除**；
     - `application-prod.yml` 全部使用 `${ENV_VAR}` 占位符，**仓库里不得出现任何凭据**。
 21. 【强制】五个可部署模块的 Nacos 注册**必须落在同一个命名空间与分组**（命名空间 `survey`，ID `f7567c0a-c9af-487c-a308-d47215e7aab1`，分组 `survey`）。少配一处，该服务就注册到 public 命名空间，网关用 `lb://` 找不到它 —— 症状是 503，且 Nacos 控制台里"看起来都起来了"（因为默认看的是 public）。
-22. 【强制】`survey.inner.token` 在四个业务服务之间必须一致，`survey.jwt.secret` 在网关与 auth 之间必须一致 —— 这两处不一致的症状都是"莫名 403/401"，排查成本极高。
-23. 【推荐】开发期用 devtools 热部署：五个可部署模块都引 `spring-boot-devtools`，父 POM 开 `<fork>true</fork>`；改哪个服务就只重启哪个。两点必记：① IDEA 须开 `Build project automatically`，否则保存不触发编译，devtools 扫不到变化；② **改 `survey-common` 必须先 `mvn install`**，它是 jar，下游服务不会感知源码改动。
+22. 【强制】`spring.cloud.nacos` 的地址/用户名/密码必须在 `discovery` 与 `config` 下**各写一份**，不能只写父级：SCA 2025 的配置中心不读父级的凭据，症状是服务注册成功、但拉配置报 `403 user not found`。
+23. 【强制】`spring.config.import` 只能写在 `application-{profile}.yml` 里，**不许写在 `application.yml`**：配置导入在 profile 文档之前解析，那时读不到 profile 里的 Nacos 密码。
+24. 【强制】需要热更新的 bean 必须标 `@RefreshScope`；没标的 bean 在 Nacos 改完配置后仍是启动时的旧值，而且**不会报任何错**。
+25. 【强制】`survey.inner.token` 在四个业务服务之间必须一致，`survey.jwt.secret` 在网关与 auth 之间必须一致 —— 这两处不一致的症状都是"莫名 403/401"，排查成本极高。
+26. 【推荐】开发期两套热更新各管一段：**配置**改动放 Nacos（1~3 秒生效，见 `/server/nacos/`），**代码**改动靠 devtools（保存即重启）。两点必记：① IDEA 须开 `Build project automatically`，否则保存不触发编译，devtools 扫不到变化；② **改 `survey-common` 必须先 `mvn install`**，它是 jar，下游服务不会感知源码改动。
 
 ---
 
@@ -470,6 +473,9 @@
 - [ ] 服务未解析 JWT、未重复验 Redis 会话，身份只从 `X-User-Info` 取（微服务）
 - [ ] `application.yml` 无凭据，`application-prod.yml` 全用 `${ENV}`，新增的本地配置项已进 `application-dev.yml`（微服务）
 - [ ] 本模块的 `spring.cloud.nacos.discovery` 带 `group: survey` 与 `namespace: f7567c0a-c9af-487c-a308-d47215e7aab1`（微服务）
+- [ ] `spring.cloud.nacos` 的地址/用户名/密码在 `discovery` 与 `config` 下各写了一份（微服务）
+- [ ] `spring.config.import` 写在 profile 文件里，没写在 `application.yml`（微服务）
+- [ ] 新增的、需要热更新的配置项，对应 bean 已标 `@RefreshScope`（微服务）
 
 ---
 

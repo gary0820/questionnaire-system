@@ -10,6 +10,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.cloud.context.config.annotation.RefreshScope;
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -43,7 +44,9 @@ public class SurveyServletAutoConfiguration {
         return new UserContextInterceptor(objectMapper);
     }
 
+    /** {@code @RefreshScope}：Nacos 里改了 {@code survey.inner.token}，提供方立刻按新值校验。 */
     @Bean
+    @RefreshScope
     @ConditionalOnMissingBean
     public InnerAuthInterceptor innerAuthInterceptor(@Value("${survey.inner.token}") String internalToken) {
         return new InnerAuthInterceptor(internalToken);

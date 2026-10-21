@@ -1,0 +1,12 @@
+# report 服务专属配置
+# 位置：Nacos 控制台 → 命名空间 survey → 分组 survey → Data ID: survey-report-service-server.yaml
+
+spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            # 报表要等聚合，读超时本来就给得宽
+            connect-timeout: 2000
+            read-timeout: 15000

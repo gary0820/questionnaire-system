@@ -1,0 +1,181 @@
+package com.guizhou.survey.gateway.filter;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.guizhou.survey.common.auth.AuthHeaders;
+import com.guizhou.survey.common.auth.JwtUtils;
+import com.guizhou.survey.common.auth.LoginUser;
+import com.guizhou.survey.common.auth.RedisKeys;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cloud.gateway.filter.GatewayFilterChain;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.data.redis.core.ReactiveValueOperations;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
+import org.springframework.web.server.ServerWebExchange;
+import reactor.core.publisher.Mono;
+
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+
+/**
+ * 网关鉴权验收 —— 原单体 AuthInterceptor 的那套语义，现在全在这里。
+ *
+ * <p>用 mock 的响应式 Redis 代替真实连接：这里要验证的是"判断逻辑对不对"，
+ * 不是"Redis 能不能连"（那是启动自测的事）。
+ */
+@ExtendWith(MockitoExtension.class)
+class AuthGlobalFilterTest {
+
+    private static final String SECRET = "guizhou-survey-2026-jwt-secret-key-change-me-in-production-0123456789";
+
+    @Mock
+    private ReactiveStringRedisTemplate redis;
+    @Mock
+    private ReactiveValueOperations<String, String> valueOps;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final JwtUtils jwtUtils = new JwtUtils(SECRET, 720);
+
+    private AuthGlobalFilter filter;
+
+    /** 记录转发，以及转发时下游真正收到的那个 exchange */
+    private final AtomicReference<ServerWebExchange> forwarded = new AtomicReference<>();
+
+    private final GatewayFilterChain chain = exchange -> {
+        forwarded.set(exchange);
+        return Mono.empty();
+    };
+
+    @BeforeEach
+    void setUp() {
+        filter = new AuthGlobalFilter(jwtUtils, redis, objectMapper);
+        forwarded.set(null);
+    }
+
+    private void stubSession(String token, LoginUser user) throws Exception {
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get(RedisKeys.token(token)))
+                .thenReturn(Mono.just(objectMapper.writeValueAsString(user)));
+    }
+
+    private LoginUser user(String role) {
+        return LoginUser.builder().userId(1L).username("tester").realName("测试员").role(role).build();
+    }
+
+    private String tokenOf(LoginUser u) {
+        return jwtUtils.generate(u.getUserId(), u.getUsername(), u.getRole());
+    }
+
+    @Test
+    @DisplayName("不带 token 访问受保护接口 → HTTP 200 + body.code=401（前端按 body.code 判断）")
+    void noTokenRejected() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/auth/me").build());
+
+        filter.filter(exchange, chain).block();
+
+        assertEquals(HttpStatus.OK, exchange.getResponse().getStatusCode());
+        assertEquals(MediaType.APPLICATION_JSON, exchange.getResponse().getHeaders().getContentType());
+        String body = exchange.getResponse().getBodyAsString().block();
+        assertNotNull(body);
+        assertTrue(body.contains("\"code\":401"), body);
+        assertNull(forwarded.get(), "被拒绝的请求不该被转发");
+    }
+
+    @Test
+    @DisplayName("白名单路径（登录）直接放行，且不需要 Redis")
+    void whitelistPassesThrough() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/auth/login").build());
+
+        filter.filter(exchange, chain).block();
+
+        assertNotNull(forwarded.get());
+    }
+
+    @Test
+    @DisplayName("合法 token → 放行，并把身份写进 X-User-Info")
+    void validTokenInjectsIdentity() throws Exception {
+        LoginUser admin = user("admin");
+        String token = tokenOf(admin);
+        stubSession(token, admin);
+
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/auth/me")
+                        .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token)
+                        .build());
+
+        filter.filter(exchange, chain).block();
+
+        assertNotNull(forwarded.get());
+        assertNotNull(forwarded.get().getRequest().getHeaders().getFirst(AuthHeaders.USER_INFO));
+    }
+
+    @Test
+    @DisplayName("★ 客户端自带的 X-User-Info 必须被清掉，否则可以伪造管理员身份")
+    void forgedIdentityHeaderRemoved() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/auth/logout")
+                        .header(AuthHeaders.USER_INFO, "Zm9yZ2Vk")
+                        .build());
+
+        filter.filter(exchange, chain).block();
+
+        assertNotNull(forwarded.get());
+        assertNull(forwarded.get().getRequest().getHeaders().getFirst(AuthHeaders.USER_INFO));
+    }
+
+    @Test
+    @DisplayName("★ 答卷者 token 访问管理端接口 → body.code=403（端隔离）")
+    void examineeBlockedOutsideExamApi() throws Exception {
+        LoginUser examinee = user("examinee");
+        String token = tokenOf(examinee);
+        stubSession(token, examinee);
+
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/auth/me")
+                        .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token)
+                        .build());
+
+        filter.filter(exchange, chain).block();
+
+        String body = exchange.getResponse().getBodyAsString().block();
+        assertNotNull(body);
+        assertTrue(body.contains("\"code\":403"), body);
+        assertNull(forwarded.get());
+    }
+
+    @Test
+    @DisplayName("token 有效但 Redis 会话已删（登出/被踢）→ body.code=401")
+    void revokedTokenRejected() {
+        LoginUser admin = user("admin");
+        String token = tokenOf(admin);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get(anyString())).thenReturn(Mono.empty());
+
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/auth/me")
+                        .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token)
+                        .build());
+
+        filter.filter(exchange, chain).block();
+
+        String body = exchange.getResponse().getBodyAsString().block();
+        assertNotNull(body);
+        assertTrue(body.contains("\"code\":401"), body);
+        assertNull(forwarded.get(), "被吊销的会话不该被转发");
+    }
+}

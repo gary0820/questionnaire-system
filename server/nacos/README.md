@@ -1,0 +1,61 @@
+# Nacos 配置中心
+
+这六份文件是**模板**，内容需要手工发布到 Nacos 里（或直接复制粘贴到控制台）。
+它们不是 Spring Boot 会自动读取的配置文件 —— 服务启动时通过
+`spring.config.import: optional:nacos:survey-shared.yaml` 从 Nacos 拉取。
+
+## 发布位置
+
+| 项 | 值 |
+|---|---|
+| Nacos 地址 | `http://127.0.0.1:8848/nacos`（生产改环境变量 `NACOS_ADDR`） |
+| 命名空间 | `survey`（ID `f7567c0a-c9af-487c-a308-d47215e7aab1`） |
+| 分组 | `survey` |
+| 格式 | YAML |
+
+## 六份 Data ID
+
+| Data ID | 谁在用 | 放什么 |
+|---|---|---|
+| `survey-shared.yaml` | 五个服务全部 | 日志级别、JWT 有效期等跨服务通用项 |
+| `survey-gateway-service.yaml` | 网关 | 网关 HTTP 客户端超时 |
+| `survey-auth-service-server.yaml` | auth | Feign 超时、MyBatis 日志 |
+| `survey-question-service-server.yaml` | question | MyBatis 日志 |
+| `survey-exam-service-server.yaml` | exam | Feign 超时、MyBatis 日志 |
+| `survey-report-service-server.yaml` | report | Feign 超时 |
+
+## 用命令行批量发布
+
+```bash
+TOKEN=$(curl -s -X POST "http://127.0.0.1:8848/nacos/v1/auth/login" \
+  -d "username=nacos&password=<你的密码>" | sed 's/.*"accessToken":"\([^"]*\)".*/\1/')
+
+for f in server/nacos/*.yaml; do
+  curl -s -X POST "http://127.0.0.1:8848/nacos/v1/cs/configs" \
+    --data-urlencode "dataId=$(basename "$f")" \
+    --data-urlencode "group=survey" \
+    --data-urlencode "tenant=f7567c0a-c9af-487c-a308-d47215e7aab1" \
+    --data-urlencode "type=yaml" \
+    --data-urlencode "content@$f" \
+    --data-urlencode "accessToken=$TOKEN"
+  echo " <- $(basename "$f")"
+done
+```
+
+## 什么会热更新、什么不会
+
+| 改动 | 结果 |
+|---|---|
+| `@RefreshScope` 的 bean 用到的配置（`survey.jwt.*`、`survey.inner.token`） | 1~3 秒内生效，bean 重建 |
+| 新增或修改 `logging.level.*` | 立即生效，不用重启 |
+| **删掉** 一条 `logging.level.*` | ⚠️ 不生效，级别保持删除前的值，要重启才恢复 |
+| 网关 `routes` | 触发 `RefreshRoutesEvent`，路由重建 |
+| 数据库连接池、端口这类启动期配置 | 不热更新，改了必须重启 |
+
+## 和本地配置的关系
+
+导入是 `optional:` 的：Nacos 没起、或某份 Data ID 不存在，服务照常启动，
+用 `application.yml` + `application-{profile}.yml` 里的值。
+**Nacos 里有的配置优先级更高**，覆盖本地同名项。
+
+所以本地 `application.yml` 里的默认值要一直保留 —— 它是"没连上配置中心"时的兜底。

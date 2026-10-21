@@ -53,8 +53,9 @@ questionnaire-system/
 │   ├── survey-exam-service/
 │   │   ├── survey-exam-service-client/
 │   │   └── survey-exam-service-server/       8193  答题
-│   └── survey-report-service/
-│       └── survey-report-service-server/     8194  统计报表（阶段 4）
+│   ├── survey-report-service/
+│   │   └── survey-report-service-server/     8194  统计报表（阶段 4）
+│   └── nacos/                                Nacos 配置中心模板（六份 Data ID，手工发布）
 ├── sql/                                      ★ 建库与初始化脚本（唯一权威来源）
 ├── exam-web/                                 答卷端（VSCode 打开，推荐 Vetur 扩展）
 │   └── e2e/                                  Edge CDP 端到端脚本，零依赖
@@ -167,7 +168,42 @@ mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
 - 验证：Nacos 控制台「服务管理 → 服务列表」能看到 5 个服务；
   浏览器打开 <http://localhost:8190/api/exam/questionnaires> 应返回 `{"code":0,...}`
 
-### 热部署（devtools）
+### 热部署：两种，别搞混
+
+| 类型 | 触发 | 生效时间 | 用在哪 |
+|---|---|---|---|
+| **配置热更新（Nacos）** | 在 Nacos 控制台改配置并发布 | 1~3 秒 | 改日志级别、JWT 有效期、超时、网关路由 |
+| **代码热重启（devtools）** | 保存 Java 文件，IDE 自动编译 | 1~2 秒 | 改业务代码时不用手动点重启 |
+
+#### 一、配置热更新（Nacos 配置中心）
+
+五个模块都引了 `spring-cloud-starter-alibaba-nacos-config`，profile 文件里声明了：
+
+```yaml
+spring:
+  config:
+    import:
+      - optional:nacos:survey-shared.yaml
+      - optional:nacos:${spring.application.name}.yaml
+```
+
+配置内容在 `server/nacos/` 下，**需要先发布到 Nacos**（详见 [server/nacos/README.md](server/nacos/README.md)）。
+发布后改一份 Data ID 并点「发布」，运行中的服务会打这条日志：
+
+```
+o.s.c.e.event.RefreshEventListener : Refresh keys changed: [logging.level.org.springframework.cloud.gateway]
+```
+
+主类里带 `@RefreshScope` 的 bean（`JwtUtils`、`InnerAuthInterceptor`、`FeignInnerRequestInterceptor`）
+会被重建，用上新值；网关的路由也会重建。
+
+⚠️ **放的位置很讲究**：`spring.config.import` **不能写在 `application.yml` 里**。
+配置导入在 profile 文档之前解析，那时还读不到 `application-dev.yml` 里的 Nacos 密码，
+会报 `403 user not found`。所以它写在 `application-dev.yml` / `application-prod.yml` 里。
+
+⚠️ 删掉一条 `logging.level.*` **不会**让级别降回去，需要重启；改值或新增才会热生效。
+
+#### 二、代码热重启（devtools）
 
 五个可部署模块都引了 `spring-boot-devtools`，`application.yml` 里也开好了：
 
@@ -206,7 +242,7 @@ spring:
 | `survey-common` 里的代码 | **不生效** —— 它是 jar，必须先 `mvn install` 再让依赖它的服务重启 |
 
 ⚠️ **打成 jar 运行时没有热部署**：`spring-boot-maven-plugin` 的 repackage 默认把 devtools 排除，
-这是刻意的（生产环境不该带）。所以热部署只在 `mvn spring-boot:run` 或 IDEA 里直接跑主类时有效。
+这是刻意的（生产环境不该带）。所以代码热重启只在 `mvn spring-boot:run` 或 IDEA 里直接跑主类时有效。
 
 ⚠️ 改 `survey-common` 必须 `mvn install`，否则下游服务用的还是旧 jar —— 这是"改了没生效"最常见的假象。
 
@@ -216,9 +252,17 @@ spring:
 
 | 文件 | 内容 | 进仓库 |
 |---|---|---|
-| `application.yml` | 与环境无关的公共项：端口、服务名、Nacos 地址与用户名、Feign 超时、网关路由 | ✅ |
-| `application-dev.yml` | 本地开发：数据库、Redis、Nacos 密码、JWT 密钥、内部调用凭据 | ❌ `.gitignore` 已排除 |
+| `application.yml` | 与环境无关的公共项：端口、服务名、Nacos 地址/用户名/命名空间/分组、Feign 超时、网关路由 | ✅ |
+| `application-dev.yml` | 本地开发：数据库、Redis、Nacos 密码、JWT 密钥、内部调用凭据、**从 Nacos 拉配置的 import** | ❌ `.gitignore` 已排除 |
 | `application-prod.yml` | 生产：全部取自环境变量，**仓库里不出现任何凭据** | ✅ |
+
+配置的最终优先级（从高到低）：
+
+```
+启动参数 / 环境变量  >  Nacos 配置中心  >  application-{profile}.yml  >  application.yml
+```
+
+**Nacos 里没有的配置就退回本地**，所以本地那份默认值要一直留着当兜底。
 
 profile 由 `SPRING_PROFILES_ACTIVE` 决定，默认 `dev`：
 
@@ -240,9 +284,12 @@ SPRING_PROFILES_ACTIVE=prod java -jar survey-gateway-service.jar
 | `NACOS_ADDR` / `NACOS_USERNAME` | 全部 | 有默认值（`127.0.0.1:8848` / `nacos`） |
 | `NACOS_GROUP` / `NACOS_NAMESPACE` | 全部 | 有默认值（`survey` / `f7567c0a-c9af-487c-a308-d47215e7aab1`），生产和开发共用一个命名空间时不用设 |
 
-> ⚠️ `application-dev.yml` 是**本地文件**，没有它服务起不来（缺数据源和密钥）。
+> ⚠️ `application-dev.yml` 是**本地文件**，没有它服务起不来（缺数据源、密钥和 Nacos import）。
 > 换机器时从旧机器拷一份，或按下表自己建 —— 各模块的 dev 配置只有连接信息不同。
 > 想让别人 clone 下来就能跑，可以把它改成 `.example` 模板提交（密码留占位符），需要时再说。
+
+> 📌 Nacos 配置中心的六份 Data ID 模板在 [server/nacos/](server/nacos/README.md)，
+> **需要手工发布到 Nacos**（或跑那边 README 里的一行命令批量发）。不发也能跑，只是没有热更新。
 
 
 ### 5. 启动前端
