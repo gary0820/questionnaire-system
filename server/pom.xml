@@ -31,11 +31,14 @@
     <java.version>17</java.version>
     <mybatis-plus.version>3.5.9</mybatis-plus.version>
     <jjwt.version>0.12.6</jjwt.version>
+    <knife4j.version>4.5.0</knife4j.version>
     <!-- Spring Cloud 2025.0.x 对应 Spring Boot 3.5.x；
          Spring Cloud Alibaba 2025.0.0.0 的 parent 是 spring-cloud-dependencies-parent 4.3.0，
          内置 nacos-client 3.0.3，要求 Nacos Server ≥ 2.4 -->
     <spring-cloud.version>2025.0.0</spring-cloud.version>
     <spring-cloud-alibaba.version>2025.0.0.0</spring-cloud-alibaba.version>
+    <!-- 覆盖 SCA 内置的 nacos-client 3.0.3，适配 Nacos Server 2.3.x -->
+    <nacos-client.version>2.5.1</nacos-client.version>
   </properties>
 
   <dependencyManagement>
@@ -54,6 +57,12 @@
         <version>${spring-cloud-alibaba.version}</version>
         <type>pom</type>
         <scope>import</scope>
+      </dependency>
+
+      <dependency>
+        <groupId>com.alibaba.nacos</groupId>
+        <artifactId>nacos-client</artifactId>
+        <version>${nacos-client.version}</version>
       </dependency>
 
       <dependency>
@@ -85,13 +94,19 @@
         <scope>runtime</scope>
       </dependency>
 
+      <!-- Knife4j（OpenAPI3）：业务服务的接口文档，版本只在这里管一次 -->
+      <dependency>
+        <groupId>com.github.xiaoymin</groupId>
+        <artifactId>knife4j-openapi3-jakarta-spring-boot-starter</artifactId>
+        <version>${knife4j.version}</version>
+      </dependency>
+
       <!-- 项目内模块 -->
       <dependency>
         <groupId>com.guizhou</groupId>
         <artifactId>survey-common</artifactId>
         <version>${project.version}</version>
-      </dependency>
-      <dependency>
+      </dependency>      <dependency>
         <groupId>com.guizhou</groupId>
         <artifactId>survey-auth-service-client</artifactId>
         <version>${project.version}</version>
