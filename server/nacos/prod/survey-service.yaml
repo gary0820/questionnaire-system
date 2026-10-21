@@ -41,4 +41,11 @@ mybatis-plus:
 
 survey:
   inner:
-    token: ${INNER_TOKEN}
+    # 内部调用凭据表：调用方名 → 凭据，四个业务服务共享这一份。
+    # 调用方发请求带 X-Internal-Caller（自己的名字）+ X-Internal-Token（表里自己那条）；
+    # 提供方按这两个头反查本表校验，吊销某个调用方 = 删掉它的条目（热更新生效）。
+    # 各服务自己的 caller 名字配在各服务的 -server.yaml 里。
+    tokens:
+      auth: ${INNER_TOKEN_AUTH}
+      exam: ${INNER_TOKEN_EXAM}
+      report: ${INNER_TOKEN_REPORT}

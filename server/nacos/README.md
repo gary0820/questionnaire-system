@@ -50,7 +50,7 @@ NACOS_PASSWORD=<你的密码> NACOS_ADDR=<生产地址> ./publish.sh prod
 | Data ID | 谁读 | 放什么 |
 |---|---|---|
 | `survey-common.yaml` | 5 个服务 | Jackson、日志级别、`loadbalancer`、Sentinel 地址、Feign 连接超时、Redis 地址 |
-| `survey-service.yaml` | auth / question / exam / report | Tomcat 线程池、Redis 连接池、MyBatis 公共项、`survey.inner.token` |
+| `survey-service.yaml` | auth / question / exam / report | Tomcat 线程池、Redis 连接池、MyBatis 公共项、`survey.inner.tokens`（按调用方的内部凭据表） |
 | `survey-gateway-service.yaml` | 网关 | 路由、HTTP 客户端超时、Sentinel `scg.order`、Redis 库号、JWT 验签公钥 |
 | `survey-auth-service-server.yaml` | auth | 独占数据源（`survey_auth` 库）、`type-aliases-package`、Hikari 池、Feign 读超时、JWT 签发私钥 |
 | `survey-question-service-server.yaml` | question | 独占数据源（`survey_question` 库）、`type-aliases-package`、Hikari 池 |
@@ -60,7 +60,7 @@ NACOS_PASSWORD=<你的密码> NACOS_ADDR=<生产地址> ./publish.sh prod
 | `survey-gateway-sentinel-degrade.json` | 网关 | 每个路由的慢调用比例熔断（字段说明见下节） |
 
 **为什么网关不读 `survey-service.yaml`**：它是 WebFlux，没有 MyBatis / 数据源 / Tomcat。
-**为什么 report 读了却没生效**：它有 `survey.inner.token` 的需求所以也读这份，但 POM 里没有
+**为什么 report 读了却没生效**：它要按 `survey.inner.tokens` 取自己（report）的凭据做出站 Feign 调用所以也读这份，但 POM 里没有
 `mysql-connector-j` 和 MyBatis，对它来说只是没人读取的键。
 **为什么数据源在各服务的 `-server.yaml` 里而不在 `survey-service.yaml`**：库已按服务拆分
 （`survey_auth` / `survey_question` / `survey_exam` 三个 schema，单实例多库，report 不连库），
@@ -124,7 +124,7 @@ Nacos 里不落生产明文。想让改密码不用重启，把它换成实际�
 
 | 改动 | 结果 |
 |---|---|
-| `@RefreshScope` 的 bean 用到的配置（`survey.jwt.*`、`survey.inner.token`） | 1~3 秒内生效，bean 重建 |
+| `@RefreshScope` 的 bean 用到的配置（`survey.jwt.*`、`survey.inner.caller` / `survey.inner.tokens`） | 1~3 秒内生效，bean 重建 |
 | 新增或修改 `logging.level.*` | 立即生效，不用重启 |
 | **删掉** 一条 `logging.level.*` | ⚠️ 不生效，级别保持删除前的值，要重启才恢复 |
 | 网关 `routes` | 触发 `RefreshRoutesEvent`，路由重建 |

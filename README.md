@@ -330,6 +330,7 @@ NACOS_PASSWORD=xxx java -jar survey-gateway-service.jar                 # prod�
 | `NACOS_NAMESPACE=survey-prod` | `application-prod.yml` 里已默认成 `survey-prod`，显式设置是为了防止部署脚本覆盖成别的值 |
 | `NACOS_PASSWORD` | Nacos 连接密码 |
 | `JWT_PRIVATE_KEY` / `JWT_PUBLIC_KEY` | RS256 密钥对的 PEM base64 单行（`openssl base64 -A` 产出）；auth 容器提供私钥、网关容器提供对应公钥，两边不再共享秘密 |
+| `INNER_TOKEN_AUTH` / `INNER_TOKEN_EXAM` / `INNER_TOKEN_REPORT` | 内部调用凭据表（`survey.inner.tokens`）里三个调用方的 token，按调用方独立吊销 |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD` | 同上，生产 Nacos 模板里的占位符；report 不连库 |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | 同上，gateway 与 auth 用 |
 | `NACOS_ADDR` / `NACOS_USERNAME` / `NACOS_GROUP` | 有默认值（`127.0.0.1:8848` / `nacos` / `survey`） |

@@ -440,7 +440,7 @@
 22. 【强制】`spring.config.import` 只能写在 `application-{profile}.yml` 里，**不许写在 `application.yml`**：配置导入在 profile 文档之前解析，那时读不到 profile 里的 Nacos 密码。
 23. 【强制】需要热更新的 bean 必须标 `@RefreshScope`；没标的 bean 在 Nacos 改完配置后仍是启动时的旧值，而且**不会报任何错**。
 24. 【强制】**不启用 Java 代码热部署**（不加 `spring-boot-devtools`）。改 Java 代码必须重新构建并重启进程；只有配置走 Nacos 热更新。理由：devtools 的重启行为在 multipart、Feign 代理、WebFlux 上有一堆边界问题，排查成本高于收益。
-25. 【强制】`survey.inner.token` 在四个业务服务之间必须一致，`survey.jwt.secret` 在网关与 auth 之间必须一致 —— 这两处不一致的症状都是"莫名 403/401"，排查成本极高。
+25. 【强制】内部凭据按调用方校验：服务间请求必须成对带 `X-Internal-Caller`（调用方身份名，配在各服务的 `survey.inner.caller`）和 `X-Internal-Token`（必须与共享凭据表 `survey.inner.tokens.<caller>` 里的条目一致）；JWT 用 RS256，auth 独占私钥（`survey.jwt.private-key`）、网关只配公钥（`survey.jwt.public-key`），两边不再共享任何秘密。这两处配错的症状都是"莫名 403/401"，排查成本极高。
 
 ### （六）限流与熔断
 

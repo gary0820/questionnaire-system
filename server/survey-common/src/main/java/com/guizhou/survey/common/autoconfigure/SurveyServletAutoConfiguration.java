@@ -1,15 +1,16 @@
 package com.guizhou.survey.common.autoconfigure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.guizhou.survey.common.auth.InnerAuthProperties;
 import com.guizhou.survey.common.web.GlobalExceptionHandler;
 import com.guizhou.survey.common.web.InnerAuthInterceptor;
 import com.guizhou.survey.common.web.RequestLogAspect;
 import com.guizhou.survey.common.web.UserContextInterceptor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.cloud.context.config.annotation.RefreshScope;
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -23,6 +24,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  */
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+@EnableConfigurationProperties(InnerAuthProperties.class)
 public class SurveyServletAutoConfiguration {
 
     @Bean
@@ -44,12 +46,12 @@ public class SurveyServletAutoConfiguration {
         return new UserContextInterceptor(objectMapper);
     }
 
-    /** {@code @RefreshScope}：Nacos 里改了 {@code survey.inner.token}，提供方立刻按新值校验。 */
+    /** {@code @RefreshScope}：Nacos 里改了 {@code survey.inner.tokens}，提供方立刻按新表校验。 */
     @Bean
     @RefreshScope
     @ConditionalOnMissingBean
-    public InnerAuthInterceptor innerAuthInterceptor(@Value("${survey.inner.token}") String internalToken) {
-        return new InnerAuthInterceptor(internalToken);
+    public InnerAuthInterceptor innerAuthInterceptor(InnerAuthProperties innerAuth) {
+        return new InnerAuthInterceptor(innerAuth);
     }
 
     /**

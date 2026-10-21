@@ -28,6 +28,10 @@ spring:
             read-timeout: 5000
 
 survey:
+  # 本服务作为调用方的身份名（会调 question 的 /inner/**），凭据在共享的 survey-service.yaml 里
+  inner:
+    caller: auth
+
   jwt:
     # RS256 签发私钥：PEM 文本的 base64 单行，auth 独占，网关只配对应公钥。
     # 生成命令见 survey-gateway-service.yaml 的注释（同一次 openssl genpkey 产出）。

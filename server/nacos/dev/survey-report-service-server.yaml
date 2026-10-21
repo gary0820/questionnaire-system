@@ -10,3 +10,8 @@ spring:
           default:
             # 报表要等下游聚合，读超时给得比其他服务宽
             read-timeout: 15000
+
+survey:
+  inner:
+    # 本服务作为调用方的身份名（会调 auth/question/exam 的 /inner/**），凭据在共享的 survey-service.yaml 里
+    caller: report

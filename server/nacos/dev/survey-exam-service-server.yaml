@@ -26,3 +26,8 @@ spring:
           default:
             # 交卷链路要调 question 校验题目，别放太短
             read-timeout: 5000
+
+survey:
+  inner:
+    # 本服务作为调用方的身份名（会调 question 的 /inner/**），凭据在共享的 survey-service.yaml 里
+    caller: exam

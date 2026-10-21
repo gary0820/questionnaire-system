@@ -28,6 +28,9 @@ public final class AuthHeaders {
     /** 内部调用凭据：/inner/** 只认这个头 */
     public static final String INTERNAL_TOKEN = "X-Internal-Token";
 
+    /** 内部调用方身份名：与 {@code X-Internal-Token} 成对出现，提供方按它查凭据表 */
+    public static final String INTERNAL_CALLER = "X-Internal-Caller";
+
     private AuthHeaders() {
     }
 }
