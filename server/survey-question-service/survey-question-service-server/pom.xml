@@ -21,6 +21,11 @@
       <groupId>com.guizhou</groupId>
       <artifactId>survey-common</artifactId>
     </dependency>
+    <!-- 接口文档：开发时访问 /doc.html，prod 在 Nacos 配 knife4j.production=true 屏蔽 -->
+    <dependency>
+      <groupId>com.github.xiaoymin</groupId>
+      <artifactId>knife4j-openapi3-jakarta-spring-boot-starter</artifactId>
+    </dependency>
 
     <!-- 服务间调用（Feign）的熔断降级：调用方命中熔断时走 fallbackFactory，
          不会把超时异常一路抛到前端。当前还没有 Feign 接口，等写业务时直接用。 -->
