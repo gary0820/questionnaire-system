@@ -14,6 +14,7 @@
 | 后端 | Spring Boot **3.5.3** + MyBatis-Plus **3.5.9** + **JDK 17** | 包名 `com.guizhou.survey` |
 | 微服务 | Spring Cloud **2025.0** + Spring Cloud Alibaba **2025.0** | 网关 + Nacos 服务发现 + OpenFeign |
 | 服务发现 | **Nacos** | 端口 8848，五个进程都注册到这里 |
+| 限流熔断 | **Sentinel** | 网关按路由做总额限流 + 慢调用熔断；规则存 Nacos，改完即时生效 |
 | 数据库 | MySQL **8.4** | 库名 `survey_db_new`，字符集 `utf8mb4`（**一个库，服务边界靠约定**） |
 | 缓存 | Redis | 端口 6379，存登录会话（网关统一校验） |
 | 队列 | RabbitMQ | 阶段 3.4 起用于提交异步落库，**目前尚未接入** |
@@ -168,14 +169,14 @@ mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
 - 验证：Nacos 控制台「服务管理 → 服务列表」能看到 5 个服务；
   浏览器打开 <http://localhost:8190/api/exam/questionnaires> 应返回 `{"code":0,...}`
 
-### 热部署：两种，别搞混
+### 热部署：只有配置热更新
+
+⚠️ **本项目不启用 Java 代码热部署**（devtools 已移除）。改 Java 代码要重新构建、重启进程。
+只有**配置**支持热更新，走 Nacos 配置中心：
 
 | 类型 | 触发 | 生效时间 | 用在哪 |
 |---|---|---|---|
-| **配置热更新（Nacos）** | 在 Nacos 控制台改配置并发布 | 1~3 秒 | 改日志级别、JWT 有效期、超时、网关路由 |
-| **代码热重启（devtools）** | 保存 Java 文件，IDE 自动编译 | 1~2 秒 | 改业务代码时不用手动点重启 |
-
-#### 一、配置热更新（Nacos 配置中心）
+| **配置热更新（Nacos）** | 在 Nacos 控制台改配置并发布 | 1~3 秒 | 日志级别、JWT 有效期、超时、网关路由 |
 
 五个模块都引了 `spring-cloud-starter-alibaba-nacos-config`，profile 文件里声明了：
 
@@ -191,11 +192,11 @@ spring:
 发布后改一份 Data ID 并点「发布」，运行中的服务会打这条日志：
 
 ```
-o.s.c.e.event.RefreshEventListener : Refresh keys changed: [logging.level.org.springframework.cloud.gateway]
+o.s.c.e.event.RefreshEventListener : Refresh keys changed: [logging.level.com.guizhou.survey]
 ```
 
-主类里带 `@RefreshScope` 的 bean（`JwtUtils`、`InnerAuthInterceptor`、`FeignInnerRequestInterceptor`）
-会被重建，用上新值；网关的路由也会重建。
+带 `@RefreshScope` 的 bean（`JwtUtils`、`InnerAuthInterceptor`、`FeignInnerRequestInterceptor`）
+会被重建用上新值；网关路由也会重建。
 
 ⚠️ **放的位置很讲究**：`spring.config.import` **不能写在 `application.yml` 里**。
 配置导入在 profile 文档之前解析，那时还读不到 `application-dev.yml` 里的 Nacos 密码，
@@ -203,48 +204,71 @@ o.s.c.e.event.RefreshEventListener : Refresh keys changed: [logging.level.org.sp
 
 ⚠️ 删掉一条 `logging.level.*` **不会**让级别降回去，需要重启；改值或新增才会热生效。
 
-#### 二、代码热重启（devtools）
+### 网关限流与熔断（Sentinel）
 
-五个可部署模块都引了 `spring-boot-devtools`，`application.yml` 里也开好了：
+限流和熔断都在**网关**做，规则存在 Nacos，改完 1~3 秒生效，不用重启。
 
-```yaml
-spring:
-  devtools:
-    restart:
-      enabled: true
-      poll-interval: 2s      # 每 2 秒扫一次 target/classes
-      quiet-period: 800ms    # 连续改动时等 0.8 秒再重启，避免连点保存重启好几次
-    livereload:
-      enabled: true
+#### 限流：每个路由一个总额阈值
+
+按 SQL 路由 id 限流，**不区分 IP / 用户** —— 要的是"这条链路总共能扛多少"，
+不是"每个客户端能发多少"。规则在 `server/nacos/survey-gateway-sentinel-flow.json`：
+
+```json
+{ "resource": "auth", "resourceMode": 0, "grade": 1, "count": 3000, "intervalSec": 1 }
 ```
 
-启动日志里出现这两行就说明生效了：
+- `resource` = 路由 id（`auth` / `exam` / `question` / `report` / `auth-exam-endpoints`）
+- `resourceMode: 0` = 按路由 id
+- **不写 `paramItem`** 才是总额限流；一旦写了就变成按 IP / Header 的热点参数限流
+- 命中后返回 `{"code":429,"message":"请求过于频繁，请稍后再试"}`（HTTP 仍是 200）
 
+#### 熔断：慢调用比例
+
+规则在 `server/nacos/survey-gateway-sentinel-degrade.json`，`grade: 0` 表示慢调用比例：
+
+```json
+{ "resource": "auth", "grade": 0, "count": 3000, "slowRatioThreshold": 0.5,
+  "minRequestAmount": 20, "statIntervalMs": 10000, "timeWindow": 30 }
 ```
-[  restartedMain] o.s.b.d.a.OptionalLiveReloadServer : LiveReload server is running on port 35729
-[  restartedMain] c.g.…GatewayApplication : Started GatewayApplication in 1.0 seconds
+
+10 秒窗口内，RT 超过 3 秒的调用占比过半（且至少 20 次请求）就熔断该路由 30 秒，
+期间直接返回 `{"code":503,"message":"服务暂不可用，请稍后重试"}`，不再转发。
+
+#### 三层防护怎么分工
+
+| 层 | 组件 | 拦什么 | 返回 |
+|---|---|---|---|
+| 限流 | `SentinelGatewayFilter`（order = 最小） | 超过路由总阈值 | `code=429` |
+| 熔断 | 同上（`DegradeRule`） | 下游变慢或大面积失败 | `code=503` |
+| 鉴权 | `AuthGlobalFilter`（order = 0） | 未登录 / token 失效 / 端隔离 | `code=401` / `403` |
+| 兜底 | `GatewayExceptionHandler` | 下游不可达、路由不存在 | `code=503` / `404` |
+
+**顺序不能改**：限流必须在鉴权之前，否则洪峰会先打爆 Redis。
+`AuthGlobalFilter` 的 order 从原来的 -100 改成了 0，就是为了排在 Sentinel 后面。
+
+#### 服务间调用的熔断（Feign）
+
+`spring.cloud.openfeign.sentinel.enabled: true` 已在四个业务服务的 yml 里打开。
+写 Feign 接口时配 `fallbackFactory`，继承 `survey-common` 的 `AbstractFallbackFactory`
+即可 —— 它用动态代理把所有方法统一降级成 `Result`，不用手写实现类：
+
+```java
+@FeignClient(name = "survey-question-service-server", fallbackFactory = QuestionClientFallbackFactory.class)
+public interface QuestionClient { ... }
+
+@Component
+class QuestionClientFallbackFactory extends AbstractFallbackFactory<QuestionClient> {
+    QuestionClientFallbackFactory() { super(QuestionClient.class); }
+}
 ```
 
-> 线程名从 `main` 变成 **`restartedMain`**，是热部署生效最直观的标志。
+#### 规则改完怎么验证
 
-**IDEA 里必须打开两个开关**（只加依赖、不开这两个，改完保存不会有任何反应）：
-
-1. `Settings → Build, Execution, Deployment → Compiler → 勾选 Build project automatically`
-2. `Settings → Advanced Settings → 勾选 Allow auto-make to start even if developed application is currently running`
-
-另外，Java 热部署只能替换**方法体**。改了下面这些，devtools 会整进程重启（约 1~2 秒，登录态不丢因为在 Redis）：
-
-| 改了什么 | 行为 |
-|---|---|
-| 方法体内部 | jvm HotSwap 直接替换，不重启 |
-| 新增/删除方法、字段、类 | devtools 重启 |
-| 注解、配置文件（`application*.yml`） | devtools 重启 |
-| `survey-common` 里的代码 | **不生效** —— 它是 jar，必须先 `mvn install` 再让依赖它的服务重启 |
-
-⚠️ **打成 jar 运行时没有热部署**：`spring-boot-maven-plugin` 的 repackage 默认把 devtools 排除，
-这是刻意的（生产环境不该带）。所以代码热重启只在 `mvn spring-boot:run` 或 IDEA 里直接跑主类时有效。
-
-⚠️ 改 `survey-common` 必须 `mvn install`，否则下游服务用的还是旧 jar —— 这是"改了没生效"最常见的假象。
+```bash
+# 把 count 改成 3 并发布，然后连发 6 次
+for i in $(seq 1 6); do curl -s http://127.0.0.1:8190/api/auth/me; echo; done
+# 前 3 次 401（正常鉴权），后 3 次 {"code":429,...}
+```
 
 ### 配置分三层
 
@@ -408,7 +432,7 @@ cd admin-web && node e2e/guard-test.js           # 路由守卫 12 项断言
 |---|---|---|
 | 阶段 0 · 开工准备 | ✅ 完成 | 建库建表、后端骨架、双前端骨架、代理连通 |
 | 阶段 1 · 打地基 | ✅ 完成 | 统一返回体、校验与日志、JWT + Redis 认证、角色权限（**辖区限权已取消**）、前端布局与菜单 |
-| 阶段 1.5 · 微服务化 | ✅ 完成 | 拆为网关 + auth / question / exam / report，每个域分 client / server，Nacos 注册、Feign 契约、身份透传、devtools 热部署 |
+| 阶段 1.5 · 微服务化 | ✅ 完成 | 拆为网关 + auth / question / exam / report，每个域分 client / server，Nacos 注册、Feign 契约、身份透传、配置热更新 |
 | 阶段 2 · 题库 | ⬜ 未开始 | 题库 JSON 契约、CRUD、后台录题界面、docx 导入、版本发布（落在 question 服务） |
 | 阶段 3.1 · 答卷端登录 | ✅ 完成 | **方案已调整**，见下方说明 |
 | 阶段 3.2~3.5 · 答题页 | ⬜ 未开始 | 动态渲染、条件跳转、提交链路、答题体验（落在 exam 服务） |

@@ -46,11 +46,22 @@
       <artifactId>survey-common</artifactId>
     </dependency>
 
+    <!-- Sentinel：eager 让规则在启动时就拉下来，而不是等第一次请求 -->
     <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-devtools</artifactId>
-      <optional>true</optional>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
     </dependency>
+    <!-- 网关适配：自动装配 SentinelGatewayFilter + BlockExceptionHandler -->
+    <dependency>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-alibaba-sentinel-gateway</artifactId>
+    </dependency>
+    <!-- 规则持久化到 Nacos：为什么不用控制台下发，见 application.yml 的注释 -->
+    <dependency>
+      <groupId>com.alibaba.csp</groupId>
+      <artifactId>sentinel-datasource-nacos</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.projectlombok</groupId>
       <artifactId>lombok</artifactId>

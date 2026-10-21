@@ -21,6 +21,13 @@
       <groupId>com.guizhou</groupId>
       <artifactId>survey-common</artifactId>
     </dependency>
+
+    <!-- 服务间调用（Feign）的熔断降级：调用方命中熔断时走 fallbackFactory，
+         不会把超时异常一路抛到前端。当前还没有 Feign 接口，等写业务时直接用。 -->
+    <dependency>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
+    </dependency>
     <dependency>
       <groupId>com.guizhou</groupId>
       <artifactId>survey-question-service-client</artifactId>
@@ -76,11 +83,6 @@
       <artifactId>spring-cloud-starter-openfeign</artifactId>
     </dependency>
 
-    <dependency>
-      <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-devtools</artifactId>
-      <optional>true</optional>
-    </dependency>
     <dependency>
       <groupId>org.projectlombok</groupId>
       <artifactId>lombok</artifactId>

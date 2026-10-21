@@ -8,15 +8,6 @@ spring:
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
 
-  # 热部署：只监控本模块的 target/classes，改完保存即自动重启
-  # 依赖 pom 里的 spring-boot-devtools；IDE 需开启 Build Project Automatically
-  devtools:
-    restart:
-      enabled: true
-      poll-interval: 2s
-      quiet-period: 800ms
-    livereload:
-      enabled: true
 
   # 只放与环境无关的公共项；host / port / password 在 application-{profile}.yml
   data:
@@ -48,6 +39,38 @@ spring:
     loadbalancer:
       nacos:
         enabled: true
+
+    sentinel:
+      # 启动即初始化：不等第一次请求，规则在进程起来时就从 Nacos 拉下来
+      eager: true
+      transport:
+        # Sentinel 控制台，只用来看实时 QPS；没起也不影响规则生效（规则从 Nacos 拉）
+        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
+      scg:
+        # 必须比 AuthGlobalFilter(0) 更小：限流先于鉴权，先把洪峰挡在 Redis 之前
+        order: -2147483648
+      datasource:
+        # 限流：每个路由一个总额阈值（不设 paramItem = 不区分 IP / 用户）
+        gw-flow:
+          nacos:
+            server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+            username: ${NACOS_USERNAME:nacos}
+            group-id: ${NACOS_GROUP:survey}
+            namespace: ${NACOS_NAMESPACE:f7567c0a-c9af-487c-a308-d47215e7aab1}
+            data-id: survey-gateway-sentinel-flow
+            data-type: json
+            rule-type: gw-flow
+            # password 在 application-{dev,prod}.yml
+        # 熔断：资源名同样是 route id（网关过滤器用 route id 建 entry）
+        degrade:
+          nacos:
+            server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+            username: ${NACOS_USERNAME:nacos}
+            group-id: ${NACOS_GROUP:survey}
+            namespace: ${NACOS_NAMESPACE:f7567c0a-c9af-487c-a308-d47215e7aab1}
+            data-id: survey-gateway-sentinel-degrade
+            data-type: json
+            rule-type: degrade
 
     gateway:
       # Gateway 5.0 起属性前缀从 spring.cloud.gateway.* 变成 spring.cloud.gateway.server.webflux.*

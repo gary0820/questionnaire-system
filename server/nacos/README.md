@@ -59,3 +59,42 @@ done
 **Nacos 里有的配置优先级更高**，覆盖本地同名项。
 
 所以本地 `application.yml` 里的默认值要一直保留 —— 它是"没连上配置中心"时的兜底。
+
+## Sentinel 规则（JSON，不是 YAML）
+
+这两份是**限流与熔断规则**，格式是 JSON，发布时 `type` 必须选 `json`：
+
+| Data ID | rule-type | 作用 |
+|---|---|---|
+| `survey-gateway-sentinel-flow` | `gw-flow` | 每个路由的总额 QPS 阈值（不区分 IP） |
+| `survey-gateway-sentinel-degrade` | `degrade` | 每个路由的慢调用比例熔断 |
+
+```bash
+# 发布时注意 type=json
+curl -X POST "http://127.0.0.1:8848/nacos/v1/cs/configs" \
+  --data-urlencode "dataId=survey-gateway-sentinel-flow" \
+  --data-urlencode "group=survey" \
+  --data-urlencode "tenant=f7567c0a-c9af-487c-a308-d47215e7aab1" \
+  --data-urlencode "type=json" \
+  --data-urlencode "content@survey-gateway-sentinel-flow.json" \
+  --data-urlencode "accessToken=$TOKEN"
+```
+
+字段速查：
+
+| 字段 | 含义 |
+|---|---|
+| `resource` | 网关路由 id（`auth` / `exam` / `question` / `report` / `auth-exam-endpoints`） |
+| `resourceMode` | `0` = 按路由 id；`1` = 按自定义 API 分组 |
+| `count`（gw-flow） | 每秒允许的请求数 |
+| `paramItem` | **不要写**。写了就从"总额限流"变成"按 IP/Header 的热点参数限流" |
+| `grade`（degrade） | `0` 慢调用比例 / `1` 异常比例 / `2` 异常数 |
+| `slowRatioThreshold` | 慢调用占比阈值（0~1） |
+| `timeWindow` | 熔断持续秒数，到点后放一个请求做半开探测 |
+
+⚠️ **网关的 `gw-flow` 规则会被 Sentinel 转成热点参数规则**，命中时抛的是
+`ParamFlowException` 而不是 `FlowException` —— `SentinelFallbacks` 里必须两者都判，
+少判一个，限流就会显示成 503「服务挂了」而不是 429「请求过于频繁」。
+
+⚠️ 数据源配置里的分组属性名是 **`group-id`**，不是 `group`。写成 `group` 不报错，
+但会静默退回 `DEFAULT_GROUP`，表现是"规则明明发了却没生效"。

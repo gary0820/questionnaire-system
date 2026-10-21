@@ -435,12 +435,22 @@
     - `application.yml` 只放与环境无关的公共项（端口、服务名、Nacos 地址/用户名/命名空间/分组、Feign 超时、网关路由），仓库里可以公开；
     - `application-dev.yml` 放本地连接信息与开发用密钥，**必须被 `.gitignore` 排除**；
     - `application-prod.yml` 全部使用 `${ENV_VAR}` 占位符，**仓库里不得出现任何凭据**。
-21. 【强制】五个可部署模块的 Nacos 注册**必须落在同一个命名空间与分组**（命名空间 `survey`，ID `f7567c0a-c9af-487c-a308-d47215e7aab1`，分组 `survey`）。少配一处，该服务就注册到 public 命名空间，网关用 `lb://` 找不到它 —— 症状是 503，且 Nacos 控制台里"看起来都起来了"（因为默认看的是 public）。
-22. 【强制】`spring.cloud.nacos` 的地址/用户名/密码必须在 `discovery` 与 `config` 下**各写一份**，不能只写父级：SCA 2025 的配置中心不读父级的凭据，症状是服务注册成功、但拉配置报 `403 user not found`。
-23. 【强制】`spring.config.import` 只能写在 `application-{profile}.yml` 里，**不许写在 `application.yml`**：配置导入在 profile 文档之前解析，那时读不到 profile 里的 Nacos 密码。
-24. 【强制】需要热更新的 bean 必须标 `@RefreshScope`；没标的 bean 在 Nacos 改完配置后仍是启动时的旧值，而且**不会报任何错**。
+20. 【强制】五个可部署模块的 Nacos 注册**必须落在同一个命名空间与分组**（命名空间 `survey`，ID `f7567c0a-c9af-487c-a308-d47215e7aab1`，分组 `survey`）。少配一处，该服务就注册到 public 命名空间，网关用 `lb://` 找不到它 —— 症状是 503，且 Nacos 控制台里"看起来都起来了"（因为默认看的是 public）。
+21. 【强制】`spring.cloud.nacos` 的地址/用户名/密码必须在 `discovery` 与 `config` 下**各写一份**，不能只写父级：SCA 2025 的配置中心不读父级的凭据，症状是服务注册成功、但拉配置报 `403 user not found`。
+22. 【强制】`spring.config.import` 只能写在 `application-{profile}.yml` 里，**不许写在 `application.yml`**：配置导入在 profile 文档之前解析，那时读不到 profile 里的 Nacos 密码。
+23. 【强制】需要热更新的 bean 必须标 `@RefreshScope`；没标的 bean 在 Nacos 改完配置后仍是启动时的旧值，而且**不会报任何错**。
+24. 【强制】**不启用 Java 代码热部署**（不加 `spring-boot-devtools`）。改 Java 代码必须重新构建并重启进程；只有配置走 Nacos 热更新。理由：devtools 的重启行为在 multipart、Feign 代理、WebFlux 上有一堆边界问题，排查成本高于收益。
 25. 【强制】`survey.inner.token` 在四个业务服务之间必须一致，`survey.jwt.secret` 在网关与 auth 之间必须一致 —— 这两处不一致的症状都是"莫名 403/401"，排查成本极高。
-26. 【推荐】开发期两套热更新各管一段：**配置**改动放 Nacos（1~3 秒生效，见 `/server/nacos/`），**代码**改动靠 devtools（保存即重启）。两点必记：① IDEA 须开 `Build project automatically`，否则保存不触发编译，devtools 扫不到变化；② **改 `survey-common` 必须先 `mvn install`**，它是 jar，下游服务不会感知源码改动。
+
+### （六）限流与熔断
+
+26. 【强制】**限流只放在网关**，用 `GatewayFlowRule` 按路由 id 做总额限流；**不设 `paramItem`** —— 设了就变成按 IP / Header 的热点参数限流，那不是本项目的需求。
+27. 【强制】Sentinel 规则**只能存在 Nacos**（`rule-type: gw-flow` / `degrade`），不许写死在代码里，也不许指望从 yml 读 —— Sentinel 的 yml 只配"去哪拉规则"。
+28. 【强制】Sentinel 数据源的分组属性名是 **`group-id`**，不是 `group`。写成 `group` 不报错但会静默退回 `DEFAULT_GROUP`，表现是"规则发了却没生效"。
+29. 【强制】限流与熔断的响应必须与鉴权失败一致：**HTTP 200 + body 里的 code**。限流 `429`、熔断 `503`，且必须经过 `SentinelFallbacks` 统一翻译 —— 网关和 Feign 两个入口共用一个实现，不许各写一份。
+30. 【强制】判断 Sentinel 异常时，`ParamFlowException` **必须与 `FlowException` 一起判成 429**。网关的 `gw-flow` 规则会被 Sentinel 转成热点参数规则，抛的是前者；漏判就会掉进兜底分支变成 503，前端把"点太快了"错当成"服务挂了"。
+31. 【强制】过滤器顺序：限流（`SentinelGatewayFilter`，order 最小）→ 鉴权（`AuthGlobalFilter`，order 0）→ 兜底异常（`GatewayExceptionHandler`，order -2 但只处理未捕获异常）。**限流必须在鉴权之前**，否则洪峰会先打爆 Redis。
+32. 【强制】服务间调用必须配 `fallbackFactory`，并继承 `survey-common` 的 `AbstractFallbackFactory` —— 它用动态代理统一降级成 `Result`，不用手写实现类。没配 fallback 的 Feign 接口，下游超时会直接把异常抛到前端。
 
 ---
 
@@ -473,6 +483,10 @@
 - [ ] 服务未解析 JWT、未重复验 Redis 会话，身份只从 `X-User-Info` 取（微服务）
 - [ ] `application.yml` 无凭据，`application-prod.yml` 全用 `${ENV}`，新增的本地配置项已进 `application-dev.yml`（微服务）
 - [ ] 本模块的 `spring.cloud.nacos.discovery` 带 `group: survey` 与 `namespace: f7567c0a-c9af-487c-a308-d47215e7aab1`（微服务）
+- [ ] 没有引入 `spring-boot-devtools`；需要热更新的配置项对应 bean 已标 `@RefreshScope`（微服务）
+- [ ] 限流/熔断规则只在 Nacos 里，没有写死在代码或 yml（微服务）
+- [ ] Sentinel 异常经 `SentinelFallbacks` 统一翻译，`ParamFlowException` 判成了 429（微服务）
+- [ ] Feign 接口配了 `fallbackFactory`，继承 `AbstractFallbackFactory`（微服务）
 - [ ] `spring.cloud.nacos` 的地址/用户名/密码在 `discovery` 与 `config` 下各写了一份（微服务）
 - [ ] `spring.config.import` 写在 profile 文件里，没写在 `application.yml`（微服务）
 - [ ] 新增的、需要热更新的配置项，对应 bean 已标 `@RefreshScope`（微服务）

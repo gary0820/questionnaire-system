@@ -74,6 +74,21 @@
       <artifactId>jjwt-jackson</artifactId>
     </dependency>
 
+    <!-- Sentinel 核心：Feign 降级要判断 DegradeException / FlowException，
+         但只有真正接了 Sentinel 的模块才需要，所以标 optional -->
+    <dependency>
+      <groupId>com.alibaba.csp</groupId>
+      <artifactId>sentinel-core</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <!-- 网关的 GatewayFlowRule 会被 Sentinel 转成热点参数规则，
+         命中时抛的是 ParamFlowException 而不是 FlowException —— 要判它就得有这个包 -->
+    <dependency>
+      <groupId>com.alibaba.csp</groupId>
+      <artifactId>sentinel-parameter-flow-control</artifactId>
+      <optional>true</optional>
+    </dependency>
+
     <dependency>
       <groupId>org.projectlombok</groupId>
       <artifactId>lombok</artifactId>

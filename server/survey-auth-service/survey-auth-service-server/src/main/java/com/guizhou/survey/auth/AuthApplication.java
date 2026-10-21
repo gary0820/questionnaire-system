@@ -1,20 +1,18 @@
 package com.guizhou.survey.auth;
 
-import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.cloud.openfeign.EnableFeignClients;
 
 /**
  * 认证与名单服务。
  *
- * <p>只扫自己这个包（com.guizhou.survey.auth），公共能力靠 survey-common 的自动装配引入 ——
- * 不再像单体那样写 {@code scanBasePackages = "com.guizhou.survey"}，
- * 否则会把别的服务的 Controller 一起装进来。
+ * <p>只扫自己这个包（com.guizhou.survey.auth）：公共能力（统一返回体、全局异常、
+ * 身份透传、/inner/** 鉴权）由 survey-common 的自动装配引入，
+ * 不要写 scanBasePackages = "com.guizhou.survey" —— 那会把别的服务也装进来。
+ *
+ * <p>业务代码（登录、名单）后续在本模块的 controller / service / mapper 里补。
  */
 @SpringBootApplication
-@EnableFeignClients(basePackages = "com.guizhou.survey.question.client")
-@MapperScan("com.guizhou.survey.auth.mapper")
 public class AuthApplication {
 
     public static void main(String[] args) {

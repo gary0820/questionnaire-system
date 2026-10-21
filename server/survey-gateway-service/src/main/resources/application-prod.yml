@@ -18,6 +18,14 @@ spring:
         password: ${NACOS_PASSWORD}
       config:
         password: ${NACOS_PASSWORD}
+    sentinel:
+      datasource:
+        gw-flow:
+          nacos:
+            password: ${NACOS_PASSWORD}
+        degrade:
+          nacos:
+            password: ${NACOS_PASSWORD}
 
 survey:
   jwt:

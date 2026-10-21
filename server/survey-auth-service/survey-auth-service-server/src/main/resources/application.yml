@@ -14,15 +14,6 @@ spring:
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
 
-  # 热部署：只监控本模块的 target/classes，改完保存即自动重启
-  # 依赖 pom 里的 spring-boot-devtools；IDE 需开启 Build Project Automatically
-  devtools:
-    restart:
-      enabled: true
-      poll-interval: 2s
-      quiet-period: 800ms
-    livereload:
-      enabled: true
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
@@ -52,7 +43,20 @@ spring:
     loadbalancer:
       nacos:
         enabled: true
+
+    sentinel:
+      # 服务间调用触发熔断时走 fallbackFactory，不把超时异常抛给上层
+      eager: true
+      transport:
+        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
+      filter:
+        # Servlet 栈的 URL 埋点用不上（限流在网关做），关掉减少噪声
+        enabled: false
     openfeign:
+      sentinel:
+        # Spring Cloud 2022+ 的写法；旧版 feign.sentinel.enabled 已经失效，
+        # 写错了不会报错，只是熔断永远不触发
+        enabled: true
       client:
         config:
           default:

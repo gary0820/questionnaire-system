@@ -31,10 +31,10 @@ import java.util.Base64;
 import java.util.Set;
 
 /**
- * 网关鉴权：整套语义从原单体的 AuthInterceptor 平移过来，只是换了执行位置。
+ * 网关鉴权。
  *
  * <ol>
- *   <li>清理客户端自带的身份头（否则外部可以直接伪造 X-User-Info 冒充管理员）</li>
+ *   <li>清理客户端自带的身份头（否则外部可直接伪造 X-User-Info 冒充管理员）</li>
  *   <li>放行白名单：两端登录、登出、登录页问卷选项、CORS 预检</li>
  *   <li>验签与过期（纯 CPU，不碰 Redis）</li>
  *   <li>查 Redis 会话：既做吊销检查，又顺便把身份取回来</li>
@@ -44,6 +44,10 @@ import java.util.Set;
  *
  * <p>⚠️ 失败时返回的是 <b>HTTP 200 + body 里的 code</b>，不是真正的 4xx：
  * 前端 axios 拦截器读的是响应体里的 code，真 4xx 会落到 error 分支只弹"网络异常"。
+ *
+ * <p>⚠️ <b>order 必须是 0，不能是负数</b>：Sentinel 的 SentinelGatewayFilter
+ * 拿的是最高优先级（-2147483648），限流要排在鉴权之前 ——
+ * 先挡住流量洪峰，不然 Redis 会先被打爆。
  */
 @Slf4j
 @Component
@@ -155,7 +159,7 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
-        // 必须排在路由转发之前
-        return -100;
+        // 必须大于 SentinelGatewayFilter 的 -2147483648：先限流，再鉴权
+        return 0;
     }
 }
