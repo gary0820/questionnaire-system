@@ -406,8 +406,8 @@
 
 4. 【强制】跨服务调用只能用对方的 `xxx-client` 模块里的 Feign Client（如 `QuestionClient` / `AuthClient` / `AnswerClient`），禁止自建 RestTemplate / WebClient / HttpClient 绕过契约。
 5. 【强制】**聚合下沉**：统计、汇总类需求由数据所属服务提供 `/inner/**` 聚合接口，调用方不得把明细全量拉回本地再算。反例：把 27 万行 answer 拉到 report 服务里循环。
-6. 【强制】`/inner/**` 不配网关路由（外部不可达），且必须由 `InnerAuthInterceptor` 校验 `X-Internal-Token`；凭据由 `FeignInnerRequestInterceptor` 自动注入，业务代码不手写这个头。
-7. 【强制】Feign 必须配 `connect-timeout` / `read-timeout`（见各服务 `application.yml`）。不配等于默认无限等待，一个卡死的上游能拖垮整条调用链。
+6. 【强制】`/inner/**` 不配网关路由（外部不可达），且必须由 `InnerAuthInterceptor` 成对校验 `X-Internal-Caller`（调用方身份名）+ `X-Internal-Token`（凭据表 `survey.inner.tokens` 里该 caller 的条目）；凭据由 `FeignInnerRequestInterceptor` 自动注入，业务代码不手写这两个头。
+7. 【强制】Feign 必须配 `connect-timeout` / `read-timeout`（见各服务 `application.yml`）。不配等于默认无限等待，一个卡死的上游能拖垮整条调用链。重试策略用 `survey-common` 的 `SurveyRetryer`（只对 GET 重试、最多 3 次，写请求直接抛错走降级）—— Feign 默认策略会对**所有**请求重试 5 次，写操作重试就是重复提交，禁止恢复默认。
 8. 【强制】跨服务返回值一律是 `Result<T>`，调用方用 `Result#orThrow()` 取数据 —— 上游的错误码与提示原样穿透，不要在调用点各写一遍 if 判断。
 9. 【推荐】单个请求的跨服务调用不超过 2 跳；超过说明边界划错了，回来重新划。
 
