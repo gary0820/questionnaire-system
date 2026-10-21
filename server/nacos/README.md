@@ -56,8 +56,8 @@ NACOS_PASSWORD=<你的密码> NACOS_ADDR=<生产地址> ./publish.sh prod
 | `survey-question-service-server.yaml` | question | `type-aliases-package`、Hikari 池大小 |
 | `survey-exam-service-server.yaml` | exam | 同上 + Feign 读超时 |
 | `survey-report-service-server.yaml` | report | 只有 Feign 读超时（不连库、不连 Redis） |
-| `survey-gateway-sentinel-flow.json` | 网关 | 每个路由的总额 QPS |
-| `survey-gateway-sentinel-degrade.json` | 网关 | 每个路由的慢调用比例熔断 |
+| `survey-gateway-sentinel-flow.json` | 网关 | 每个路由的总额 QPS（字段说明见下节） |
+| `survey-gateway-sentinel-degrade.json` | 网关 | 每个路由的慢调用比例熔断（字段说明见下节） |
 
 **为什么网关不读 `survey-service.yaml`**：它是 WebFlux，没有 MyBatis / 数据源 / Tomcat。
 **为什么 report 读了却没生效**：它有 `survey.inner.token` 的需求所以也读这份，但 POM 里没有
@@ -71,6 +71,51 @@ Nacos 里不落生产明文。想让改密码不用重启，把它换成实际�
 
 导入**没有加 `optional:`**：Nacos 连不上或 Data ID 不存在时服务直接启动失败。
 这是刻意的 —— 静默降级成"没有数据源还活着"比启动失败更难排查。
+
+## Sentinel 规则字段说明
+
+两份规则是纯 JSON，**不能写 `//` 注释**：`data-type: json` 走 Jackson 反序列化，
+带注释整份规则会解析失败，表现是"发布成功、规则不生效"。字段含义记在这里。
+
+### `survey-gateway-sentinel-flow.json` —— 限流（`rule-type: gw-flow`）
+
+| 字段 | 取值 | 含义 |
+|---|---|---|
+| `resource` | 路由 id | 与 `spring.cloud.gateway.routes[].id` 一一对应 |
+| `resourceMode` | `0` | 0 = 按路由 id 统计；1 = 按 API 分组统计 |
+| `grade` | `1` | 1 = QPS |
+| `count` | `3000` | 每秒放行的请求数 |
+| `intervalSec` | `1` | 统计窗口（秒），`count` 是这个窗口内的总放行量 |
+| `controlBehavior` | `0` | 0 = 快速失败，超出的直接拒绝；1 = 匀速排队 |
+
+`auth-exam-endpoints` 是给考生端 4 个接口单独开的路由（登录、登出、我的信息、问卷列表），
+和 `auth`（`/api/auth/**`、`/api/user/**`）分开计 QPS。
+
+### `survey-gateway-sentinel-degrade.json` —— 慢调用熔断（`rule-type: degrade`）
+
+| 字段 | 取值 | 含义 |
+|---|---|---|
+| `resource` | 路由 id | 同上 |
+| `grade` | `0` | 0 = 慢调用比例；1 = 异常比例；2 = 异常数 |
+| `count` | `3000` | **响应时间阈值（毫秒）**，不是 QPS —— 和限流文件里同名不同义 |
+| `slowRatioThreshold` | `0.5` | 慢调用占到一半就熔断 |
+| `minRequestAmount` | `20` | 窗口内请求数不足这个值不做判断，样本太少容易误熔断 |
+| `statIntervalMs` | `10000` | 统计窗口长度（毫秒） |
+| `timeWindow` | `30` | 熔断持续时间（秒），期间请求直接走降级，之后放一个请求试探恢复 |
+
+阈值按各服务正常负载下的响应时间定：
+
+| 路由 | RT 阈值 | 依据 |
+|---|---|---|
+| `auth` / `question` | 3 s | 单表读写 |
+| `exam` | 5 s | 交卷时一次写多张表 |
+| `report` | 10 s | 聚合统计本来就慢 |
+
+`report` 的 `minRequestAmount` 取 10 而不是 20：报表接口调用量天然比登录、答题少，
+按 20 算长期凑不够样本，熔断永远不触发。
+
+被拦下时统一返回 HTTP 200 + body 里的 code：限流是 429「请求过于频繁」，
+熔断是 503「服务暂不可用」，由 `SentinelBlockHandler` 翻译（为什么不用 HTTP 状态码见该类注释）。
 
 ## 什么会热更新、什么不会
 

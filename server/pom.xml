@@ -115,9 +115,9 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>
         <configuration>
-          <!-- JDK 23 起 javac 默认不再扫描 classpath 上的注解处理器，
-               不显式声明 lombok 就会"编译通过但没有 getter/setter"。
-               显式列出来也让构建结果与 JDK 版本无关。 -->
+          <!-- 显式声明注解处理器路径，保证不同 JDK 下构建行为一致：
+               JDK 23 起 javac 默认不扫描 classpath 上的注解处理器，
+               不显式声明 lombok 就会"编译通过但没有 getter/setter" -->
           <annotationProcessorPaths>
             <path>
               <groupId>org.projectlombok</groupId>
