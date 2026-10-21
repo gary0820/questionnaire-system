@@ -8,6 +8,16 @@ spring:
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
 
+  # 热部署：只监控本模块的 target/classes，改完保存即自动重启
+  # 依赖 pom 里的 spring-boot-devtools；IDE 需开启 Build Project Automatically
+  devtools:
+    restart:
+      enabled: true
+      poll-interval: 2s
+      quiet-period: 800ms
+    livereload:
+      enabled: true
+
   # 只放与环境无关的公共项；host / port / password 在 application-{profile}.yml
   data:
     redis:
@@ -19,6 +29,9 @@ spring:
       discovery:
         server-addr: ${NACOS_ADDR:127.0.0.1:8848}
         username: ${NACOS_USERNAME:nacos}
+        # 分组与命名空间在 Nacos 控制台创建，不是凭据，所以放在公共配置里
+        group: ${NACOS_GROUP:survey}
+        namespace: ${NACOS_NAMESPACE:f7567c0a-c9af-487c-a308-d47215e7aab1}
 
     loadbalancer:
       nacos:

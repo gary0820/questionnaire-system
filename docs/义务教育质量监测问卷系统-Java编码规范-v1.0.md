@@ -432,11 +432,12 @@
 
 18. 【强制】不引入分布式事务（Seata 等）。跨服务的写操作靠"本地事务 + 业务幂等 + 补偿"解决；确实需要强一致的场景，说明边界是不是拆错了。
 19. 【强制】配置分三层，不许混：
-    - `application.yml` 只放与环境无关的公共项（端口、服务名、Nacos 地址与用户名、Feign 超时、网关路由），仓库里可以公开；
+    - `application.yml` 只放与环境无关的公共项（端口、服务名、Nacos 地址/用户名/命名空间/分组、Feign 超时、网关路由），仓库里可以公开；
     - `application-dev.yml` 放本地连接信息与开发用密钥，**必须被 `.gitignore` 排除**；
     - `application-prod.yml` 全部使用 `${ENV_VAR}` 占位符，**仓库里不得出现任何凭据**。
-20. 【强制】`survey.inner.token` 在四个业务服务之间必须一致，`survey.jwt.secret` 在网关与 auth 之间必须一致 —— 这两处不一致的症状都是"莫名 403/401"，排查成本极高。
-21. 【推荐】开发期用 devtools 热部署：改哪个服务就只重启哪个；改 `survey-common` 必须先 `mvn install`，否则下游用的还是旧 jar。
+21. 【强制】五个可部署模块的 Nacos 注册**必须落在同一个命名空间与分组**（命名空间 `survey`，ID `f7567c0a-c9af-487c-a308-d47215e7aab1`，分组 `survey`）。少配一处，该服务就注册到 public 命名空间，网关用 `lb://` 找不到它 —— 症状是 503，且 Nacos 控制台里"看起来都起来了"（因为默认看的是 public）。
+22. 【强制】`survey.inner.token` 在四个业务服务之间必须一致，`survey.jwt.secret` 在网关与 auth 之间必须一致 —— 这两处不一致的症状都是"莫名 403/401"，排查成本极高。
+23. 【推荐】开发期用 devtools 热部署：五个可部署模块都引 `spring-boot-devtools`，父 POM 开 `<fork>true</fork>`；改哪个服务就只重启哪个。两点必记：① IDEA 须开 `Build project automatically`，否则保存不触发编译，devtools 扫不到变化；② **改 `survey-common` 必须先 `mvn install`**，它是 jar，下游服务不会感知源码改动。
 
 ---
 
@@ -468,6 +469,7 @@
 - [ ] 聚合逻辑落在数据所属服务，未把明细全量拉回本地计算（微服务）
 - [ ] 服务未解析 JWT、未重复验 Redis 会话，身份只从 `X-User-Info` 取（微服务）
 - [ ] `application.yml` 无凭据，`application-prod.yml` 全用 `${ENV}`，新增的本地配置项已进 `application-dev.yml`（微服务）
+- [ ] 本模块的 `spring.cloud.nacos.discovery` 带 `group: survey` 与 `namespace: f7567c0a-c9af-487c-a308-d47215e7aab1`（微服务）
 
 ---
 

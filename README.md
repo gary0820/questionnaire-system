@@ -132,9 +132,16 @@ sh <nacos目录>/bin/startup.sh -m standalone
 - 控制台 <http://localhost:8848/nacos>，账号 **nacos** / **highway123**
   （控制台密码与客户端连接密码是同一套；若你的 Nacos 是默认 nacos/nacos，改各服务 `application-dev.yml` 里的
   `spring.cloud.nacos.discovery.password`）
+- **命名空间**：名称 `survey`，ID `f7567c0a-c9af-487c-a308-d47215e7aab1`
+- **分组**：`survey`
 - 地址可用环境变量 `NACOS_ADDR` 覆盖，默认 `127.0.0.1:8848`
 - ⚠️ 客户端是 nacos-client **3.0.3**，建议 Nacos Server ≥ 2.4（3.x 更好）。
   若注册时报协议不兼容，在父 `pom.xml` 的 `dependencyManagement` 里把 `nacos-client` 压到与 Server 匹配的版本即可
+
+> ❗ **命名空间要先在控制台建好**再启动服务，否则注册会失败。
+> 控制台「命名空间 → 新建」：命名空间名填 `survey`，命名空间 ID 填 `f7567c0a-c9af-487c-a308-d47215e7aab1`。
+> 分组不用建，Nacos 里分组是字符串，第一次注册时自动出现。
+> 控制台左侧切到这个命名空间，才能在「服务列表」里看到五个服务。
 
 > ❗ **Nacos 没起，网关起不来**（拿不到服务列表），前端请求会一直 503。
 
@@ -160,9 +167,48 @@ mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
 - 验证：Nacos 控制台「服务管理 → 服务列表」能看到 5 个服务；
   浏览器打开 <http://localhost:8190/api/exam/questionnaires> 应返回 `{"code":0,...}`
 
-**热部署**：五个模块都装了 devtools，改哪个服务的代码就只重启哪个。
-⚠️ 改 `survey-common` 必须先 `mvn install`，否则下游服务用的还是旧 jar ——
-这是"改了没生效"最常见的假象。
+### 热部署（devtools）
+
+五个可部署模块都引了 `spring-boot-devtools`，`application.yml` 里也开好了：
+
+```yaml
+spring:
+  devtools:
+    restart:
+      enabled: true
+      poll-interval: 2s      # 每 2 秒扫一次 target/classes
+      quiet-period: 800ms    # 连续改动时等 0.8 秒再重启，避免连点保存重启好几次
+    livereload:
+      enabled: true
+```
+
+启动日志里出现这两行就说明生效了：
+
+```
+[  restartedMain] o.s.b.d.a.OptionalLiveReloadServer : LiveReload server is running on port 35729
+[  restartedMain] c.g.…GatewayApplication : Started GatewayApplication in 1.0 seconds
+```
+
+> 线程名从 `main` 变成 **`restartedMain`**，是热部署生效最直观的标志。
+
+**IDEA 里必须打开两个开关**（只加依赖、不开这两个，改完保存不会有任何反应）：
+
+1. `Settings → Build, Execution, Deployment → Compiler → 勾选 Build project automatically`
+2. `Settings → Advanced Settings → 勾选 Allow auto-make to start even if developed application is currently running`
+
+另外，Java 热部署只能替换**方法体**。改了下面这些，devtools 会整进程重启（约 1~2 秒，登录态不丢因为在 Redis）：
+
+| 改了什么 | 行为 |
+|---|---|
+| 方法体内部 | jvm HotSwap 直接替换，不重启 |
+| 新增/删除方法、字段、类 | devtools 重启 |
+| 注解、配置文件（`application*.yml`） | devtools 重启 |
+| `survey-common` 里的代码 | **不生效** —— 它是 jar，必须先 `mvn install` 再让依赖它的服务重启 |
+
+⚠️ **打成 jar 运行时没有热部署**：`spring-boot-maven-plugin` 的 repackage 默认把 devtools 排除，
+这是刻意的（生产环境不该带）。所以热部署只在 `mvn spring-boot:run` 或 IDEA 里直接跑主类时有效。
+
+⚠️ 改 `survey-common` 必须 `mvn install`，否则下游服务用的还是旧 jar —— 这是"改了没生效"最常见的假象。
 
 ### 配置分三层
 
@@ -192,6 +238,7 @@ SPRING_PROFILES_ACTIVE=prod java -jar survey-gateway-service.jar
 | `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD` | auth、question、exam | report 不连库 |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | gateway、auth | |
 | `NACOS_ADDR` / `NACOS_USERNAME` | 全部 | 有默认值（`127.0.0.1:8848` / `nacos`） |
+| `NACOS_GROUP` / `NACOS_NAMESPACE` | 全部 | 有默认值（`survey` / `f7567c0a-c9af-487c-a308-d47215e7aab1`），生产和开发共用一个命名空间时不用设 |
 
 > ⚠️ `application-dev.yml` 是**本地文件**，没有它服务起不来（缺数据源和密钥）。
 > 换机器时从旧机器拷一份，或按下表自己建 —— 各模块的 dev 配置只有连接信息不同。
