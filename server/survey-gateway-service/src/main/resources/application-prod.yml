@@ -1,0 +1,21 @@
+# 生产环境：全部走环境变量，仓库里不出现任何凭据
+# 启动时需设 SPRING_PROFILES_ACTIVE=prod
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  cloud:
+    nacos:
+      discovery:
+        password: ${NACOS_PASSWORD}
+
+survey:
+  jwt:
+    secret: ${JWT_SECRET}
+
+logging:
+  level:
+    root: info
+    com.guizhou.survey: info

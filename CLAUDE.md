@@ -14,3 +14,8 @@
 以及第五条**微服务硬约束**（文档第九章）：
 
 5. **跨服务只走 Client**：需要别的服务的数据时，依赖它的 `xxx-client` 模块并注入 `XxxClient`，**不在自己的服务里写针对别人表的 SQL，也不复制别人的 Entity/Mapper**。聚合类需求由数据所属服务在 `/inner/**` 里算好，调用方不拉明细。
+
+另外两条容易踩的（同在第九章）：
+
+- **出入参放在 client**：`XxxRequestDTO` / `XxxDTO` / `XxxVO` 都写在 `xxx-client` 的 `dto/`、`vo/` 下，server 里不再有 `dto/` `vo/` 目录。
+- **配置分三层**：`application.yml` 只放与环境无关的公共项；`application-dev.yml` 放本地凭据且已被 gitignore；`application-prod.yml` 全用 `${ENV_VAR}`，仓库里不出现任何密码。

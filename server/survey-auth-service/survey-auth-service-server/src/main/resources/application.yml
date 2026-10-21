@@ -10,16 +10,20 @@ server:
 spring:
   application:
     name: survey-auth-service-server
+  # 默认 dev；生产用环境变量 SPRING_PROFILES_ACTIVE=prod 覆盖
   profiles:
-    active: dev
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
     default-property-inclusion: non_null
+
+  # 只放与环境无关的公共项；连接信息在 application-{profile}.yml
   cloud:
     nacos:
       discovery:
         server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+        username: ${NACOS_USERNAME:nacos}
     loadbalancer:
       nacos:
         enabled: true
@@ -43,15 +47,9 @@ mybatis-plus:
 
 survey:
   jwt:
-    # HS256 要求密钥 >= 32 字节；必须与 survey-gateway-service 配置成同一份
-    # ⚠️ 生产环境必须换成环境变量注入，绝不进代码库
-    secret: guizhou-survey-2026-jwt-secret-key-change-me-in-production-0123456789
+    # 密钥按环境放在 application-{profile}.yml
     expire-minutes: 720
-  inner:
-    # 服务间调用凭据：所有服务的这个值必须一致，否则 /inner/** 一律 403
-    token: survey-inner-token-change-me
 
 logging:
   level:
-    root: info
     com.guizhou.survey: debug

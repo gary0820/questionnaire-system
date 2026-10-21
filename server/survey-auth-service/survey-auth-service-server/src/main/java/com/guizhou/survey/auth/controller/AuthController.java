@@ -1,8 +1,8 @@
 package com.guizhou.survey.auth.controller;
 
-import com.guizhou.survey.auth.dto.LoginRequestDTO;
+import com.guizhou.survey.auth.client.dto.LoginRequestDTO;
 import com.guizhou.survey.auth.service.AuthService;
-import com.guizhou.survey.auth.vo.LoginVO;
+import com.guizhou.survey.auth.client.vo.LoginVO;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.UserContext;

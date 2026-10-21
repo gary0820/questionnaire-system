@@ -1,7 +1,7 @@
 package com.guizhou.survey.auth.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.guizhou.survey.auth.vo.ExamUserVO;
+import com.guizhou.survey.auth.client.vo.ExamUserVO;
 
 /**
  * 答卷者（名单）查询。

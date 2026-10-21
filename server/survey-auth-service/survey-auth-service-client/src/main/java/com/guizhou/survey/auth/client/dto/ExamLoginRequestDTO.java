@@ -1,4 +1,4 @@
-package com.guizhou.survey.auth.dto;
+package com.guizhou.survey.auth.client.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;

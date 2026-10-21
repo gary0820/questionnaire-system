@@ -14,7 +14,7 @@
 
   <artifactId>survey-auth-service-client</artifactId>
   <name>survey-auth-service-client</name>
-  <description>auth 服务的对外契约：Feign 接口 + 跨服务 DTO</description>
+  <description>auth 服务的契约：Feign 接口 + 出入参 DTO/VO</description>
 
   <dependencies>
     <dependency>
@@ -25,6 +25,18 @@
       <groupId>org.springframework.cloud</groupId>
       <artifactId>spring-cloud-starter-openfeign</artifactId>
     </dependency>
+
+    <!-- 契约里的入参带 Bean Validation 注解，出参带 @JsonFormat；
+         这里只要 API 包，不要 starter —— 否则每个引用契约的服务都被塞一条校验/序列化自动装配 -->
+    <dependency>
+      <groupId>jakarta.validation</groupId>
+      <artifactId>jakarta.validation-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-annotations</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.projectlombok</groupId>
       <artifactId>lombok</artifactId>

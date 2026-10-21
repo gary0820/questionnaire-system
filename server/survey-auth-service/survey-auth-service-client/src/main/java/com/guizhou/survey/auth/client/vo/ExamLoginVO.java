@@ -1,4 +1,4 @@
-package com.guizhou.survey.auth.vo;
+package com.guizhou.survey.auth.client.vo;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;

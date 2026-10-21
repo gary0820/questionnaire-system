@@ -45,7 +45,7 @@ questionnaire-system/
 │   ├── survey-common/                        公共库：Result/异常/JWT/身份透传/自动装配
 │   ├── survey-gateway-service/               8190  网关（JWT + Redis 会话 + 端隔离）
 │   ├── survey-auth-service/                  每个业务域一个聚合 POM，
-│   │   ├── survey-auth-service-client/        下分 client（契约）与 server（实现）
+│   │   ├── survey-auth-service-client/        下分 client（契约 + 出入参）与 server（实现）
 │   │   └── survey-auth-service-server/       8191  认证与名单
 │   ├── survey-question-service/
 │   │   ├── survey-question-service-client/
@@ -66,8 +66,10 @@ questionnaire-system/
 **命名规则**：按"是不是可部署单元"分。可部署的进程一律以 `-service` 结尾（网关 `survey-gateway-service`，
 业务域 `survey-{域}-service/{域}-service-client|server`）；公共库是 jar、不部署，所以叫 `survey-common`，不加后缀。
 
-`-client` 只放 Feign 契约与跨服务 DTO，装在**调用方**的 classpath 上 —— 站在调用方的角度，
-它就是对方服务的客户端。`report` 没有 client —— 目前没有任何服务调用它，
+`-client` 只放 Feign 契约与出入参（`dto/` 放 `XxxRequestDTO` / `XxxDTO`，`vo/` 放 `XxxVO`），
+装在**调用方**的 classpath 上 —— 站在调用方的角度，它就是对方服务的客户端。
+server 只留 Entity / Mapper / Service / Controller。
+`report` 没有 client —— 目前没有任何服务调用它，
 按"不为将来预留抽象"的规矩不建。
 
 **编辑器分工**：后端用 **IDEA**，前端用 **VSCode**（Vue 2 装 **Vetur**，不是 Volar）。
@@ -127,7 +129,9 @@ redis-cli ping     # 期望返回 PONG
 sh <nacos目录>/bin/startup.sh -m standalone
 ```
 
-- 控制台 <http://localhost:8848/nacos>（默认 nacos/nacos）
+- 控制台 <http://localhost:8848/nacos>，账号 **nacos** / **highway123**
+  （控制台密码与客户端连接密码是同一套；若你的 Nacos 是默认 nacos/nacos，改各服务 `application-dev.yml` 里的
+  `spring.cloud.nacos.discovery.password`）
 - 地址可用环境变量 `NACOS_ADDR` 覆盖，默认 `127.0.0.1:8848`
 - ⚠️ 客户端是 nacos-client **3.0.3**，建议 Nacos Server ≥ 2.4（3.x 更好）。
   若注册时报协议不兼容，在父 `pom.xml` 的 `dependencyManagement` 里把 `nacos-client` 压到与 Server 匹配的版本即可
@@ -150,8 +154,8 @@ mvn -f server/pom.xml -pl survey-report-service/survey-report-service-server spr
 mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
 ```
 
-- 各服务的数据源 / Redis 配置在各自的 `src/main/resources/application-dev.yml`
-- 默认 `root/1234`，**请按自己的环境改**（三份：auth / question / exam）；
+- 各服务的连接配置在各自的 `src/main/resources/application-dev.yml`
+- 默认数据库 `root/1234`，**请按自己的环境改**；
   也可以用 `DB_USER` / `DB_PASSWORD` 环境变量覆盖
 - 验证：Nacos 控制台「服务管理 → 服务列表」能看到 5 个服务；
   浏览器打开 <http://localhost:8190/api/exam/questionnaires> 应返回 `{"code":0,...}`
@@ -159,6 +163,40 @@ mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
 **热部署**：五个模块都装了 devtools，改哪个服务的代码就只重启哪个。
 ⚠️ 改 `survey-common` 必须先 `mvn install`，否则下游服务用的还是旧 jar ——
 这是"改了没生效"最常见的假象。
+
+### 配置分三层
+
+每个模块的 `src/main/resources/` 下都有三份，职责严格分开：
+
+| 文件 | 内容 | 进仓库 |
+|---|---|---|
+| `application.yml` | 与环境无关的公共项：端口、服务名、Nacos 地址与用户名、Feign 超时、网关路由 | ✅ |
+| `application-dev.yml` | 本地开发：数据库、Redis、Nacos 密码、JWT 密钥、内部调用凭据 | ❌ `.gitignore` 已排除 |
+| `application-prod.yml` | 生产：全部取自环境变量，**仓库里不出现任何凭据** | ✅ |
+
+profile 由 `SPRING_PROFILES_ACTIVE` 决定，默认 `dev`：
+
+```bash
+java -jar survey-gateway-service.jar                 # dev
+SPRING_PROFILES_ACTIVE=prod java -jar survey-gateway-service.jar
+```
+
+**生产启动必须提供的环境变量**
+
+| 变量 | 用在哪 | 说明 |
+|---|---|---|
+| `SPRING_PROFILES_ACTIVE=prod` | 全部 | 不设就走 dev，生产会连本地库 |
+| `NACOS_PASSWORD` | 全部 | Nacos 连接密码 |
+| `JWT_SECRET` | gateway、auth | 两边**必须一致**，否则网关验不过 auth 签的 token |
+| `INNER_TOKEN` | auth、question、exam、report | 四个服务**必须一致**，否则 `/inner/**` 一律 403 |
+| `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD` | auth、question、exam | report 不连库 |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | gateway、auth | |
+| `NACOS_ADDR` / `NACOS_USERNAME` | 全部 | 有默认值（`127.0.0.1:8848` / `nacos`） |
+
+> ⚠️ `application-dev.yml` 是**本地文件**，没有它服务起不来（缺数据源和密钥）。
+> 换机器时从旧机器拷一份，或按下表自己建 —— 各模块的 dev 配置只有连接信息不同。
+> 想让别人 clone 下来就能跑，可以把它改成 `.example` 模板提交（密码留占位符），需要时再说。
+
 
 ### 5. 启动前端
 

@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
 import com.guizhou.survey.auth.service.ExamUserService;
-import com.guizhou.survey.auth.vo.ExamUserVO;
+import com.guizhou.survey.auth.client.vo.ExamUserVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;

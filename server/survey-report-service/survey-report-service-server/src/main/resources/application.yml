@@ -4,14 +4,20 @@ server:
 spring:
   application:
     name: survey-report-service-server
+  # 默认 dev；生产用环境变量 SPRING_PROFILES_ACTIVE=prod 覆盖
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
     default-property-inclusion: non_null
+
+  # 只放与环境无关的公共项；连接信息在 application-{profile}.yml
   cloud:
     nacos:
       discovery:
         server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+        username: ${NACOS_USERNAME:nacos}
     loadbalancer:
       nacos:
         enabled: true
@@ -23,12 +29,7 @@ spring:
             connect-timeout: 2000
             read-timeout: 15000
 
-survey:
-  inner:
-    # 服务间调用凭据：所有服务的这个值必须一致，否则 /inner/** 一律 403
-    token: survey-inner-token-change-me
-
+# 本服务不持表、不连库，也不直接用 Redis —— 所以没有 datasource / redis 配置
 logging:
   level:
-    root: info
     com.guizhou.survey: debug

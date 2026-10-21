@@ -1,0 +1,32 @@
+# 生产环境：全部走环境变量，仓库里不出现任何凭据
+# 启动时需设 SPRING_PROFILES_ACTIVE=prod
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/${DB_NAME:survey_db_new}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    hikari:
+      pool-name: ExamHikari
+      maximum-pool-size: 100
+      minimum-idle: 20
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  cloud:
+    nacos:
+      discovery:
+        password: ${NACOS_PASSWORD}
+
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+
+survey:
+  inner:
+    token: ${INNER_TOKEN}
+
+logging:
+  level:
+    com.guizhou.survey: info

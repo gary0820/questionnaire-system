@@ -419,19 +419,24 @@
 
 ### （四）代码结构
 
-13. 【强制】`xxx-client` 模块只放 Feign 接口与跨服务 DTO，不放 Entity / Mapper / Service / Controller。
+13. 【强制】**出入参全部放在 `xxx-client` 模块**：Feign 接口、`dto/`（`XxxRequestDTO` 与跨服务 `XxxDTO`）、`vo/`（`XxxVO`）都在里面，server 只留 Entity / Mapper / Service / Controller。理由：契约先行 —— 别人看一个 client 模块就知道这个服务能给他什么；server 只负责实现，不重复定义形状。
 14. 【强制】**命名按"是不是可部署单元"分**：
     - 可部署的进程一律以 `-service` 结尾 —— 网关 `survey-gateway-service`，业务域 `survey-{域}-service/{域}-service-client` 与 `survey-{域}-service-server`（如 `survey-auth-service/survey-auth-service-server`）；各域平铺在 `server/` 下，不建中间分组目录。
     - 库不以 `-service` 结尾 —— 公共库就叫 `survey-common`。
-    - 包名 `com.guizhou.survey.{模块}`（client 在 `.client` 子包）；`spring.application.name` 与 `@FeignClient` 的 `name` 必须与模块名一字不差。
-15. 【强制】跨服务 DTO 用 `XxxDTO`（不带 Request/Response 后缀），只放调用方真正需要的字段；服务对前端的入参出参仍按第八章用 `XxxRequestDTO` / `XxxVO`。
-16. 【强制】新增业务域必须同时建 `-client` 与 `-server`；`-client` 只在真有上游要调时才建（report 目前就没有），不为"将来可能"预先铺路。
+    - 包名 `com.guizhou.survey.{模块}`（client 在 `.client` 子包，出入参在 `.client.dto` / `.client.vo`）；`spring.application.name` 与 `@FeignClient` 的 `name` 必须与模块名一字不差。
+15. 【强制】三种模型按用途分开命名，不许混用：跨服务传参 `XxxDTO`（不带 Request/Response 后缀，只放调用方真正需要的字段）；前端入参 `XxxRequestDTO`（带 Bean Validation 注解与中文 message）；前端出参 `XxxVO`。三者都放在 client 模块里，server 里不再出现 `dto/` `vo/` 目录。
+16. 【强制】client 模块对第三方依赖保持最小：校验注解只引 `jakarta.validation:jakarta.validation-api`、序列化注解只引 `jackson-annotations`，**不要引 `spring-boot-starter-*`** —— 那是给 server 的，引进来等于把自动装配强推给每个引用契约的服务。
+17. 【强制】新增业务域必须同时建 `-client` 与 `-server`；`-client` 只在真有上游要调时才建（report 目前就没有），不为"将来可能"预先铺路。
 
 ### （五）一致性与配置
 
-17. 【强制】不引入分布式事务（Seata 等）。跨服务的写操作靠"本地事务 + 业务幂等 + 补偿"解决；确实需要强一致的场景，说明边界是不是拆错了。
-18. 【强制】各服务 `survey.inner.token` 必须一致，`survey.jwt.secret` 在网关与 auth 服务之间必须一致 —— 这两处不一致的症状都是"莫名 403/401"，排查成本极高。
-19. 【推荐】开发期用 devtools 热部署：改哪个服务就只重启哪个；改 `survey-common` 必须先 `mvn install`，否则下游用的还是旧 jar。
+18. 【强制】不引入分布式事务（Seata 等）。跨服务的写操作靠"本地事务 + 业务幂等 + 补偿"解决；确实需要强一致的场景，说明边界是不是拆错了。
+19. 【强制】配置分三层，不许混：
+    - `application.yml` 只放与环境无关的公共项（端口、服务名、Nacos 地址与用户名、Feign 超时、网关路由），仓库里可以公开；
+    - `application-dev.yml` 放本地连接信息与开发用密钥，**必须被 `.gitignore` 排除**；
+    - `application-prod.yml` 全部使用 `${ENV_VAR}` 占位符，**仓库里不得出现任何凭据**。
+20. 【强制】`survey.inner.token` 在四个业务服务之间必须一致，`survey.jwt.secret` 在网关与 auth 之间必须一致 —— 这两处不一致的症状都是"莫名 403/401"，排查成本极高。
+21. 【推荐】开发期用 devtools 热部署：改哪个服务就只重启哪个；改 `survey-common` 必须先 `mvn install`，否则下游用的还是旧 jar。
 
 ---
 
@@ -455,11 +460,14 @@
 - [ ] DTO/VO/Entity 分层正确，Entity 未外泄，DTO 有校验注解和中文 message（项目定制）
 - [ ] 无重复判空、无防御性死代码、无过早抽象（项目定制）
 - [ ] 无私有方法乱拆分：只被调用一次的逻辑写在调用处，仅真正重复的代码才抽取（项目定制）
+- [ ] 入参出参全部在 `xxx-client` 模块（`client/dto`、`client/vo`），server 里没有 `dto/` `vo/` 目录（微服务）
+- [ ] client 模块只引 `jakarta.validation-api` / `jackson-annotations`，没有引 `spring-boot-starter-*`（微服务）
 - [ ] 跨服务调用走对方 `xxx-client` 的 Feign Client，无跨服务 SQL、无跨服务 JOIN、无自建 HTTP 客户端（微服务）
 - [ ] 新增/修改的表只在自己的服务里读写，未复制他人 Entity / Mapper（微服务）
 - [ ] `/inner/**` 已校验 `X-Internal-Token`，且没有出现在网关路由里（微服务）
 - [ ] 聚合逻辑落在数据所属服务，未把明细全量拉回本地计算（微服务）
 - [ ] 服务未解析 JWT、未重复验 Redis 会话，身份只从 `X-User-Info` 取（微服务）
+- [ ] `application.yml` 无凭据，`application-prod.yml` 全用 `${ENV}`，新增的本地配置项已进 `application-dev.yml`（微服务）
 
 ---
 

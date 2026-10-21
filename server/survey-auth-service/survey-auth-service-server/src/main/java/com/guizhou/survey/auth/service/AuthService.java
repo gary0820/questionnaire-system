@@ -1,7 +1,7 @@
 package com.guizhou.survey.auth.service;
 
-import com.guizhou.survey.auth.dto.LoginRequestDTO;
-import com.guizhou.survey.auth.vo.LoginVO;
+import com.guizhou.survey.auth.client.dto.LoginRequestDTO;
+import com.guizhou.survey.auth.client.vo.LoginVO;
 
 public interface AuthService {
 

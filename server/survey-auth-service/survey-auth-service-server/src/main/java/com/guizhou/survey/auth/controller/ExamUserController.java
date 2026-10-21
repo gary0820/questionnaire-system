@@ -2,7 +2,7 @@ package com.guizhou.survey.auth.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.auth.service.ExamUserService;
-import com.guizhou.survey.auth.vo.ExamUserVO;
+import com.guizhou.survey.auth.client.vo.ExamUserVO;
 import com.guizhou.survey.common.api.Result;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;

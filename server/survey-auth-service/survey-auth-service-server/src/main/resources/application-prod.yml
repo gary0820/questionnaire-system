@@ -1,22 +1,35 @@
-# 生产环境：全部走环境变量，凭据不进代码库
+# 生产环境：全部走环境变量，仓库里不出现任何凭据
+# 启动时需设 SPRING_PROFILES_ACTIVE=prod
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/${DB_NAME:survey_db_new}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
-    username: ${DB_USER:survey}
-    password: ${DB_PASSWORD:}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
     hikari:
       pool-name: AuthHikari
       maximum-pool-size: 100
       minimum-idle: 20
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
 
   data:
     redis:
       host: ${REDIS_HOST:redis}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
-      database: 0
-      timeout: 3s
+      lettuce:
+        pool:
+          max-active: 64
+          max-idle: 32
+          min-idle: 8
+          max-wait: 2s
+
+  cloud:
+    nacos:
+      discovery:
+        password: ${NACOS_PASSWORD}
 
 mybatis-plus:
   configuration:
@@ -27,3 +40,7 @@ survey:
     secret: ${JWT_SECRET}
   inner:
     token: ${INNER_TOKEN}
+
+logging:
+  level:
+    com.guizhou.survey: info

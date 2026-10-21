@@ -1,9 +1,9 @@
 package com.guizhou.survey.auth.service;
 
-import com.guizhou.survey.auth.dto.ExamLoginRequestDTO;
-import com.guizhou.survey.auth.vo.ExamLoginVO;
-import com.guizhou.survey.auth.vo.ExamProfileVO;
-import com.guizhou.survey.auth.vo.ExamQuestionnaireGroupVO;
+import com.guizhou.survey.auth.client.dto.ExamLoginRequestDTO;
+import com.guizhou.survey.auth.client.vo.ExamLoginVO;
+import com.guizhou.survey.auth.client.vo.ExamProfileVO;
+import com.guizhou.survey.auth.client.vo.ExamQuestionnaireGroupVO;
 
 import java.util.List;
 

@@ -1,4 +1,4 @@
-package com.guizhou.survey.auth.vo;
+package com.guizhou.survey.auth.client.vo;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.Builder;

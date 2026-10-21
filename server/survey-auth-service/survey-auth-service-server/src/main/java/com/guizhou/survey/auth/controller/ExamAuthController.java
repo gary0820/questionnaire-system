@@ -1,11 +1,11 @@
 package com.guizhou.survey.auth.controller;
 
-import com.guizhou.survey.auth.dto.ExamLoginRequestDTO;
+import com.guizhou.survey.auth.client.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.auth.service.AuthService;
 import com.guizhou.survey.auth.service.ExamAuthService;
-import com.guizhou.survey.auth.vo.ExamLoginVO;
-import com.guizhou.survey.auth.vo.ExamProfileVO;
-import com.guizhou.survey.auth.vo.ExamQuestionnaireGroupVO;
+import com.guizhou.survey.auth.client.vo.ExamLoginVO;
+import com.guizhou.survey.auth.client.vo.ExamProfileVO;
+import com.guizhou.survey.auth.client.vo.ExamQuestionnaireGroupVO;
 import com.guizhou.survey.common.api.Result;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
