@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.questionnaire.mapper.Test11Mapper">
+
+  <select id="findByUsername" resultType="com.example.questionnaire.entity.Test11">
+    SELECT username,  submit_count FROM test11 WHERE username = #{username} LIMIT 1
+  </select>
+
+  <update id="batchUpdate" parameterType="java.util.List">
+    <foreach collection="list" item="item" separator=";">
+      UPDATE test11
+      SET
+      question1 = #{item.question1},
+      question2 = #{item.question2},
+      question3 = #{item.question3},
+      question4 = #{item.question4},
+      question5 = #{item.question5},
+      question6 = #{item.question6},
+      question7 = #{item.question7},
+      question8 = #{item.question8},
+      question9 = #{item.question9},
+      question10 = #{item.question10},
+      question11 = #{item.question11},
+      question12 = #{item.question12},
+      question13 = #{item.question13},
+      question14 = #{item.question14},
+      question15 = #{item.question15},
+      question16 = #{item.question16},
+      question17 = #{item.question17},
+      question18 = #{item.question18},
+      question19 = #{item.question19},
+      question20 = #{item.question20},
+      question21 = #{item.question21},
+      question22 = #{item.question22},
+      question23 = #{item.question23},
+      question24 = #{item.question24},
+      question25 = #{item.question25},
+      question26 = #{item.question26},
+      question27 = #{item.question27},
+      question28 = #{item.question28},
+      question29 = #{item.question29},
+      question30 = #{item.question30},
+      question31 = #{item.question31},
+      question32 = #{item.question32},
+      question33 = #{item.question33},
+      question34 = #{item.question34},
+      question35 = #{item.question35},
+      question36 = #{item.question36},
+      question37 = #{item.question37},
+      question38 = #{item.question38},
+      question39 = #{item.question39},
+      submit_count = 1
+      WHERE username = #{item.username}
+    </foreach>
+  </update>
+
+</mapper>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.questionnaire.mapper.Test42Mapper">
+
+    <insert id="batchUpdate" parameterType="java.util.List">
+        INSERT INTO test42 (
+            username,
+            question1_1, question1_2, question1_3, question1_4,
+            question2, question3, question4, question5,
+            question6_1, question6_2,
+            question7, question8,
+            question9, question9_text,
+            question10, question11, question12, question13, question14,
+            question15, question16, question17, question18, question19,
+            question20, question21, question22, question23, question24,
+            question25, question26, question27,
+            question28_1, question28_2, question28_3, question28_4, question28_5, question28_6,
+            question29, question29_text,
+            question30, question30_text,
+            question31, question31_text,
+            question32_1, question32_2, question32_3, question32_4, question32_5,
+            question33,
+            question34,
+            question35,
+            question36, question36_text,
+            question37, question37_text,
+            question38, question38_text,
+            question39, question40
+        ) VALUES
+        <foreach collection="list" item="item" separator=",">
+            (
+                #{item.username},
+                #{item.question1_1}, #{item.question1_2}, #{item.question1_3}, #{item.question1_4},
+                #{item.question2}, #{item.question3}, #{item.question4}, #{item.question5},
+                #{item.question6_1}, #{item.question6_2},
+                #{item.question7}, #{item.question8},
+                #{item.question9}, #{item.question9_text},
+                #{item.question10}, #{item.question11}, #{item.question12}, #{item.question13}, #{item.question14},
+                #{item.question15}, #{item.question16}, #{item.question17}, #{item.question18}, #{item.question19},
+                #{item.question20}, #{item.question21}, #{item.question22}, #{item.question23}, #{item.question24},
+                #{item.question25}, #{item.question26}, #{item.question27},
+                #{item.question28_1}, #{item.question28_2}, #{item.question28_3}, #{item.question28_4}, #{item.question28_5}, #{item.question28_6},
+                #{item.question29}, #{item.question29_text},
+                #{item.question30}, #{item.question30_text},
+                #{item.question31}, #{item.question31_text},
+                #{item.question32_1}, #{item.question32_2}, #{item.question32_3}, #{item.question32_4}, #{item.question32_5},
+                #{item.question33},
+                #{item.question34},
+                #{item.question35},
+                #{item.question36}, #{item.question36_text},
+                #{item.question37}, #{item.question37_text},
+                #{item.question38}, #{item.question38_text},
+                #{item.question39}, #{item.question40}
+            )
+        </foreach>
+    </insert>
+</mapper>

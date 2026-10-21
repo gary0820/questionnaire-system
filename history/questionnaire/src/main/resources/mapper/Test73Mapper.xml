@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.questionnaire.mapper.Test73Mapper">
+
+
+    <insert id="batchUpdate" parameterType="java.util.List">
+        INSERT INTO test73 (
+            username, 
+            question1, question2, question3, question4, question5, question6, 
+            question6_1, question6_2, question6_3,
+            question7, question8, question9, question10,
+            question11_1, question11_2,
+            question12_1, question12_2,
+            question13_1, question13_2,
+            question14_1, question14_2,
+            question15,
+            question16, question16_1, question16_2, question16_3,
+            question17,
+            question18_1, question18_2, question18_3, question18_4, question18_5, question18_6, question18_7
+        ) VALUES
+        <foreach collection="list" item="item" separator=",">
+        (
+            #{item.username},
+            #{item.question1}, #{item.question2}, #{item.question3}, #{item.question4}, #{item.question5}, #{item.question6},
+            #{item.question6_1}, #{item.question6_2}, #{item.question6_3},
+            #{item.question7}, #{item.question8}, #{item.question9}, #{item.question10},
+            #{item.question11_1}, #{item.question11_2},
+            #{item.question12_1}, #{item.question12_2},
+            #{item.question13_1}, #{item.question13_2},
+            #{item.question14_1}, #{item.question14_2},
+            #{item.question15},
+            #{item.question16}, #{item.question16_1}, #{item.question16_2}, #{item.question16_3},
+            #{item.question17},
+            #{item.question18_1}, #{item.question18_2}, #{item.question18_3}, #{item.question18_4}, #{item.question18_5}, #{item.question18_6}, #{item.question18_7}
+        )
+        </foreach>
+    </insert>
+</mapper>

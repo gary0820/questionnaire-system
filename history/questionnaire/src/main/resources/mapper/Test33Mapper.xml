@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.questionnaire.mapper.Test33Mapper">
+
+    <insert id="batchUpdate" parameterType="java.util.List">
+        INSERT INTO test33 (
+            username,
+            question1, question2, question3, question4, question5, question6,
+            question7, question8, question9, question10, question11, question12, question13, question14, question15, question16,
+            question17, question17_text,
+            question18, question19, question20, question21, question22, question23, question24, question25, question26,
+            question27, question28, question29, question30, question31, question32, question33,
+            question34, question35, question36, question37
+        ) VALUES
+        <foreach collection="list" item="item" separator=",">
+        (
+            #{item.username},
+            #{item.question1}, #{item.question2}, #{item.question3}, #{item.question4}, #{item.question5}, #{item.question6},
+            #{item.question7}, #{item.question8}, #{item.question9}, #{item.question10}, #{item.question11}, #{item.question12}, #{item.question13}, #{item.question14}, #{item.question15}, #{item.question16},
+            #{item.question17}, #{item.question17_text},
+            #{item.question18}, #{item.question19}, #{item.question20}, #{item.question21}, #{item.question22}, #{item.question23}, #{item.question24}, #{item.question25}, #{item.question26},
+            #{item.question27}, #{item.question28}, #{item.question29}, #{item.question30}, #{item.question31}, #{item.question32}, #{item.question33},
+            #{item.question34}, #{item.question35}, #{item.question36}, #{item.question37}
+        )
+        </foreach>
+        ON DUPLICATE KEY UPDATE
+            question1 = VALUES(question1),
+            question2 = VALUES(question2),
+            question3 = VALUES(question3),
+            question4 = VALUES(question4),
+            question5 = VALUES(question5),
+            question6 = VALUES(question6),
+            question7 = VALUES(question7),
+            question8 = VALUES(question8),
+            question9 = VALUES(question9),
+            question10 = VALUES(question10),
+            question11 = VALUES(question11),
+            question12 = VALUES(question12),
+            question13 = VALUES(question13),
+            question14 = VALUES(question14),
+            question15 = VALUES(question15),
+            question16 = VALUES(question16),
+            question17 = VALUES(question17),
+            question17_text = VALUES(question17_text),
+            question18 = VALUES(question18),
+            question19 = VALUES(question19),
+            question20 = VALUES(question20),
+            question21 = VALUES(question21),
+            question22 = VALUES(question22),
+            question23 = VALUES(question23),
+            question24 = VALUES(question24),
+            question25 = VALUES(question25),
+            question26 = VALUES(question26),
+            question27 = VALUES(question27),
+            question28 = VALUES(question28),
+            question29 = VALUES(question29),
+            question30 = VALUES(question30),
+            question31 = VALUES(question31),
+            question32 = VALUES(question32),
+            question33 = VALUES(question33),
+            question34 = VALUES(question34),
+            question35 = VALUES(question35),
+            question36 = VALUES(question36),
+            question37 = VALUES(question37)
+    </insert>
+
+</mapper>
