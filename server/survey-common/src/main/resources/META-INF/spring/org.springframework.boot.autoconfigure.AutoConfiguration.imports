@@ -1,0 +1,4 @@
+com.guizhou.survey.common.autoconfigure.SurveyCoreAutoConfiguration
+com.guizhou.survey.common.autoconfigure.SurveyServletAutoConfiguration
+com.guizhou.survey.common.autoconfigure.SurveyMybatisPlusAutoConfiguration
+com.guizhou.survey.common.autoconfigure.SurveyFeignAutoConfiguration

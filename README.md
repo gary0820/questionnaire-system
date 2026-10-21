@@ -1,7 +1,7 @@
 # 义务教育质量监测问卷采集系统
 
 贵州省义务教育质量监测的问卷采集与统计系统，用于替代旧版宽表实现。
-分为两个独立前端（答卷端 / 管理端）+ 一个后端。
+两个独立前端（答卷端 / 管理端）+ 一个微服务后端（网关 + 4 个业务服务，每个业务服务分 client / server）。
 
 > 当前进度见文末「项目进度」，**尚未完成**，正在开发中。
 
@@ -11,12 +11,24 @@
 
 | 层 | 选型 | 说明 |
 |---|---|---|
-| 后端 | Spring Boot **3.5.3** + MyBatis-Plus **3.5.9** + **JDK 17** | 包名 `com.guizhou.survey`，端口 **8190** |
-| 数据库 | MySQL **8.4** | 库名 `survey_db_new`，字符集 `utf8mb4` |
-| 缓存 | Redis | 端口 6379，存登录会话（JWT + Redis 双校验） |
+| 后端 | Spring Boot **3.5.3** + MyBatis-Plus **3.5.9** + **JDK 17** | 包名 `com.guizhou.survey` |
+| 微服务 | Spring Cloud **2025.0** + Spring Cloud Alibaba **2025.0** | 网关 + Nacos 服务发现 + OpenFeign |
+| 服务发现 | **Nacos** | 端口 8848，五个进程都注册到这里 |
+| 数据库 | MySQL **8.4** | 库名 `survey_db_new`，字符集 `utf8mb4`（**一个库，服务边界靠约定**） |
+| 缓存 | Redis | 端口 6379，存登录会话（网关统一校验） |
 | 队列 | RabbitMQ | 阶段 3.4 起用于提交异步落库，**目前尚未接入** |
 | 答卷端 | Vue **2.6.14** + Element UI 2.15.14 | `exam-web`，端口 **8090** |
 | 管理端 | Vue **2.6.14** + Element UI + ECharts 5 | `admin-web`，端口 **8091** |
+
+**端口与注册名**
+
+| 进程 | 端口 | 注册名 | 职责 |
+|---|---|---|---|
+| gateway | **8190** | `survey-gateway-service` | 鉴权、身份透传、路由（前端只认这个端口） |
+| auth | 8191 | `survey-auth-service-server` | 两端登录/会话、名单、角色 |
+| question | 8192 | `survey-question-service-server` | 题库、发布 |
+| exam | 8193 | `survey-exam-service-server` | 答题、交卷 |
+| report | 8194 | `survey-report-service-server` | 看板/查询/导出（阶段 4） |
 
 ⚠️ Vue 2 是**刻意选的**：要兼容考试机房的旧浏览器。
 ⚠️ `vue` 与 `vue-template-compiler` **必须同版本**，依赖里用的是精确版本号（不带 `^`），
@@ -27,26 +39,36 @@
 ## 目录结构
 
 ```
-questionnaire-system-new/
-├── server/                 后端（IDEA 打开这个目录）
-│   ├── src/main/java/com/guizhou/survey/
-│   │   ├── common/         统一返回体、异常、JWT、ThreadLocal、角色常量
-│   │   ├── config/         MyBatis-Plus、Web、拦截器注册
-│   │   ├── controller/     REST 接口
-│   │   ├── dto/ vo/        入参 / 出参
-│   │   ├── entity/ mapper/ 实体与 Mapper
-│   │   ├── interceptor/    认证 + 端隔离
-│   │   └── service/        业务逻辑
-│   ├── src/test/java/      单元测试（目前 28 项）
-│   ├── http/               接口调试用例（IDEA HTTP Client 可直接跑）
-│   └── sql/                （已废弃，见根目录 sql/）
-├── sql/                    ★ 建库与初始化脚本（唯一权威来源）
-├── exam-web/               答卷端（VSCode 打开，推荐 Vetur 扩展）
-│   └── e2e/                Edge CDP 端到端脚本，零依赖
-├── admin-web/              管理端
-├── docs/                   设计文档 + 开发路线图（只有这两份）
-└── survey.code-workspace   用 VSCode 一个窗口同时打开两个前端
+questionnaire-system/
+├── server/                                   后端 Maven 多模块（IDEA 打开这个目录）
+│   ├── pom.xml                               父 POM：统一版本与依赖管理
+│   ├── survey-common/                        公共库：Result/异常/JWT/身份透传/自动装配
+│   ├── survey-gateway-service/               8190  网关（JWT + Redis 会话 + 端隔离）
+│   ├── survey-auth-service/                  每个业务域一个聚合 POM，
+│   │   ├── survey-auth-service-client/        下分 client（契约）与 server（实现）
+│   │   └── survey-auth-service-server/       8191  认证与名单
+│   ├── survey-question-service/
+│   │   ├── survey-question-service-client/
+│   │   └── survey-question-service-server/   8192  题库
+│   ├── survey-exam-service/
+│   │   ├── survey-exam-service-client/
+│   │   └── survey-exam-service-server/       8193  答题
+│   └── survey-report-service/
+│       └── survey-report-service-server/     8194  统计报表（阶段 4）
+├── sql/                                      ★ 建库与初始化脚本（唯一权威来源）
+├── exam-web/                                 答卷端（VSCode 打开，推荐 Vetur 扩展）
+│   └── e2e/                                  Edge CDP 端到端脚本，零依赖
+├── admin-web/                                管理端
+├── docs/                                     编码规范 + 设计文档 + 开发路线图
+└── survey.code-workspace                     用 VSCode 一个窗口同时打开两个前端
 ```
+
+**命名规则**：按"是不是可部署单元"分。可部署的进程一律以 `-service` 结尾（网关 `survey-gateway-service`，
+业务域 `survey-{域}-service/{域}-service-client|server`）；公共库是 jar、不部署，所以叫 `survey-common`，不加后缀。
+
+`-client` 只放 Feign 契约与跨服务 DTO，装在**调用方**的 classpath 上 —— 站在调用方的角度，
+它就是对方服务的客户端。`report` 没有 client —— 目前没有任何服务调用它，
+按"不为将来预留抽象"的规矩不建。
 
 **编辑器分工**：后端用 **IDEA**，前端用 **VSCode**（Vue 2 装 **Vetur**，不是 Volar）。
 
@@ -98,25 +120,55 @@ redis-cli ping     # 期望返回 PONG
 > ❗ **Redis 没起，答卷端登录会返回 500**（`Connection refused 127.0.0.1:6379`）。
 > 这是最常被误判成"代码有 bug"的情况，先查这里。
 
-### 3. 启动后端
+### 3. 启动 Nacos
 
 ```bash
-cd server
-mvn spring-boot:run
+# standalone 模式，单机开发够用
+sh <nacos目录>/bin/startup.sh -m standalone
 ```
 
-- 端口 **8190**，数据库连接配置在 `src/main/resources/application-dev.yml`
-- 默认 `root/1234`，**请按自己的环境改**
-- 验证：启动日志无报错、末尾出现 `Started ...Application` 字样；前端起来后打开 <http://localhost:8091> 能看到登录页
+- 控制台 <http://localhost:8848/nacos>（默认 nacos/nacos）
+- 地址可用环境变量 `NACOS_ADDR` 覆盖，默认 `127.0.0.1:8848`
+- ⚠️ 客户端是 nacos-client **3.0.3**，建议 Nacos Server ≥ 2.4（3.x 更好）。
+  若注册时报协议不兼容，在父 `pom.xml` 的 `dependencyManagement` 里把 `nacos-client` 压到与 Server 匹配的版本即可
 
-### 4. 启动前端
+> ❗ **Nacos 没起，网关起不来**（拿不到服务列表），前端请求会一直 503。
+
+### 4. 启动后端（五个进程，顺序无所谓，全起来才通）
+
+```bash
+cd server && mvn clean install -DskipTests
+```
+
+先在 IDEA 里分别运行五个主类，或者用命令行：
+
+```bash
+mvn -f server/pom.xml -pl survey-auth-service/survey-auth-service-server spring-boot:run
+mvn -f server/pom.xml -pl survey-question-service/survey-question-service-server spring-boot:run
+mvn -f server/pom.xml -pl survey-exam-service/survey-exam-service-server spring-boot:run
+mvn -f server/pom.xml -pl survey-report-service/survey-report-service-server spring-boot:run
+mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
+```
+
+- 各服务的数据源 / Redis 配置在各自的 `src/main/resources/application-dev.yml`
+- 默认 `root/1234`，**请按自己的环境改**（三份：auth / question / exam）；
+  也可以用 `DB_USER` / `DB_PASSWORD` 环境变量覆盖
+- 验证：Nacos 控制台「服务管理 → 服务列表」能看到 5 个服务；
+  浏览器打开 <http://localhost:8190/api/exam/questionnaires> 应返回 `{"code":0,...}`
+
+**热部署**：五个模块都装了 devtools，改哪个服务的代码就只重启哪个。
+⚠️ 改 `survey-common` 必须先 `mvn install`，否则下游服务用的还是旧 jar ——
+这是"改了没生效"最常见的假象。
+
+### 5. 启动前端
 
 ```bash
 cd exam-web    && npm install && npm run serve    # http://localhost:8090
 cd admin-web   && npm install && npm run serve    # http://localhost:8091
 ```
 
-两个前端都在 `vue.config.js` 里把 `/api` 代理到 `http://localhost:8190`，无需额外配置跨域。
+两个前端都在 `vue.config.js` 里把 `/api` 代理到 `http://localhost:8190`（网关），无需额外配置跨域。
+网关沿用单体时期的端口和 URL 前缀，**前端代码一行都不用改**。
 
 ---
 
@@ -163,34 +215,47 @@ cd admin-web   && npm install && npm run serve    # http://localhost:8091
 统一返回体：**HTTP 恒 200**，业务码在 body 里 —— `{ code, message, data }`，`code=0` 表示成功。
 前端一律按 `body.code` 判断，不看 HTTP 状态码。
 
-| 方法 | 路径 | 说明 | 鉴权 |
-|---|---|---|---|
-| POST | `/api/auth/login` | 管理端登录（账号 + 密码） | 免登录 |
-| GET | `/api/auth/me` | 当前管理员信息 | 管理端 token |
-| POST | `/api/auth/logout` | 管理端登出 | 免登录（幂等） |
-| GET | `/api/user/page` | 答卷者名单分页查询（`city` / `county` / `roleId` 都是筛选条件，不是权限） | 管理端 token |
-| GET | `/api/exam/questionnaires` | **登录页两级选项**：一级 = 角色（`exam_role`），二级 = 该角色挂的已发布问卷 | 免登录 |
-| POST | `/api/exam/login` | 答卷端登录（`questionnaireId` + `username` + `password`） | 免登录 |
-| GET | `/api/exam/me` | 答卷者档案（刷新页面后恢复身份） | 答卷 token |
-| POST | `/api/exam/logout` | 答卷端登出 | 免登录（幂等） |
+| 方法 | 路径 | 落到哪个服务 | 说明 | 鉴权 |
+|---|---|---|---|---|
+| POST | `/api/auth/login` | auth | 管理端登录（账号 + 密码） | 免登录 |
+| GET | `/api/auth/me` | auth | 当前管理员信息 | 管理端 token |
+| POST | `/api/auth/logout` | auth | 管理端登出 | 免登录（幂等） |
+| GET | `/api/user/page` | auth | 答卷者名单分页查询（`city` / `county` / `roleId` 都是筛选条件，不是权限） | 管理端 token |
+| GET | `/api/exam/questionnaires` | auth | **登录页两级选项**：一级 = 角色（`exam_role`），二级 = 该角色挂的已发布问卷 | 免登录 |
+| POST | `/api/exam/login` | auth | 答卷端登录（`questionnaireId` + `username` + `password`） | 免登录 |
+| GET | `/api/exam/me` | auth | 答卷者档案（刷新页面后恢复身份） | 答卷 token |
+| POST | `/api/exam/logout` | auth | 答卷端登出 | 免登录（幂等） |
 
-**端隔离**：答卷 token 只能访问 `/api/exam/**`，管理 token 不能访问 `/api/exam/**`，
-走错端返回 403。
+**内部接口**（不经网关，只允许带 `X-Internal-Token` 的服务间调用）：
+
+| 方法 | 路径 | 提供方 | 消费方 |
+|---|---|---|---|
+| GET | `/inner/questionnaires/published` | question | auth（登录页选项、登录校验） |
+| GET | `/inner/questionnaires/{id}` | question | auth（me 接口显示问卷名） |
+| GET | `/inner/questionnaires/{id}/questions` | question | exam（交卷二次校验） |
+| GET | `/inner/users/{id}` | auth | exam、report |
+| GET | `/inner/answers/count?questionnaireId=` | exam | report |
+
+**端隔离在网关执行**：答卷 token 只能访问 `/api/exam/**`，走错端返回 403。
+服务之间只传 `X-User-Info`（Base64 的会话快照），下游不再解析 JWT；网关会先删掉客户端自带的同名头。
 
 ---
 
 ## 自动化测试
 
-### 后端单元测试（当前 28 项）
+### 后端单元测试
 
 ```bash
-cd server
-mvn test
+cd server && mvn test
 ```
+
+- 只跑某一个模块：`mvn -f server/pom.xml -pl survey-auth-service/survey-auth-service-server test`
+- 测试会**跳过 Nacos 注册**（`spring.cloud.nacos.discovery.enabled=false`），但 **MySQL + Redis 必须起着**
+- auth 服务的 `ExamLoginApiTest` 用 mock 的 `QuestionClient` 模拟题库服务，不需要真的把 question 起起来
 
 ### 前端端到端（Edge CDP，零第三方依赖）
 
-前提：后端 8190 + 对应前端 serve 都起着。
+前提：网关 8190 + 四个服务 + 对应前端 serve 都起着。
 
 ```bash
 cd exam-web  && node e2e/login-cascade-test.js   # 登录页 12 项断言
@@ -211,11 +276,12 @@ cd admin-web && node e2e/guard-test.js           # 路由守卫 12 项断言
 |---|---|---|
 | 阶段 0 · 开工准备 | ✅ 完成 | 建库建表、后端骨架、双前端骨架、代理连通 |
 | 阶段 1 · 打地基 | ✅ 完成 | 统一返回体、校验与日志、JWT + Redis 认证、角色权限（**辖区限权已取消**）、前端布局与菜单 |
-| 阶段 2 · 题库 | ⬜ 未开始 | 题库 JSON 契约、CRUD、后台录题界面、docx 导入、版本发布 |
+| 阶段 1.5 · 微服务化 | ✅ 完成 | 拆为网关 + auth / question / exam / report，每个域分 client / server，Nacos 注册、Feign 契约、身份透传、devtools 热部署 |
+| 阶段 2 · 题库 | ⬜ 未开始 | 题库 JSON 契约、CRUD、后台录题界面、docx 导入、版本发布（落在 question 服务） |
 | 阶段 3.1 · 答卷端登录 | ✅ 完成 | **方案已调整**，见下方说明 |
-| 阶段 3.2~3.5 · 答题页 | ⬜ 未开始 | 动态渲染、条件跳转、提交链路、答题体验 |
-| 阶段 4 · 数据统计 | ⬜ 未开始 | 统计 Java 化（`JSON_TABLE` 展开 `answers` 实时算）、报表、导出 |
-| 阶段 5 · 加固上线 | ⬜ 未开始 | 防注入自测、Docker 部署、双机 + Nginx |
+| 阶段 3.2~3.5 · 答题页 | ⬜ 未开始 | 动态渲染、条件跳转、提交链路、答题体验（落在 exam 服务） |
+| 阶段 4 · 数据统计 | ⬜ 未开始 | 统计 Java 化（`JSON_TABLE` 展开 `answers` 实时算）、报表、导出（落在 report 服务，聚合调 exam） |
+| 阶段 5 · 加固上线 | ⬜ 未开始 | 防注入自测、Docker 部署、网关 + 多实例 |
 
 ### 步骤 3.1 的方案（路线图 v1.1 已同步，不再有分歧）
 
@@ -243,20 +309,22 @@ cd admin-web && node e2e/guard-test.js           # 路由守卫 12 项断言
 
 ## 注意事项
 
-- **一份卷一行，答案存 `answers` JSON**（2026-10-20 中午定）。提交走一条 UPSERT：
-  `INSERT ... ON DUPLICATE KEY UPDATE answers=VALUES(answers), update_time=NOW()`。
-  一人一行，两个人永远不撞同一行，不构成写热点。
-- **「谁交了」直接查 `answer`**：有这行就是交了。
-  「什么时候交」看 `create_time`（首次）/ `update_time`（最近一次）。
-  ⚠️ 2026-10-20 晚删掉了 `submit_count`，**不再记录"交了几次"** ——
-  重复提交就是整卷覆盖，`update_time` 会刷新。
-  不需要另建头表，也不要用 `DISTINCT`。
+- **一人一卷一次提交一行，答案存 `answers` JSON**。每次提交都是 INSERT 新的一行，
+  `attempt_no` 在同一个人的同一套卷上递增，历史行全部保留、不覆盖。
+  「交没交」= 有没有这行；「交了几次」= COUNT 这人的行；「最新一次」= `max(attempt_no)` 那行。
+  ⚠️ 统计默认只取每人最新一次，研究历次差异时再对全表展开。
+- **服务边界靠约定，没有物理约束**：数据库仍是一个库，`answer` 表只有 exam 服务能写，
+  `questionnaire` 只有 question 服务能写。别的服务要数据一律走对方的 `/inner/**`，
+  **不许在自己的服务里写针对别人表的 SQL**（编码规范第九章的【强制】项）。
+- **只有网关该对公网开放**：auth / question / exam / report 信任 `X-User-Info` 头，
+  直接暴露到公网等于任何人都能伪造管理员身份。
 - **统计要展开 JSON，走不了索引**（这是本方案唯一的代价）。
   实测 5000 份答卷：单题 71 ms / 整卷 115 ms；2 万份：302 ms / 478 ms。
   **单卷超过 5 万份答卷或整卷图表超 1 秒再考虑加预聚合**（判据见设计文档 6.4.3 / 6.4.8）。
   ⚠️ 展开时必须写 `COALESCE(jt.item, jt.scalar)`：只写 `PATH '$.value'` 会让**多选题静默返回
   NULL**，只写 `NESTED PATH` 会让单选/填空全空（实测见设计文档 6.4.8.1）。
-- **重复提交是整卷覆盖**：前端必须提交完整答案，不能只发改动的那一题。
+- **重复提交不是整卷覆盖**：每次提交独立成行（`attempt_no` 递增），前端仍需提交完整答案，
+  因为统计口径是"最新一次整卷答案"。
 - **后台账号一律可见全部数据**（2026-10-19 取消辖区限权）。
   真正的安全边界只有三条：是否登录、是否答卷端账号（只能进 `/api/exam/**`）、能不能写。
   `city` / `county` 只是筛选参数，不再承担权限职责。
@@ -274,11 +342,13 @@ cd admin-web && node e2e/guard-test.js           # 路由守卫 12 项断言
 
 | 文档 | 用途 |
 |---|---|
-| [`docs/义务教育质量监测问卷系统-重构设计文档-v1.1.md`](docs/) | 技术方案：表结构、接口、跳转规则、权限、性能（**上游权威**） |
+| [`docs/义务教育质量监测问卷系统-重构设计文档.md`](docs/) | 技术方案：架构、表结构、接口、跳转规则、权限、性能（**上游权威**） |
 | [`docs/义务教育质量监测问卷系统-开发步骤路线图-v1.1.md`](docs/) | 施工顺序：每步做什么、怎么做、怎么算做完，**开头有当前进度** |
+| [`docs/义务教育质量监测问卷系统-Java编码规范-v1.0.md`](docs/) | 编码规则：前七章对齐阿里嵩山版，第八章项目定制，**第九章微服务规约**，第十章自查清单 |
 
-**不知道该看哪份**：想知道"现在该做什么"看路线图；想知道"某处为什么这么设计"看设计文档。
+**不知道该看哪份**：想知道"现在该做什么"看路线图；想知道"某处为什么这么设计"看设计文档；
+动手写代码前扫一遍编码规范第十章。
 
 > 2026-10-20 精简：`项目文件位置索引.md`、`协作者分工与规范-v1.0.md`、
-> `开发环境体检报告`、`screens\` 截图目录均已移除，仓库只保留上面两份主文档。
+> `开发环境体检报告`、`screens\` 截图目录均已移除，仓库只保留上面三份主文档。
 > 找文件请直接用 IDE 的全局搜索（Ctrl+Shift+F），索引会随代码变化而过期，不再单独维护。

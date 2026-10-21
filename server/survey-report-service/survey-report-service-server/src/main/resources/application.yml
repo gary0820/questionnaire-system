@@ -1,0 +1,34 @@
+server:
+  port: 8194
+
+spring:
+  application:
+    name: survey-report-service-server
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    default-property-inclusion: non_null
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+    loadbalancer:
+      nacos:
+        enabled: true
+    openfeign:
+      client:
+        config:
+          default:
+            # 报表接口本来就走聚合，读超时给得比 CRUD 服务宽一些
+            connect-timeout: 2000
+            read-timeout: 15000
+
+survey:
+  inner:
+    # 服务间调用凭据：所有服务的这个值必须一致，否则 /inner/** 一律 403
+    token: survey-inner-token-change-me
+
+logging:
+  level:
+    root: info
+    com.guizhou.survey: debug

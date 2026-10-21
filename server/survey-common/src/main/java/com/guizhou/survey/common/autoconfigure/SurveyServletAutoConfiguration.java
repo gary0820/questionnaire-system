@@ -1,0 +1,73 @@
+package com.guizhou.survey.common.autoconfigure;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.guizhou.survey.common.web.GlobalExceptionHandler;
+import com.guizhou.survey.common.web.InnerAuthInterceptor;
+import com.guizhou.survey.common.web.RequestLogAspect;
+import com.guizhou.survey.common.web.UserContextInterceptor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.context.annotation.Bean;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+/**
+ * Servlet 栈服务（auth / question / exam / report）的公共装配。
+ *
+ * <p>网关是 WebFlux，整个类会被条件跳过 —— 这样 survey-common 里既有 servlet 的东西
+ * 也有网关要用的东西，却不会互相污染。
+ */
+@AutoConfiguration
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+public class SurveyServletAutoConfiguration {
+
+    @Bean
+    @ConditionalOnMissingBean
+    public GlobalExceptionHandler globalExceptionHandler() {
+        return new GlobalExceptionHandler();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnClass(name = "org.aspectj.lang.annotation.Aspect")
+    public RequestLogAspect requestLogAspect() {
+        return new RequestLogAspect();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public UserContextInterceptor userContextInterceptor(ObjectMapper objectMapper) {
+        return new UserContextInterceptor(objectMapper);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public InnerAuthInterceptor innerAuthInterceptor(@Value("${survey.inner.token}") String internalToken) {
+        return new InnerAuthInterceptor(internalToken);
+    }
+
+    /**
+     * 拦截范围：
+     * <ul>
+     *   <li>{@code /inner/**} —— 只认内部凭据，排在最前</li>
+     *   <li>{@code /api/**} —— 还原网关下发的身份（没带就说明是直连，交给接口自己判）</li>
+     * </ul>
+     *
+     * <p>登录、登出这些免登录路径<b>不需要排除</b>：本拦截器不抛异常，
+     * 它只负责"有身份就填进上下文"。
+     */
+    @Bean
+    public WebMvcConfigurer surveyInterceptorRegistrar(UserContextInterceptor userContextInterceptor,
+                                                       InnerAuthInterceptor innerAuthInterceptor) {
+        return new WebMvcConfigurer() {
+            @Override
+            public void addInterceptors(InterceptorRegistry registry) {
+                registry.addInterceptor(innerAuthInterceptor).addPathPatterns("/inner/**").order(0);
+                registry.addInterceptor(userContextInterceptor).addPathPatterns("/api/**").order(1);
+            }
+        };
+    }
+}

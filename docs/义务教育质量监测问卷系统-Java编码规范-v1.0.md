@@ -3,7 +3,7 @@
 > **蓝本**：《阿里巴巴 Java 开发手册（嵩山版）》。章节体系、规则条目与级别标记严格对齐手册。
 > **规则级别**：【强制】必须遵守，违反即打回；【推荐】提倡遵守，特殊情况需说明；【参考】供理解方向。
 > **使用方式**：AI 生成/修改代码前扫第十章自查清单；拿不准回查对应章节。
-> 项目个性化约定（持久层分流、DTO/VO 写法等）集中在第九章，其余章节均为手册原文规则的提炼。
+> 项目个性化约定（持久层分流、DTO/VO 写法等）集中在第八章，微服务的服务边界与跨服务调用规则集中在第九章，其余章节均为手册原文规则的提炼。
 
 ---
 
@@ -369,7 +369,7 @@
 
 ## 八、项目定制规约（在手册之上叠加的本项目硬性约定）
 
-> 以下三条为项目个性化约定，优先级高于手册的通用表述，与手册不冲突。
+> 以下四条为项目个性化约定，优先级高于手册的通用表述，与手册不冲突。
 
 1. 【强制】**简洁优先，拒绝过度防御**：入口校验一次（参数合法性由 Bean Validation 在 Controller 边界完成），内部信任调用，不重复判空；不写"以防万一"的防御性死代码；不为"以后可能用到"预留抽象。允许的防御仅两类：业务规则校验（抛业务异常）、外部不可信输入。
 2. 【强制】**持久层分流**：单表增删改查一律使用 MyBatis-Plus（`LambdaQueryWrapper` / `selectById` / `updateById` / `saveBatch` / `Page`）；SQL 中出现 JOIN 时必须手写 MyBatis，且**一律写入 `resources/mapper/*.xml`**，Mapper 接口上禁止 `@Select` / `@Insert` / `@Update` / `@Delete` 注解。
@@ -381,7 +381,61 @@
 
 ---
 
-## 九、AI 执行自查清单
+## 九、微服务开发规约
+
+> 后端已按业务拆为 gateway + auth / question / exam / report 五个可部署进程，业务域在 `server/` 下各占一个 `survey-{域}-service/`，下分 client 与 server。
+> 数据库仍是一个库。下表是判定归属的唯一依据，越界即打回。
+
+**模块与服务归属**
+
+| 模块 | 端口 | 拥有的表 |
+|---|---|---|
+| survey-gateway-service | 8190 | 无（只做鉴权与路由） |
+| survey-auth-service-server | 8191 | sys_user、exam_user、exam_role、exam_role_questionnaire |
+| survey-question-service-server | 8192 | questionnaire、question、question_rule |
+| survey-exam-service-server | 8193 | answer |
+| survey-report-service-server | 8194 | 无（只调别人的聚合接口） |
+
+### （一）服务边界与数据归属
+
+1. 【强制】**一表一主**：一张表只能有一个服务读写。其他服务不得直连该表、不得复制它的 Entity / Mapper、不得写针对它的 SQL。需要数据就调对方接口。
+2. 【强制】本服务的 `application-dev.yml` 只配自己的表所需的库连接；不许为了"顺手查一下"去 JOIN 别人的表。
+3. 【强制】服务只扫自己的包（`com.guizhou.survey.{模块}`），禁止 `scanBasePackages = "com.guizhou.survey"` —— 那等于把别的服务的 Controller 一起装进来，边界当场失效。
+
+### （二）跨服务调用
+
+4. 【强制】跨服务调用只能用对方的 `xxx-client` 模块里的 Feign Client（如 `QuestionClient` / `AuthClient` / `AnswerClient`），禁止自建 RestTemplate / WebClient / HttpClient 绕过契约。
+5. 【强制】**聚合下沉**：统计、汇总类需求由数据所属服务提供 `/inner/**` 聚合接口，调用方不得把明细全量拉回本地再算。反例：把 27 万行 answer 拉到 report 服务里循环。
+6. 【强制】`/inner/**` 不配网关路由（外部不可达），且必须由 `InnerAuthInterceptor` 校验 `X-Internal-Token`；凭据由 `FeignInnerRequestInterceptor` 自动注入，业务代码不手写这个头。
+7. 【强制】Feign 必须配 `connect-timeout` / `read-timeout`（见各服务 `application.yml`）。不配等于默认无限等待，一个卡死的上游能拖垮整条调用链。
+8. 【强制】跨服务返回值一律是 `Result<T>`，调用方用 `Result#orThrow()` 取数据 —— 上游的错误码与提示原样穿透，不要在调用点各写一遍 if 判断。
+9. 【推荐】单个请求的跨服务调用不超过 2 跳；超过说明边界划错了，回来重新划。
+
+### （三）身份传递
+
+10. 【强制】**JWT 只在网关解析**。下游服务一律从 `X-User-Info` 头还原身份（`UserContextInterceptor` 已自动完成），禁止在服务里再解析 Authorization、再连一次 Redis 验会话。
+11. 【强制】网关必须先删除客户端传入的 `X-User-Info` / `X-Internal-Token`，再写入自己的值。漏了这一步，任何人加一个请求头就能冒充管理员。
+12. 【强制】端隔离（答卷者只能访问 `/api/exam/**`）在网关执行；服务内部不得以"反正网关卡住了"为由省略 `role` 判断 —— 涉及主键语义的地方（`sys_user.id` 与 `exam_user.id` 会重号）照样要判。
+
+### （四）代码结构
+
+13. 【强制】`xxx-client` 模块只放 Feign 接口与跨服务 DTO，不放 Entity / Mapper / Service / Controller。
+14. 【强制】**命名按"是不是可部署单元"分**：
+    - 可部署的进程一律以 `-service` 结尾 —— 网关 `survey-gateway-service`，业务域 `survey-{域}-service/{域}-service-client` 与 `survey-{域}-service-server`（如 `survey-auth-service/survey-auth-service-server`）；各域平铺在 `server/` 下，不建中间分组目录。
+    - 库不以 `-service` 结尾 —— 公共库就叫 `survey-common`。
+    - 包名 `com.guizhou.survey.{模块}`（client 在 `.client` 子包）；`spring.application.name` 与 `@FeignClient` 的 `name` 必须与模块名一字不差。
+15. 【强制】跨服务 DTO 用 `XxxDTO`（不带 Request/Response 后缀），只放调用方真正需要的字段；服务对前端的入参出参仍按第八章用 `XxxRequestDTO` / `XxxVO`。
+16. 【强制】新增业务域必须同时建 `-client` 与 `-server`；`-client` 只在真有上游要调时才建（report 目前就没有），不为"将来可能"预先铺路。
+
+### （五）一致性与配置
+
+17. 【强制】不引入分布式事务（Seata 等）。跨服务的写操作靠"本地事务 + 业务幂等 + 补偿"解决；确实需要强一致的场景，说明边界是不是拆错了。
+18. 【强制】各服务 `survey.inner.token` 必须一致，`survey.jwt.secret` 在网关与 auth 服务之间必须一致 —— 这两处不一致的症状都是"莫名 403/401"，排查成本极高。
+19. 【推荐】开发期用 devtools 热部署：改哪个服务就只重启哪个；改 `survey-common` 必须先 `mvn install`，否则下游用的还是旧 jar。
+
+---
+
+## 十、AI 执行自查清单
 
 提交代码前逐项过（全部源自手册强制项与项目定制项）：
 
@@ -401,6 +455,11 @@
 - [ ] DTO/VO/Entity 分层正确，Entity 未外泄，DTO 有校验注解和中文 message（项目定制）
 - [ ] 无重复判空、无防御性死代码、无过早抽象（项目定制）
 - [ ] 无私有方法乱拆分：只被调用一次的逻辑写在调用处，仅真正重复的代码才抽取（项目定制）
+- [ ] 跨服务调用走对方 `xxx-client` 的 Feign Client，无跨服务 SQL、无跨服务 JOIN、无自建 HTTP 客户端（微服务）
+- [ ] 新增/修改的表只在自己的服务里读写，未复制他人 Entity / Mapper（微服务）
+- [ ] `/inner/**` 已校验 `X-Internal-Token`，且没有出现在网关路由里（微服务）
+- [ ] 聚合逻辑落在数据所属服务，未把明细全量拉回本地计算（微服务）
+- [ ] 服务未解析 JWT、未重复验 Redis 会话，身份只从 `X-User-Info` 取（微服务）
 
 ---
 

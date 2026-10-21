@@ -1,0 +1,45 @@
+server:
+  port: 8193
+
+spring:
+  application:
+    name: survey-exam-service-server
+  profiles:
+    active: dev
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    default-property-inclusion: non_null
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+    loadbalancer:
+      nacos:
+        enabled: true
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 2000
+            read-timeout: 5000
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: com.guizhou.survey.exam.entity
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+survey:
+  inner:
+    # 服务间调用凭据：所有服务的这个值必须一致，否则 /inner/** 一律 403
+    token: survey-inner-token-change-me
+
+logging:
+  level:
+    root: info
+    com.guizhou.survey: debug

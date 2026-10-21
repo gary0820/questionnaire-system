@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.guizhou</groupId>
+    <artifactId>survey-parent</artifactId>
+    <version>1.0.0</version>
+    <!-- 子模块比父 POM 深两层 -->
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>survey-report-service-server</artifactId>
+  <name>survey-report-service-server</name>
+  <description>统计报表服务：看板、查询、导出、可视化（阶段 4）</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.guizhou</groupId>
+      <artifactId>survey-common</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.guizhou</groupId>
+      <artifactId>survey-auth-service-client</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.guizhou</groupId>
+      <artifactId>survey-question-service-client</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.guizhou</groupId>
+      <artifactId>survey-exam-service-client</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-aop</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>com.alibaba.cloud</groupId>
+      <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.cloud</groupId>
+      <artifactId>spring-cloud-starter-loadbalancer</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.cloud</groupId>
+      <artifactId>spring-cloud-starter-openfeign</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-devtools</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>org.projectlombok</groupId>
+      <artifactId>lombok</artifactId>
+      <optional>true</optional>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>

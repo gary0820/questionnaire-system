@@ -1,0 +1,65 @@
+server:
+  port: 8190
+
+spring:
+  application:
+    name: survey-gateway-service
+
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      database: 0
+      timeout: 3s
+
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+
+    loadbalancer:
+      nacos:
+        enabled: true
+
+    gateway:
+      # Gateway 5.0 起属性前缀从 spring.cloud.gateway.* 变成 spring.cloud.gateway.server.webflux.*
+      server:
+        webflux:
+          routes:
+            # 答卷端的认证接口仍属于 auth 服务，必须排在 /api/exam/** 之前
+            - id: auth-exam-endpoints
+              uri: lb://survey-auth-service-server
+              predicates:
+                - Path=/api/exam/login,/api/exam/logout,/api/exam/me,/api/exam/questionnaires
+
+            - id: auth
+              uri: lb://survey-auth-service-server
+              predicates:
+                - Path=/api/auth/**,/api/user/**
+
+            - id: question
+              uri: lb://survey-question-service-server
+              predicates:
+                - Path=/api/questionnaire/**,/api/question/**
+
+            - id: exam
+              uri: lb://survey-exam-service-server
+              predicates:
+                - Path=/api/exam/**
+
+            - id: report
+              uri: lb://survey-report-service-server
+              predicates:
+                - Path=/api/report/**
+
+# /inner/** 故意不配路由 —— 网关层面就不可达，服务间调用只走 Nacos 直连
+survey:
+  jwt:
+    # HS256 要求密钥 >= 32 字节；必须与 survey-auth-service-server 配置成同一份
+    secret: guizhou-survey-2026-jwt-secret-key-change-me-in-production-0123456789
+    expire-minutes: 720
+
+logging:
+  level:
+    root: info
+    com.guizhou.survey: debug

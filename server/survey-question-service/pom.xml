@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.guizhou</groupId>
+    <artifactId>survey-parent</artifactId>
+    <version>1.0.0</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>survey-question-service</artifactId>
+  <packaging>pom</packaging>
+  <name>survey-question-service</name>
+  <description>题库服务：对外契约（client）与实现（server）</description>
+
+  <modules>
+    <module>survey-question-service-client</module>
+    <module>survey-question-service-server</module>
+  </modules>
+</project>
