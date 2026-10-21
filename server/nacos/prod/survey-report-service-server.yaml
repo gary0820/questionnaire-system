@@ -1,0 +1,12 @@
+# report 服务专属配置
+# Nacos：命名空间 survey-prod → 分组 survey → Data ID survey-report-service-server.yaml
+# 这个服务不连数据库也不连 Redis，只有 Feign 超时需要单独调
+
+spring:
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            # 报表要等下游聚合，读超时给得比其他服务宽
+            read-timeout: 15000

@@ -1,0 +1,26 @@
+# auth 服务专属配置
+# Nacos：命名空间 survey-dev → 分组 survey → Data ID survey-auth-service-server.yaml
+# 只放这一个服务独有的值，公共项在 survey-common / survey-service 里
+
+mybatis-plus:
+  type-aliases-package: com.guizhou.survey.auth.entity
+
+spring:
+  datasource:
+    hikari:
+      pool-name: AuthHikari
+      maximum-pool-size: 50
+      minimum-idle: 10
+
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            # 调 question 取问卷的超时
+            read-timeout: 5000
+
+survey:
+  jwt:
+    secret: guizhou-survey-2026-jwt-secret-key-change-me-in-production-0123456789
+    expire-minutes: 720

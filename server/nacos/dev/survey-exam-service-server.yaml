@@ -1,0 +1,20 @@
+# exam 服务专属配置
+# Nacos：命名空间 survey-dev → 分组 survey → Data ID survey-exam-service-server.yaml
+
+mybatis-plus:
+  type-aliases-package: com.guizhou.survey.exam.entity
+
+spring:
+  datasource:
+    hikari:
+      pool-name: ExamHikari
+      maximum-pool-size: 50
+      minimum-idle: 10
+
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            # 交卷链路要调 question 校验题目，别放太短
+            read-timeout: 5000

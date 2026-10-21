@@ -8,6 +8,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cloud.context.refresh.ContextRefresher;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.test.context.ActiveProfiles;
 
 import java.util.Map;
 
@@ -26,8 +27,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 @SpringBootTest(properties = {
         "spring.cloud.nacos.discovery.enabled=false",
-        "spring.cloud.nacos.config.enabled=false"
+        "spring.cloud.nacos.config.enabled=false",
+        // 正式配置在 Nacos 里，这里关掉 Nacos 就必须自己给 JwtUtils 一个密钥，
+        // 否则 @ConditionalOnProperty(prefix="survey.jwt", name="secret") 不成立
+        "survey.jwt.secret=test-secret-for-refresh-test-0123456789abcdef",
+        "survey.jwt.expire-minutes=720"
 })
+// 用 test profile 顶掉 application.yml 里的 dev：dev 那份会去 Nacos 拉配置，
+// 而这里的 Nacos 是关掉的，导入又是非可选的，会直接启动失败
+@ActiveProfiles("test")
 class ConfigRefreshTest {
 
     @Autowired
@@ -40,7 +48,7 @@ class ConfigRefreshTest {
     @Test
     @DisplayName("★ 改 survey.jwt.expire-minutes 后 refresh，JwtUtils 用上新值（无需重启）")
     void jwtUtilsRebuiltAfterRefresh() {
-        // 初始值来自 application-dev.yml 的 720 分钟
+        // 初始值来自上面的测试属性
         assertEquals(720 * 60_000L, jwtUtils.getExpireMillis());
 
         environment.getPropertySources().addFirst(

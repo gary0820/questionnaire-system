@@ -163,9 +163,10 @@ mvn -f server/pom.xml -pl survey-report-service/survey-report-service-server spr
 mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
 ```
 
-- 各服务的连接配置在各自的 `src/main/resources/application-dev.yml`
-- 默认数据库 `root/1234`，**请按自己的环境改**；
-  也可以用 `DB_USER` / `DB_PASSWORD` 环境变量覆盖
+- **业务配置全在 Nacos**：先跑一遍 `server/nacos/publish.sh dev` 把模板发上去（详见
+  [server/nacos/README.md](server/nacos/README.md)），否则服务拿不到数据源
+- 本地 `application-dev.yml` 里只剩 Nacos 自己的密码；默认数据库 `root/1234` 在 Nacos 的
+  `survey-service.yaml` 里，**请按自己的环境改**
 - 验证：Nacos 控制台「服务管理 → 服务列表」能看到 5 个服务；
   浏览器打开 <http://localhost:8190/api/exam/questionnaires> 应返回 `{"code":0,...}`
 
@@ -184,11 +185,21 @@ mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
 spring:
   config:
     import:
-      - optional:nacos:survey-shared.yaml
-      - optional:nacos:${spring.application.name}.yaml
+      - nacos:survey-common.yaml         # 5 个服务共用
+      - nacos:survey-service.yaml        # 4 个业务服务共用（网关没有这行）
+      - nacos:${spring.application.name}.yaml   # 每个服务自己的差异项
 ```
 
-配置内容在 `server/nacos/` 下，**需要先发布到 Nacos**（详见 [server/nacos/README.md](server/nacos/README.md)）。
+**dev 和 prod 是两个命名空间**（`survey-dev` / `survey-prod`），Data ID 同名。
+差异不靠本地 yml，靠命名空间 —— 在哪个命名空间里发布，就是哪套环境的值。
+
+配置内容在 `server/nacos/{dev,prod}/` 下，**需要先发布到 Nacos**：
+
+```bash
+NACOS_PASSWORD=<你的密码> server/nacos/publish.sh dev
+NACOS_PASSWORD=<你的密码> NACOS_ADDR=<生产地址> server/nacos/publish.sh prod
+```
+
 发布后改一份 Data ID 并点「发布」，运行中的服务会打这条日志：
 
 ```
@@ -211,7 +222,7 @@ o.s.c.e.event.RefreshEventListener : Refresh keys changed: [logging.level.com.gu
 #### 限流：每个路由一个总额阈值
 
 按 SQL 路由 id 限流，**不区分 IP / 用户** —— 要的是"这条链路总共能扛多少"，
-不是"每个客户端能发多少"。规则在 `server/nacos/survey-gateway-sentinel-flow.json`：
+不是"每个客户端能发多少"。规则在 `server/nacos/dev/survey-gateway-sentinel-flow.json`：
 
 ```json
 { "resource": "auth", "resourceMode": 0, "grade": 1, "count": 3000, "intervalSec": 1 }
@@ -224,7 +235,7 @@ o.s.c.e.event.RefreshEventListener : Refresh keys changed: [logging.level.com.gu
 
 #### 熔断：慢调用比例
 
-规则在 `server/nacos/survey-gateway-sentinel-degrade.json`，`grade: 0` 表示慢调用比例：
+规则在 `server/nacos/dev/survey-gateway-sentinel-degrade.json`，`grade: 0` 表示慢调用比例：
 
 ```json
 { "resource": "auth", "grade": 0, "count": 3000, "slowRatioThreshold": 0.5,
@@ -270,15 +281,31 @@ for i in $(seq 1 6); do curl -s http://127.0.0.1:8190/api/auth/me; echo; done
 # 前 3 次 401（正常鉴权），后 3 次 {"code":429,...}
 ```
 
-### 配置分三层
+### 配置分两层：本地只留引导，其余全在 Nacos
 
-每个模块的 `src/main/resources/` 下都有三份，职责严格分开：
+每个模块的 `src/main/resources/` 下仍然是三份，但本地这两份只剩"怎么连上 Nacos"：
 
 | 文件 | 内容 | 进仓库 |
 |---|---|---|
-| `application.yml` | 与环境无关的公共项：端口、服务名、Nacos 地址/用户名/命名空间/分组、Feign 超时、网关路由 | ✅ |
-| `application-dev.yml` | 本地开发：数据库、Redis、Nacos 密码、JWT 密钥、内部调用凭据、**从 Nacos 拉配置的 import** | ❌ `.gitignore` 已排除 |
-| `application-prod.yml` | 生产：全部取自环境变量，**仓库里不出现任何凭据** | ✅ |
+| `application.yml` | 端口、服务名、`spring.profiles.active`、`spring.cloud.nacos.{discovery,config}` 引导项；网关额外有 Sentinel 规则数据源坐标 | ✅ |
+| `application-dev.yml` | 比 prod 多两行：`spring.config.import` 清单 + Nacos 密码（dev 明文） | ❌ `.gitignore` 已排除 |
+| `application-prod.yml` | 同样的 import，密码走 `${NACOS_PASSWORD}`，**仓库里不出现任何凭据** | ✅ |
+
+**业务配置全部在 Nacos**，环境差异由命名空间承载：
+
+| 命名空间 | 谁读 | 内容 |
+|---|---|---|
+| `survey-dev` | dev 环境的 5 个服务 | 本地库、Redis、dev 密钥、日志 `debug`、MyBatis 打印 SQL |
+| `survey-prod` | prod 环境的 5 个服务 | 生产库（`${DB_HOST}` 等占位符）、生产密钥、日志 `info` |
+
+命名空间内的 Data ID 与层级：
+
+| Data ID | 谁读 | 放什么 |
+|---|---|---|
+| `survey-common.yaml` | 5 个服务 | Jackson、日志级别、Sentinel 地址、Feign 连接超时、Redis 地址 |
+| `survey-service.yaml` | 4 个业务服务 | Tomcat 线程池、数据源、Hikari 超时、MyBatis 公共项、内部调用 token |
+| `{spring.application.name}.yaml` | 各自 | 服务独有项：`type-aliases-package`、Hikari 池大小、Feign 读超时、JWT 密钥 |
+| `survey-gateway-sentinel-*.json` | 网关 | 限流 / 熔断规则 |
 
 配置的最终优先级（从高到低）：
 
@@ -286,34 +313,32 @@ for i in $(seq 1 6); do curl -s http://127.0.0.1:8190/api/auth/me; echo; done
 启动参数 / 环境变量  >  Nacos 配置中心  >  application-{profile}.yml  >  application.yml
 ```
 
-**Nacos 里没有的配置就退回本地**，所以本地那份默认值要一直留着当兜底。
-
-profile 由 `SPRING_PROFILES_ACTIVE` 决定，默认 `dev`：
+profile 由 `SPRING_PROFILES_ACTIVE` 决定，读哪个命名空间由 `NACOS_NAMESPACE` 决定：
 
 ```bash
-java -jar survey-gateway-service.jar                 # dev
-SPRING_PROFILES_ACTIVE=prod java -jar survey-gateway-service.jar
+java -jar survey-gateway-service.jar                                    # dev，读 survey-dev
+SPRING_PROFILES_ACTIVE=prod \
+NACOS_NAMESPACE=survey-prod \
+NACOS_PASSWORD=xxx java -jar survey-gateway-service.jar                 # prod，读 survey-prod
 ```
 
 **生产启动必须提供的环境变量**
 
-| 变量 | 用在哪 | 说明 |
-|---|---|---|
-| `SPRING_PROFILES_ACTIVE=prod` | 全部 | 不设就走 dev，生产会连本地库 |
-| `NACOS_PASSWORD` | 全部 | Nacos 连接密码 |
-| `JWT_SECRET` | gateway、auth | 两边**必须一致**，否则网关验不过 auth 签的 token |
-| `INNER_TOKEN` | auth、question、exam、report | 四个服务**必须一致**，否则 `/inner/**` 一律 403 |
-| `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD` | auth、question、exam | report 不连库 |
-| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | gateway、auth | |
-| `NACOS_ADDR` / `NACOS_USERNAME` | 全部 | 有默认值（`127.0.0.1:8848` / `nacos`） |
-| `NACOS_GROUP` / `NACOS_NAMESPACE` | 全部 | 有默认值（`survey` / `f7567c0a-c9af-487c-a308-d47215e7aab1`），生产和开发共用一个命名空间时不用设 |
+| 变量 | 说明 |
+|---|---|
+| `SPRING_PROFILES_ACTIVE=prod` | 不设就走 dev |
+| `NACOS_NAMESPACE=survey-prod` | `application-prod.yml` 里已默认成 `survey-prod`，显式设置是为了防止部署脚本覆盖成别的值 |
+| `NACOS_PASSWORD` | Nacos 连接密码 |
+| `JWT_SECRET` / `INNER_TOKEN` | 生产 Nacos 模板里用这两个占位符，容器必须提供；gateway 与 auth 一致、四个业务服务一致 |
+| `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD` | 同上，生产 Nacos 模板里的占位符；report 不连库 |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | 同上，gateway 与 auth 用 |
+| `NACOS_ADDR` / `NACOS_USERNAME` / `NACOS_GROUP` | 有默认值（`127.0.0.1:8848` / `nacos` / `survey`） |
 
-> ⚠️ `application-dev.yml` 是**本地文件**，没有它服务起不来（缺数据源、密钥和 Nacos import）。
-> 换机器时从旧机器拷一份，或按下表自己建 —— 各模块的 dev 配置只有连接信息不同。
-> 想让别人 clone 下来就能跑，可以把它改成 `.example` 模板提交（密码留占位符），需要时再说。
+> ⚠️ **Nacos 现在是强依赖**。导入没加 `optional:` —— 连不上或 Data ID 不存在时服务直接启动失败。
+> 这是刻意的：宁可起不来，也不要"起来了但没数据源、网关没有路由"这种静默故障。
+> 本地开发也要先把 `server/nacos/publish.sh dev` 跑一遍。
 
-> 📌 Nacos 配置中心的六份 Data ID 模板在 [server/nacos/](server/nacos/README.md)，
-> **需要手工发布到 Nacos**（或跑那边 README 里的一行命令批量发）。不发也能跑，只是没有热更新。
+> 📌 Nacos 模板在 [server/nacos/](server/nacos/README.md)，dev / prod 各一套，用 `publish.sh` 发布。
 
 
 ### 5. 启动前端
@@ -486,7 +511,8 @@ cd admin-web && node e2e/guard-test.js           # 路由守卫 12 项断言
   `city` / `county` 只是筛选参数，不再承担权限职责。
 - **别把「账号不分辖区」误读成「数据不分辖区」**：
   `exam_user.city/county` 必须保留，报表要靠它们按市/区县分组下钻。
-- `application-dev.yml` 里的数据库密码是明文，**推到公开仓库前必须改成环境变量**。
+- Nacos 里存着数据库和 Redis 的密码，**Nacos 必须开鉴权、限制访问来源、定期备份**；
+  生产命名空间的模板用的是 `${DB_PASSWORD}` 这类占位符，真密码由容器环境提供。
 - 沙箱/CI 环境里 `npm run serve` 可能起不来（端口被重写），验证前端能编译用 `npm run build`。
 
 ---

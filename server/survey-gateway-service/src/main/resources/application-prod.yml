@@ -1,37 +1,33 @@
-# 生产环境：全部走环境变量，仓库里不出现任何凭据
-# 启动时需设 SPRING_PROFILES_ACTIVE=prod
+# 生产环境：仓库里不出现任何凭据
+# 启动时需设三个环境变量：
+#   SPRING_PROFILES_ACTIVE=prod
+#   NACOS_NAMESPACE=survey-prod
+#   NACOS_PASSWORD=<Nacos 账号密码>
+# 其余配置（含数据库、Redis、JWT 密钥）在 Nacos 的 survey-prod 命名空间里
+
 spring:
   config:
-    # 放在 profile 文件里：配置导入在 profile 文档之前解析，
-    # 写在 application.yml 里会读不到下面的 nacos 密码（403 user not found）
     import:
-      - optional:nacos:survey-shared.yaml
-      - optional:nacos:${spring.application.name}.yaml
-  data:
-    redis:
-      host: ${REDIS_HOST:redis}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
+      - nacos:survey-common.yaml
+      - nacos:${spring.application.name}.yaml
+
   cloud:
     nacos:
+      # 显式钉死命名空间：只设 SPRING_PROFILES_ACTIVE=prod 不会自动切过来
       discovery:
+        namespace: ${NACOS_NAMESPACE:survey-prod}
         password: ${NACOS_PASSWORD}
       config:
+        namespace: ${NACOS_NAMESPACE:survey-prod}
         password: ${NACOS_PASSWORD}
+
     sentinel:
       datasource:
         gw-flow:
           nacos:
+            namespace: ${NACOS_NAMESPACE:survey-prod}
             password: ${NACOS_PASSWORD}
         degrade:
           nacos:
+            namespace: ${NACOS_NAMESPACE:survey-prod}
             password: ${NACOS_PASSWORD}
-
-survey:
-  jwt:
-    secret: ${JWT_SECRET}
-
-logging:
-  level:
-    root: info
-    com.guizhou.survey: info

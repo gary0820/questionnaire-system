@@ -399,7 +399,7 @@
 ### （一）服务边界与数据归属
 
 1. 【强制】**一表一主**：一张表只能有一个服务读写。其他服务不得直连该表、不得复制它的 Entity / Mapper、不得写针对它的 SQL。需要数据就调对方接口。
-2. 【强制】本服务的 `application-dev.yml` 只配自己的表所需的库连接；不许为了"顺手查一下"去 JOIN 别人的表。
+2. 【强制】本服务的 SQL 只碰自己的表；不许为了"顺手查一下"去 JOIN 别人的表。需要别人的数据就调对方接口。
 3. 【强制】服务只扫自己的包（`com.guizhou.survey.{模块}`），禁止 `scanBasePackages = "com.guizhou.survey"` —— 那等于把别的服务的 Controller 一起装进来，边界当场失效。
 
 ### （二）跨服务调用
@@ -431,11 +431,11 @@
 ### （五）一致性与配置
 
 18. 【强制】不引入分布式事务（Seata 等）。跨服务的写操作靠"本地事务 + 业务幂等 + 补偿"解决；确实需要强一致的场景，说明边界是不是拆错了。
-19. 【强制】配置分三层，不许混：
-    - `application.yml` 只放与环境无关的公共项（端口、服务名、Nacos 地址/用户名/命名空间/分组、Feign 超时、网关路由），仓库里可以公开；
-    - `application-dev.yml` 放本地连接信息与开发用密钥，**必须被 `.gitignore` 排除**；
-    - `application-prod.yml` 全部使用 `${ENV_VAR}` 占位符，**仓库里不得出现任何凭据**。
-20. 【强制】五个可部署模块的 Nacos 注册**必须落在同一个命名空间与分组**（命名空间 `survey`，ID `f7567c0a-c9af-487c-a308-d47215e7aab1`，分组 `survey`）。少配一处，该服务就注册到 public 命名空间，网关用 `lb://` 找不到它 —— 症状是 503，且 Nacos 控制台里"看起来都起来了"（因为默认看的是 public）。
+19. 【强制】配置分两层，不许混：
+    - **本地只留引导**。`application.yml` 放端口、服务名、`spring.profiles.active`、`spring.cloud.nacos.{discovery,config}`；网关额外放 Sentinel 规则数据源坐标。`application-dev.yml` 只放 `spring.config.import` 和 Nacos 密码，**必须被 `.gitignore` 排除**。`application-prod.yml` 同样只放这两项，密码走 `${NACOS_PASSWORD}`，**仓库里不得出现任何凭据**。
+    - **其余全在 Nacos**：数据源、Redis、JWT 密钥、内部 token、Feign 超时、MyBatis、日志级别、网关路由，一律不写在本地 yml 里。
+    - **Nacos 里的配置分三层**，新增一项先判断属于哪层，**不许复制到 5 个文件**：`survey-common.yaml` 给 5 个服务（jackson、日志、Sentinel 地址、Feign 连接超时、Redis 地址）；`survey-service.yaml` 给 4 个业务服务（Tomcat、数据源、Hikari 超时、MyBatis 公共项、内部 token），网关不读；`${spring.application.name}.yaml` 只放该服务独有的值（包名、池大小、读超时、JWT 密钥）。
+20. 【强制】五个可部署模块的 Nacos 注册**必须落在同一环境、同一分组**：dev 用命名空间 `survey-dev`，prod 用 `survey-prod`，分组 `survey`。命名空间由环境变量 `NACOS_NAMESPACE` 决定（默认 `survey-dev`），**生产必须显式设成 `survey-prod`**，否则会连上 dev 的库。配错命名空间的症状是 503，且 Nacos 控制台里"看起来都起来了"（因为默认看的是 public）。
 21. 【强制】`spring.cloud.nacos` 的地址/用户名/密码必须在 `discovery` 与 `config` 下**各写一份**，不能只写父级：SCA 2025 的配置中心不读父级的凭据，症状是服务注册成功、但拉配置报 `403 user not found`。
 22. 【强制】`spring.config.import` 只能写在 `application-{profile}.yml` 里，**不许写在 `application.yml`**：配置导入在 profile 文档之前解析，那时读不到 profile 里的 Nacos 密码。
 23. 【强制】需要热更新的 bean 必须标 `@RefreshScope`；没标的 bean 在 Nacos 改完配置后仍是启动时的旧值，而且**不会报任何错**。
@@ -481,8 +481,10 @@
 - [ ] `/inner/**` 已校验 `X-Internal-Token`，且没有出现在网关路由里（微服务）
 - [ ] 聚合逻辑落在数据所属服务，未把明细全量拉回本地计算（微服务）
 - [ ] 服务未解析 JWT、未重复验 Redis 会话，身份只从 `X-User-Info` 取（微服务）
-- [ ] `application.yml` 无凭据，`application-prod.yml` 全用 `${ENV}`，新增的本地配置项已进 `application-dev.yml`（微服务）
-- [ ] 本模块的 `spring.cloud.nacos.discovery` 带 `group: survey` 与 `namespace: f7567c0a-c9af-487c-a308-d47215e7aab1`（微服务）
+- [ ] 本地 yml 里没有业务配置：数据源、Redis、密钥、超时、日志级别都在 Nacos 里（微服务）
+- [ ] `application.yml` / `application-prod.yml` 无凭据，新增的本地配置项只加在 `application-dev.yml`（微服务）
+- [ ] 本模块的 `spring.cloud.nacos.discovery` 带 `group: survey` 与 `namespace: ${NACOS_NAMESPACE:survey-dev}`（微服务）
+- [ ] 新增的 Nacos 配置放对了层（common / service / 本服务），没有复制到多个 Data ID（微服务）
 - [ ] 没有引入 `spring-boot-devtools`；需要热更新的配置项对应 bean 已标 `@RefreshScope`（微服务）
 - [ ] 限流/熔断规则只在 Nacos 里，没有写死在代码或 yml（微服务）
 - [ ] Sentinel 异常经 `SentinelFallbacks` 统一翻译，`ParamFlowException` 判成了 429（微服务）

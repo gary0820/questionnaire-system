@@ -1,0 +1,48 @@
+# 网关专属配置
+# Nacos：命名空间 survey-dev → 分组 survey → Data ID survey-gateway-service.yaml
+# 路由在这里改，发布后触发 RefreshRoutesEvent，不用重新打包
+
+spring:
+  data:
+    redis:
+      database: 0
+      timeout: 3s
+
+  cloud:
+    sentinel:
+      scg:
+        # 必须小于鉴权过滤器的 order(0)：先限流，再鉴权
+        order: -2147483648
+
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 3000
+            response-timeout: 20s
+          routes:
+            - id: auth-exam-endpoints
+              uri: lb://survey-auth-service-server
+              predicates:
+                - Path=/api/exam/login,/api/exam/logout,/api/exam/me,/api/exam/questionnaires
+            - id: auth
+              uri: lb://survey-auth-service-server
+              predicates:
+                - Path=/api/auth/**,/api/user/**
+            - id: question
+              uri: lb://survey-question-service-server
+              predicates:
+                - Path=/api/questionnaire/**,/api/question/**
+            - id: exam
+              uri: lb://survey-exam-service-server
+              predicates:
+                - Path=/api/exam/**
+            - id: report
+              uri: lb://survey-report-service-server
+              predicates:
+                - Path=/api/report/**
+
+survey:
+  jwt:
+    secret: guizhou-survey-2026-jwt-secret-key-change-me-in-production-0123456789
+    expire-minutes: 720

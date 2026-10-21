@@ -1,6 +1,0 @@
-# question 服务专属配置
-# 位置：Nacos 控制台 → 命名空间 survey → 分组 survey → Data ID: survey-question-service-server.yaml
-
-mybatis-plus:
-  configuration:
-    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl

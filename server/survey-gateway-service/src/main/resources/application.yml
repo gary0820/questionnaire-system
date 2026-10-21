@@ -8,107 +8,41 @@ spring:
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
 
-
-  # 只放与环境无关的公共项；host / port / password 在 application-{profile}.yml
-  data:
-    redis:
-      database: 0
-      timeout: 3s
-
+  # 这里只留"用来找到 Nacos 自己"的引导信息，其余配置全在 Nacos 里：
+  # dev 读命名空间 survey-dev，prod 读 survey-prod（部署时设 NACOS_NAMESPACE）
   cloud:
     nacos:
-      # 地址与账号必须在 discovery / config 下各写一份：
-      # SCA 2025 的配置中心不读父级的 username/password，
-      # 只写在父级的话注册能成、拉配置会报 403 user not found
       discovery:
         server-addr: ${NACOS_ADDR:127.0.0.1:8848}
         username: ${NACOS_USERNAME:nacos}
-        # 命名空间与分组在 Nacos 控制台创建，不是凭据，所以放在公共配置里
         group: ${NACOS_GROUP:survey}
-        namespace: ${NACOS_NAMESPACE:f7567c0a-c9af-487c-a308-d47215e7aab1}
-
+        namespace: ${NACOS_NAMESPACE:survey-dev}
       config:
         server-addr: ${NACOS_ADDR:127.0.0.1:8848}
         username: ${NACOS_USERNAME:nacos}
-        # 配置中心：data-id 从 Nacos 拉，改动热更新到运行中的进程
         group: ${NACOS_GROUP:survey}
-        namespace: ${NACOS_NAMESPACE:f7567c0a-c9af-487c-a308-d47215e7aab1}
+        namespace: ${NACOS_NAMESPACE:survey-dev}
         file-extension: yaml
         refresh-enabled: true
 
-    loadbalancer:
-      nacos:
-        enabled: true
-
+    # Sentinel 规则的读取位置也属于引导信息（要拿 Nacos 账号去读规则），留在本地
     sentinel:
-      # 启动即初始化：不等第一次请求，规则在进程起来时就从 Nacos 拉下来
-      eager: true
-      transport:
-        # Sentinel 控制台，只用来看实时 QPS；没起也不影响规则生效（规则从 Nacos 拉）
-        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
-      scg:
-        # 必须比 AuthGlobalFilter(0) 更小：限流先于鉴权，先把洪峰挡在 Redis 之前
-        order: -2147483648
       datasource:
-        # 限流：每个路由一个总额阈值（不设 paramItem = 不区分 IP / 用户）
         gw-flow:
           nacos:
             server-addr: ${NACOS_ADDR:127.0.0.1:8848}
             username: ${NACOS_USERNAME:nacos}
             group-id: ${NACOS_GROUP:survey}
-            namespace: ${NACOS_NAMESPACE:f7567c0a-c9af-487c-a308-d47215e7aab1}
+            namespace: ${NACOS_NAMESPACE:survey-dev}
             data-id: survey-gateway-sentinel-flow
             data-type: json
             rule-type: gw-flow
-            # password 在 application-{dev,prod}.yml
-        # 熔断：资源名同样是 route id（网关过滤器用 route id 建 entry）
         degrade:
           nacos:
             server-addr: ${NACOS_ADDR:127.0.0.1:8848}
             username: ${NACOS_USERNAME:nacos}
             group-id: ${NACOS_GROUP:survey}
-            namespace: ${NACOS_NAMESPACE:f7567c0a-c9af-487c-a308-d47215e7aab1}
+            namespace: ${NACOS_NAMESPACE:survey-dev}
             data-id: survey-gateway-sentinel-degrade
             data-type: json
             rule-type: degrade
-
-    gateway:
-      # Gateway 5.0 起属性前缀从 spring.cloud.gateway.* 变成 spring.cloud.gateway.server.webflux.*
-      server:
-        webflux:
-          routes:
-            # 答卷端的认证接口仍属于 auth 服务，必须排在 /api/exam/** 之前
-            - id: auth-exam-endpoints
-              uri: lb://survey-auth-service-server
-              predicates:
-                - Path=/api/exam/login,/api/exam/logout,/api/exam/me,/api/exam/questionnaires
-
-            - id: auth
-              uri: lb://survey-auth-service-server
-              predicates:
-                - Path=/api/auth/**,/api/user/**
-
-            - id: question
-              uri: lb://survey-question-service-server
-              predicates:
-                - Path=/api/questionnaire/**,/api/question/**
-
-            - id: exam
-              uri: lb://survey-exam-service-server
-              predicates:
-                - Path=/api/exam/**
-
-            - id: report
-              uri: lb://survey-report-service-server
-              predicates:
-                - Path=/api/report/**
-
-# /inner/** 故意不配路由 —— 网关层面就不可达，服务间调用只走 Nacos 直连
-survey:
-  jwt:
-    # 密钥本身按环境放在 application-{profile}.yml
-    expire-minutes: 720
-
-logging:
-  level:
-    com.guizhou.survey: debug

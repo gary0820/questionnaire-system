@@ -1,0 +1,52 @@
+# 业务服务公共配置 —— auth / question / exam / report 读这一份，网关不读
+# Nacos：命名空间 survey-prod → 分组 survey → Data ID survey-service.yaml
+
+server:
+  tomcat:
+    threads:
+      max: 400
+      min-spare: 50
+    accept-count: 500
+    max-connections: 10000
+
+spring:
+  # report 没有 mysql 驱动和 MyBatis，这一段对它无效
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/${DB_NAME:survey_db_new}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+    hikari:
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  # 只有 auth 用 redis，其余服务读到也不生效
+  data:
+    redis:
+      lettuce:
+        pool:
+          max-active: 64
+          max-idle: 32
+          min-idle: 8
+          max-wait: 2s
+
+  cloud:
+    sentinel:
+      # 限流在网关做，Servlet 侧的 URL 埋点用不上
+      filter:
+        enabled: false
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+survey:
+  inner:
+    token: ${INNER_TOKEN}
