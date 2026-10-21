@@ -135,8 +135,7 @@
           <groupId>org.springframework.boot</groupId>
           <artifactId>spring-boot-maven-plugin</artifactId>
           <configuration>
-            <!-- devtools 的自动重启依赖独立的类加载器，必须 fork 出子进程才生效 -->
-            <fork>true</fork>
+            <!-- lombok 只是编译期注解处理器，不该进 fat jar -->
             <excludes>
               <exclude>
                 <groupId>org.projectlombok</groupId>
