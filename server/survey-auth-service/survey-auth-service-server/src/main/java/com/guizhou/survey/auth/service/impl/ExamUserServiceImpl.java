@@ -4,6 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
+import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
+import com.guizhou.survey.common.api.BizException;
+import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
@@ -35,7 +38,8 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class ExamUserServiceImpl implements ExamUserService {
-
+    /** 新增时的默认初始密码。明文入库，首次登录成功后由登录逻辑升级为 BCrypt */
+    private static final String DEFAULT_PASSWORD = "123456";
     private final ExamUserMapper examUserMapper;
     private final ExamRoleMapper examRoleMapper;
 
@@ -85,5 +89,33 @@ public class ExamUserServiceImpl implements ExamUserService {
         vo.setTotal(p.getTotal());
         vo.setList(items);
         return vo;
+    }
+    @Override
+    public Long create(ExamUserSaveDTO dto) {
+        // 1. 账号查重：exam_user 上没有唯一索引（8 张表只留主键），只能应用层挡
+        Long same = examUserMapper.selectCount(new LambdaQueryWrapper<ExamUser>()
+                .eq(ExamUser::getUsername, dto.getUsername()));
+        if (same != null && same > 0) {
+            throw new BizException(ResultCode.BIZ_ERROR, "账号已存在：" + dto.getUsername());
+        }
+
+        // 2. 角色必须存在：role_id 没有物理外键，写错也能插，但登录时会"该账号没有角色"
+        if (examRoleMapper.selectById(dto.getRoleId()) == null) {
+            throw new BizException(ResultCode.BIZ_ERROR, "所选角色不存在，请刷新页面重试");
+        }
+
+        // 3. 落库。密码存明文（懒加密会处理），status 固定 1
+        ExamUser user = new ExamUser();
+        user.setUsername(dto.getUsername().trim());
+        user.setPassword(StringUtils.hasText(dto.getPassword()) ? dto.getPassword() : DEFAULT_PASSWORD);
+        user.setRealName(dto.getRealName());
+        user.setSchoolName(dto.getSchoolName());
+        user.setCity(dto.getCity());
+        user.setCounty(dto.getCounty());
+        user.setGrade(dto.getGrade());
+        user.setRoleId(dto.getRoleId());
+        user.setStatus(1);
+        examUserMapper.insert(user);   // MP 会把自增 id 回填到 user.id
+        return user.getId();
     }
 }

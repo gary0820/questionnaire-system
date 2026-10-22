@@ -3,6 +3,7 @@ package com.guizhou.survey.auth.controller;
 import com.alibaba.csp.sentinel.annotation.SentinelResource;
 import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
+import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.common.api.Result;
@@ -10,6 +11,9 @@ import com.guizhou.survey.common.feign.SentinelFallbacks;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -45,6 +49,17 @@ public class ExamUserController {
      * <p>签名必须和被保护的方法一致：参数相同 + 末尾多一个 BlockException。
      */
     private Result<ExamUserPageVO> blockPage(ExamUserPageDTO dto, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+    @Operation(summary = "新增答卷者",
+            description = "账号不可重复（表上无唯一索引，应用层校验）；密码留空默认 123456，明文入库、首次登录后自动升级 BCrypt")
+    @SentinelResource(value = "userCreate", blockHandler = "blockCreate")
+    @PostMapping
+    public Result<Long> create(@Valid @RequestBody ExamUserSaveDTO dto) {
+        return Result.ok(examUserService.create(dto));
+    }
+
+    private Result<Long> blockCreate(ExamUserSaveDTO dto, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
 }

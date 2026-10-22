@@ -1,6 +1,7 @@
 package com.guizhou.survey.auth.service;
 
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
+import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 
 /**
@@ -17,4 +18,13 @@ public interface ExamUserService {
      * @return 总条数 + 当前页（含角色中文名，⛔ 不含密码）
      */
     ExamUserPageVO page(ExamUserPageDTO dto);
+
+    /**
+     * 新增一个答卷者。
+     * @param dto 档案 + 角色 + 初始密码（可空，空则默认 123456）
+     * @return 新建记录的主键 id
+     */
+    Long create(ExamUserSaveDTO dto);
+
 }
+
