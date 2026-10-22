@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -34,8 +35,13 @@ public class ExamUserPageVO {
      *
      * <p>⛔ 没有 password 字段 —— VO 是唯一会流到前端的结构，
      * 密码列（哪怕是哈希）出现在这里就是安全事故。
+     *
+     * <p>⚠️ {@code @NoArgsConstructor} 不能删：XML 里那条 JOIN 查询
+     * （{@code ExamUserMapper.selectPageWithRole}）由 MyBatis 反射建对象，
+     * 只有全参构造器会直接抛 "no suitable constructor found"。
      */
     @Data
+    @NoArgsConstructor
     @AllArgsConstructor
     @Schema(description = "名单行：一个答卷者的档案")
     public static class Item {

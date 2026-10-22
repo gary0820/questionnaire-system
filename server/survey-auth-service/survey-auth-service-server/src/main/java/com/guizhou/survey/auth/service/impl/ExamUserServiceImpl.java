@@ -1,18 +1,16 @@
 package com.guizhou.survey.auth.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
-import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
+import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
-import com.guizhou.survey.common.api.BizException;
-import com.guizhou.survey.common.api.ResultCode;
-import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
 import com.guizhou.survey.auth.service.ExamUserService;
+import com.guizhou.survey.common.api.BizException;
+import com.guizhou.survey.common.api.ResultCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -20,24 +18,29 @@ import org.springframework.util.StringUtils;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 /**
- * 名单分页的实现。三个设计点，改之前先看懂：
+ * 答卷者名单的实现。
  *
- * <ol>
- *   <li><b>角色中文名不 JOIN，用 Map 组装</b>：exam_role 是 7 行的字典表，
- *       全量载入建 Map，一页 20 行逐个查。比手写 XML JOIN 简单，
- *       字典表行数可控（角色是几十个，不是几十万）。</li>
- *   <li><b>筛选动态拼</b>：LambdaQueryWrapper 条件重载的第一个参数是 boolean，
- *       false 时 MP 直接不拼这个条件 —— "没传就不限"靠它实现。</li>
- *   <li><b>role 可能查不到</b>：分库后没有物理外键，role_id 指向的角色可能被删
- *       （或导入时写错）。这时 roleCode/roleName 置 null，前端降级显示 id，
- *       ⛔ 不抛异常让整页列表挂掉。</li>
- * </ol>
+ * <p><b>多表查询一律写 XML</b> —— 项目规矩是「单表走 MP，JOIN 手写 XML」。
+ * 而且名单这条的<b>分页 SQL 也是手写的</b>（{@code LIMIT} + {@code COUNT} 都在 XML 里），
+ * 不走 MP 的 {@code PaginationInnerInterceptor}：
+ * 分页一旦掺进多表关联，SQL 交给插件去拼就不受控了，出问题只能猜它生成了什么。
+ *
+ * <p>代价是分页参数的安全边界要自己兜住（{@link #MAX_PAGE_SIZE}），
+ * 见 {@link #page} 第 1 步。
+ *
+ * <ul>
+ *   <li><b>JOIN 之后角色中文名由库直接给出</b>，不用先全量捞角色字典建 Map
+ *       再在 Java 里逐个 get —— 那样每个请求多一次查库 + 一遍 Stream。</li>
+ *   <li><b>必须是 LEFT JOIN</b>：分库后没有物理外键，role_id 指向的角色可能被删
+ *       或导入时写错。这些人必须仍出现在名单里（否则管理员看不到、也没法修），
+ *       其 roleCode / roleName 为 null，前端按既定逻辑降级显示 roleId。</li>
+ * </ul>
+ *
+ * <p>单表操作仍用 LambdaQueryWrapper：条件是 boolean 重载，false 时不拼 ——
+ * "没传就不限"靠它实现。
  */
 @Service
 @RequiredArgsConstructor
@@ -48,54 +51,40 @@ public class ExamUserServiceImpl implements ExamUserService {
     /** 批量回显档案时单次 IN 的上限。几万 id 一次拼进去 SQL 文本过长、执行计划膨胀 */
     private static final int BRIEF_BATCH_SIZE = 1000;
 
+    /**
+     * 名单页每页条数上限。
+     *
+     * <p>分页改成手写 SQL 之后，MP 那个 {@code pagination.setMaxLimit(500)} 就管不到这里了，
+     * 这是唯一的闸：不封顶的话，传 {@code size=999999} 就能把整张表拉进内存。
+     * 前端 ProTable 的可选项是 10/20/50/100，200 留了一倍余量。
+     */
+    private static final int MAX_PAGE_SIZE = 200;
+
+    /** 没传 / 传了非法值时的默认每页条数，与前端 ProTable 的默认值一致 */
+    private static final int DEFAULT_PAGE_SIZE = 20;
+
     private final ExamUserMapper examUserMapper;
     private final ExamRoleMapper examRoleMapper;
 
     @Override
     public ExamUserPageVO page(ExamUserPageDTO dto) {
-        // 1. 角色字典全量载入：id → 角色（7 行，免 JOIN）
-        Map<Integer, ExamRole> roleMap = examRoleMapper.selectList(null).stream()
-                .collect(Collectors.toMap(ExamRole::getId, Function.identity()));
+        // 1. 分页参数收口。分页插件已经不用了，page < 1、size 越界都不会有人替你纠正 ——
+        //    尤其是 size，不封顶的话前端传个 999999 就能把整张表拉进内存。
+        int pageNo = (dto.getPage() == null || dto.getPage() < 1) ? 1 : dto.getPage();
+        int pageSize = (dto.getSize() == null || dto.getSize() < 1)
+                ? DEFAULT_PAGE_SIZE
+                : Math.min(dto.getSize(), MAX_PAGE_SIZE);
+        long offset = (long) (pageNo - 1) * pageSize;
 
-        // 2. 拼条件：传了才拼（boolean 重载）
-        //    keyword 要 OR 两个字段，必须包在 and() 里 —— 不包的话 SQL 优先级会乱
-        LambdaQueryWrapper<ExamUser> qw = new LambdaQueryWrapper<>();
-        qw.eq(StringUtils.hasText(dto.getCity()), ExamUser::getCity, dto.getCity())
-                .eq(StringUtils.hasText(dto.getCounty()), ExamUser::getCounty, dto.getCounty())
-                .eq(dto.getRoleId() != null, ExamUser::getRoleId, dto.getRoleId())
-                .and(StringUtils.hasText(dto.getKeyword()), w -> w
-                        .like(ExamUser::getUsername, dto.getKeyword())
-                        .or()
-                        .like(ExamUser::getRealName, dto.getKeyword()))
-                .orderByDesc(ExamUser::getId);
-
-        // 3. 分页：一句同时做"查当前页" + "算总数"（分页插件第 0 步注册）
-        Page<ExamUser> p = examUserMapper.selectPage(
-                new Page<>(dto.getPage(), dto.getSize()), qw);
-
-        // 4. 组装 VO：实体 → Item（⛔ password 不进 VO；role 查不到就 null）
-        List<ExamUserPageVO.Item> items = p.getRecords().stream()
-                .map(u -> {
-                    ExamRole role = roleMap.get(u.getRoleId());
-                    return new ExamUserPageVO.Item(
-                            u.getId(),
-                            u.getUsername(),
-                            u.getRealName(),
-                            u.getSchoolName(),
-                            u.getCity(),
-                            u.getCounty(),
-                            u.getGrade(),
-                            u.getRoleId(),
-                            role == null ? null : role.getCode(),
-                            role == null ? null : role.getName(),
-                            u.getStatus(),
-                            u.getCreateTime());
-                })
-                .toList();
+        // 2. 先数总数。总数为 0 就直接返回空页，省掉一次注定查不到数据的查询
+        long total = examUserMapper.countWithRole(dto);
+        List<ExamUserPageVO.Item> rows = total == 0
+                ? List.of()
+                : examUserMapper.selectPageWithRole(dto, offset, pageSize);
 
         ExamUserPageVO vo = new ExamUserPageVO();
-        vo.setTotal(p.getTotal());
-        vo.setList(items);
+        vo.setTotal(total);
+        vo.setList(rows);
         return vo;
     }
     @Override

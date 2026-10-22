@@ -1,16 +1,56 @@
 package com.guizhou.survey.auth.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
+import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.entity.ExamUser;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.util.List;
 
 /**
  * 答卷者。
  *
+ * <p>单表增删改查走 BaseMapper；SQL 里一旦出现第二张表，就写在
+ * {@code resources/mapper/ExamUserMapper.xml} —— 这是项目规矩。
+ *
+ * <p><b>分页不用 MP 的 {@code PaginationInnerInterceptor}：</b>
+ * 名单这条是多表关联，分页 SQL（含 {@code LIMIT} 与 {@code COUNT}）全部手写在 XML 里。
+ * 因此本接口的两个分页方法<b>都不接收 {@code IPage}</b> —— 分页插件只拦带着 IPage 参数的方法，
+ * 不传它，插件就完全不介入，XML 里写什么就执行什么，SQL 完全可控。
+ *
  * <p>后续「未提交名单」需要 LEFT JOIN answer 表 —— 但 answer 属于 exam 服务，
  * 跨服务不许写别人的表，那个查询要用 Feign 调 exam 的 {@code /inner/**} 拿已交名单，
- * 在内存里做差集（见组件设计文档里 report 的编排思路）。本 Mapper 保持单表。
+ * 在内存里做差集（见组件设计文档里 report 的编排思路）。
  */
 @Mapper
 public interface ExamUserMapper extends BaseMapper<ExamUser> {
+
+    /**
+     * 名单分页（一页数据）：{@code exam_user LEFT JOIN exam_role}。
+     *
+     * <p>为什么是 LEFT JOIN 而不是 INNER JOIN：{@code exam_user.role_id} 没有物理外键，
+     * 角色被删、或导入时写错 id 的行必须仍然出现在名单里 ——
+     * 否则管理员根本看不到这个人，也就没法修。这类行的 roleCode / roleName 为 null，
+     * 前端按既定逻辑降级显示 roleId。
+     *
+     * @param dto    五个筛选条件，全是可选的（空 = 不限）
+     * @param offset 跳过多少行，由 Service 用 {@code (page-1)*size} 算好并收口过
+     * @param size   本页最多几行，同样由 Service 限制过上限
+     * @return 当前页的记录，已按 id 倒序
+     */
+    List<ExamUserPageVO.Item> selectPageWithRole(@Param("dto") ExamUserPageDTO dto,
+                                                 @Param("offset") long offset,
+                                                 @Param("size") int size);
+
+    /**
+     * 名单总数 —— 与 {@link #selectPageWithRole} 用<b>同一段 where</b>（XML 里抽成了 sql 片段），
+     * 两处条件不会跑偏。
+     *
+     * <p>为什么不 JOIN exam_role：这里的筛选条件全部落在 {@code u} 上，
+     * 关联一张字典表只为数行数没有意义。若将来加了「按角色名搜索」的条件，
+     * 这个方法必须同步补 JOIN，否则 count 与 list 会对不上。
+     */
+    long countWithRole(@Param("dto") ExamUserPageDTO dto);
 }
