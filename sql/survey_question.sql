@@ -3,7 +3,7 @@
 -- 表：questionnaire / question / question_rule
 -- ------------------------------------------------------------
 -- 用法（建库 + 建表 + 测试数据一体，幂等可重复执行）：
---   mysql -uroot -p1234 --default-character-set=utf8mb4 < survey_question.sql
+--   mysql -uroot -pzhanshen0019 --default-character-set=utf8mb4 < survey_question.sql
 -- 说明：DDL 故意不写 DROP —— 重复执行会因"表已存在"报错，这是有意为之，
 --       避免误删数据；数据部分幂等（ON DUPLICATE KEY），DDL 不报错即可整体重跑。
 --       开发期想重来：DROP DATABASE survey_question; 再执行本脚本。
