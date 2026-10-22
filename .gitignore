@@ -54,5 +54,5 @@ Desktop.ini
 # ---------- 环境配置 ----------
 # 开发环境配置含本地密码，不进仓库；prod 全是环境变量占位符，可以提交
 application-dev.yml
-# Nacos prod 配置不进仓库（生产值由环境变量注入，模板留在本地/Nacos 服务端维护）；dev 可以提交
-server/nacos/prod/
+# Nacos 配置一律不进仓库（dev 含本地密码默认值；prod 虽是占位符也留在本地/Nacos 服务端维护）
+server/nacos/
