@@ -46,6 +46,8 @@
     <spring-cloud-alibaba.version>2025.0.0.0</spring-cloud-alibaba.version>
     <!-- 覆盖 SCA 内置的 nacos-client 3.0.3，适配 Nacos Server 2.3.x -->
     <nacos-client.version>2.5.1</nacos-client.version>
+    <!-- EasyExcel 最新稳定版（2024-09 发布），基于 POI 5.2.5 -->
+    <easyexcel.version>4.0.3</easyexcel.version>
   </properties>
 
   <dependencyManagement>
@@ -145,6 +147,13 @@
         <groupId>org.springdoc</groupId>
         <artifactId>springdoc-openapi-starter-webflux-ui</artifactId>
         <version>${springdoc.version}</version>
+      </dependency>
+
+      <!-- EasyExcel：版本统一在这里管，业务模块引入时不写 version -->
+      <dependency>
+        <groupId>com.alibaba</groupId>
+        <artifactId>easyexcel</artifactId>
+        <version>${easyexcel.version}</version>
       </dependency>
 
       <!-- 项目内模块 -->

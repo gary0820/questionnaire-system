@@ -81,6 +81,13 @@
       <artifactId>sentinel-core</artifactId>
       <optional>true</optional>
     </dependency>
+    <!-- Excel 导出工具（ExcelUtils）用；只有要导出的业务模块才真正需要 easyexcel，
+         所以标 optional，不拖进网关等不导出的服务 -->
+    <dependency>
+      <groupId>com.alibaba</groupId>
+      <artifactId>easyexcel</artifactId>
+      <optional>true</optional>
+    </dependency>
     <!-- 网关的 GatewayFlowRule 会被 Sentinel 转成热点参数规则，
          命中时抛的是 ParamFlowException 而不是 FlowException —— 要判它就得有这个包 -->
     <dependency>
