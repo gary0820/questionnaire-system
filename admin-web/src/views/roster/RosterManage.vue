@@ -14,7 +14,7 @@
          原来在「系统管理」页，随该页取消并入这里 —— 它刷的就是 exam_user 的凭证。 -->
     <sync-redis-panel
       class="roster__sync"
-      :count="rows.length"
+      :count="total"
       :loading="syncing"
       :result="syncResult"
       @sync="doSync"
@@ -30,21 +30,20 @@
       <el-form-item label="角色">
         <role-select v-model="query.roleId" :roles="roles" placeholder="全部" clearable style="width: 150px" />
       </el-form-item>
+      <!-- 后端 /api/user/page 目前只有 keyword / roleId / city / county 四个筛选，
+           学校与状态还没有对应参数，先禁用，避免"筛了没反应"的错觉 -->
       <el-form-item label="学校">
-        <el-input v-model="query.schoolName" size="small" placeholder="学校名称" style="width: 180px" clearable />
+        <el-input size="small" placeholder="后端暂未支持" style="width: 180px" disabled />
       </el-form-item>
       <el-form-item label="状态">
-        <el-select v-model="query.status" size="small" placeholder="全部" style="width: 110px" clearable>
-          <el-option label="启用" :value="1" />
-          <el-option label="停用" :value="0" />
-        </el-select>
+        <el-select size="small" placeholder="后端暂未支持" style="width: 120px" disabled />
       </el-form-item>
     </query-bar>
 
     <pro-table
-      :data="pageRows"
+      :data="rows"
       :loading="loading"
-      :total="filteredRows.length"
+      :total="total"
       :page.sync="page"
       :page-size.sync="pageSize"
       row-key="id"
@@ -54,7 +53,7 @@
       <template #toolbar>
         <div class="roster__bar">
           <span class="roster__count">
-            共 {{ filteredRows.length }} 人
+            共 {{ total }} 人
             <span v-if="selectedRows.length">· 已选 {{ selectedRows.length }} 人</span>
           </span>
           <div class="roster__bar-actions">
@@ -72,7 +71,7 @@
       <el-table-column prop="username" label="账号" min-width="130" />
       <el-table-column prop="realName" label="姓名" width="100" />
       <el-table-column label="角色" width="110">
-        <template #default="{ row }">{{ roleName(row.roleId) }}</template>
+        <template #default="{ row }">{{ row.roleName || roleName(row.roleId) }}</template>
       </el-table-column>
       <el-table-column prop="schoolName" label="学校" min-width="200" show-overflow-tooltip />
       <el-table-column label="地区" width="150">
@@ -129,18 +128,17 @@
 /**
  * 名单管理
  *
- * 这是后台最典型的"列表页"：查询栏 + 表格 + 分页 + 行操作 + 弹窗表单 + 导入。
- * 六个组件拼起来，页面自己只剩「取数 + 过滤 + 保存」三件事。
- *
- * ⚠️ 数据是示例值（auth 服务未实现）。真实接口规划：
- *    GET    /api/user/page?realName=&roleId=&status=&page=&size=
- *    POST   /api/user
- *    PUT    /api/user/{id}
- *    PUT    /api/user/{id}/status
- *    POST   /api/user/import
- *    POST   /api/user/sync-redis          （凭证缓存同步，见顶部 SyncRedisPanel）
+ * 后端已实现：GET /api/user/page、POST /api/user
+ * 后端待做：PUT /api/user/{id}、PUT /api/user/{id}/status、POST /api/user/import、POST /api/user/sync-redis
+ *   → 对应按钮目前只弹「接口还没做」，不假装成功，避免误以为已落库
  *
  * ⛔ 没有「删除」按钮，也永远不要加：answer.user_id 会变孤儿，统计漏人。
+ *
+ * 两个关于后端能力的适配（很重要，改之前先看）：
+ *   1. 后端 page 的筛选只有 keyword / roleId / city / county。
+ *      keyword 是「username 模糊 OR real_name 模糊」，所以页面上「账号」和「姓名」
+ *      两个输入框都映射到同一个 keyword（账号优先）—— 不能同时生效。
+ *   2. 学校 / 状态两个筛选后端还没有参数，这里先禁用，别让人以为筛了没反应。
  */
 import PageHeader from '@/components/base/PageHeader.vue'
 import QueryBar from '@/components/base/QueryBar.vue'
@@ -152,6 +150,8 @@ import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import UserForm from '@/components/biz/UserForm.vue'
 import RoleSelect from '@/components/biz/RoleSelect.vue'
 import SyncRedisPanel from '@/components/biz/SyncRedisPanel.vue'
+
+import { pageUser, createUser } from '@/api/user'
 
 export default {
   name: 'RosterManageView',
@@ -176,16 +176,21 @@ export default {
 
       page: 1,
       pageSize: 10,
+      total: 0,
       selectedRows: [],
 
       query: { realName: '', username: '', roleId: null, schoolName: '', status: '' },
 
-      // TODO 接 GET /api/role/list（auth 服务）
+      // TODO 接 GET /api/role/list —— 这 7 条与 sql/survey_auth.sql 初始数据一致，
+      //      只在「角色下拉」用；表格里的角色名直接用后端返回的 row.roleName
       roles: [
         { id: 1, code: 'student_primary', name: '小学学生', status: 1 },
         { id: 2, code: 'student_junior', name: '初中学生', status: 1 },
         { id: 3, code: 'teacher_primary', name: '小学教师', status: 1 },
-        { id: 4, code: 'principal_primary', name: '小学校长', status: 1 }
+        { id: 4, code: 'teacher_junior', name: '初中教师', status: 1 },
+        { id: 5, code: 'principal_primary', name: '小学校长', status: 1 },
+        { id: 6, code: 'principal_junior', name: '初中校长', status: 1 },
+        { id: 7, code: 'school_all', name: '学校', status: 1 }
       ],
 
       // TODO 接行政区划接口（或从后端字典取），不要在前端硬编码编码
@@ -211,14 +216,8 @@ export default {
         }
       ],
 
-      // TODO 接 GET /api/user/page
-      rows: [
-        { id: 1, username: '20240101', realName: '张小明', roleId: 1, schoolName: '贵阳市第一实验小学', city: '贵阳市', county: '南明区', grade: '五年级', status: 1, createTime: '2026-10-20 09:12' },
-        { id: 2, username: '20240102', realName: '王小雨', roleId: 1, schoolName: '南明区第二小学', city: '贵阳市', county: '南明区', grade: '四年级', status: 1, createTime: '2026-10-20 09:12' },
-        { id: 3, username: '20240201', realName: '李思远', roleId: 2, schoolName: '遵义市第十二中学', city: '遵义市', county: '红花岗区', grade: '八年级', status: 1, createTime: '2026-10-20 09:13' },
-        { id: 4, username: 'T2024001', realName: '陈老师', roleId: 3, schoolName: '贵阳市第一实验小学', city: '贵阳市', county: '云岩区', grade: '', status: 1, createTime: '2026-10-20 09:15' },
-        { id: 5, username: 'P2024001', realName: '刘校长', roleId: 4, schoolName: '凯里市第一小学', city: '黔东南州', county: '凯里市', grade: '', status: 0, createTime: '2026-10-20 09:20' }
-      ],
+      /** 当前页数据（服务端分页，不再是本地假数据） */
+      rows: [],
 
       form: this.emptyForm(),
       rules: {
@@ -229,22 +228,20 @@ export default {
   },
 
   computed: {
-    filteredRows () {
-      const q = this.query
-      return this.rows.filter(row => {
-        if (q.realName && row.realName.indexOf(q.realName) === -1) return false
-        if (q.username && row.username.indexOf(q.username) === -1) return false
-        if (q.roleId && row.roleId !== q.roleId) return false
-        if (q.schoolName && (row.schoolName || '').indexOf(q.schoolName) === -1) return false
-        if (q.status !== '' && q.status !== null && row.status !== q.status) return false
-        return true
-      })
-    },
-
-    pageRows () {
-      const start = (this.page - 1) * this.pageSize
-      return this.filteredRows.slice(start, start + this.pageSize)
+    /** 翻页/改每页条数都由 ProTable 通过 .sync 改这两个值，这里只负责监听 */
+    pager () {
+      return { page: this.page, size: this.pageSize }
     }
+  },
+
+  watch: {
+    pager () {
+      this.loadData()
+    }
+  },
+
+  created () {
+    this.loadData()
   },
 
   methods: {
@@ -267,19 +264,55 @@ export default {
       return role ? role.name : '—'
     },
 
+    /**
+     * 组装分页参数。
+     *
+     * 后端 keyword 同时模糊 username 和 real_name：
+     *   · 只填账号 → keyword = 账号
+     *   · 只填姓名 → keyword = 姓名（也能命中，只是可能连带匹配账号里含该串的）
+     *   · 两个都填 → 只能取账号，姓名被忽略（后端没有分离的两个参数）
+     */
+    buildParams () {
+      const q = this.query
+      const params = { page: this.page, size: this.pageSize }
+      if (q.roleId) {
+        params.roleId = q.roleId
+      }
+      const kw = q.username || q.realName
+      if (kw) {
+        params.keyword = kw
+      }
+      return params
+    },
+
+    async loadData () {
+      this.loading = true
+      try {
+        const data = await pageUser(this.buildParams())
+        this.rows = data.list || []
+        this.total = data.total || 0
+      } catch (e) {
+        // request.js 的响应拦截器已经弹过错误提示，这里保底不崩
+        this.rows = []
+        this.total = 0
+      } finally {
+        this.loading = false
+      }
+    },
+
     onSelectionChange (rows) {
       this.selectedRows = rows
     },
 
     search () {
-      // 本地过滤已经生效，这里只是回到第一页并给个反馈
       this.page = 1
-      this.$message.success('已筛选（示例数据，未请求后端）')
+      this.loadData()
     },
 
     reset () {
       this.query = { realName: '', username: '', roleId: null, schoolName: '', status: '' }
       this.page = 1
+      this.loadData()
     },
 
     openCreate () {
@@ -289,67 +322,62 @@ export default {
     },
 
     openEdit (row) {
-      this.isEdit = true
-      this.form = JSON.parse(JSON.stringify(row))
-      this.formOpen = true
+      // 编辑接口还没做，先明确告诉用户，避免填完表单发现存不进去
+      this.$message.warning('编辑接口还没实现（下一步做），先看新增')
     },
 
-    save () {
+    /**
+     * 新增（真调 POST /api/user）。
+     *
+     * 只挑后端 DTO 认识的字段提交：表单里的 id / status / createTime 不属于入参，
+     * 多传虽然会被 Jackson 忽略，但隐式依赖"忽略未知字段"不如显式挑干净。
+     */
+    async save () {
+      if (this.isEdit) {
+        this.$message.warning('编辑接口还没实现（下一步做）')
+        return
+      }
       this.saving = true
-      // 模拟一次请求耗时，让 FormDialog 的 loading 有东西可演
-      setTimeout(() => {
-        this.saving = false
-
-        if (this.isEdit) {
-          const index = this.rows.findIndex(item => item.id === this.form.id)
-          if (index > -1) this.rows.splice(index, 1, Object.assign({}, this.form))
-        } else {
-          const nextId = Math.max.apply(null, this.rows.map(item => item.id)) + 1
-          this.rows.unshift(Object.assign({}, this.form, {
-            id: nextId,
-            createTime: new Date().toISOString().slice(0, 16).replace('T', ' ')
-          }))
-        }
-
+      try {
+        await createUser({
+          username: this.form.username,
+          realName: this.form.realName,
+          schoolName: this.form.schoolName,
+          city: this.form.city,
+          county: this.form.county,
+          grade: this.form.grade,
+          roleId: this.form.roleId,
+          password: this.form.password
+        })
         this.formOpen = false
-        this.$message.success('已保存（本地示例数据，未落库）')
-      }, 400)
+        this.$message.success('已新增：' + this.form.username)
+        // 列表按 id 倒序，新记录在第 1 页第一条
+        if (this.page === 1) {
+          this.loadData()
+        } else {
+          this.page = 1
+        }
+      } catch (e) {
+        // 错误提示由 request.js 统一弹（如「账号已存在」）
+      } finally {
+        this.saving = false
+      }
     },
 
     toggleStatus (row) {
-      row.status = row.status === 1 ? 0 : 1
-      this.$message.success('已' + (row.status === 1 ? '启用' : '停用') + '（本地示例数据）')
+      this.$message.warning('启停接口还没实现（下一步做）')
     },
 
     batchDisable () {
-      this.selectedRows.forEach(row => { row.status = 0 })
-      this.$message.success('已停用 ' + this.selectedRows.length + ' 个账号（本地示例数据）')
-      this.selectedRows = []
+      this.$message.warning('批量停用接口还没实现（下一步做）')
     },
 
     doImport (file) {
-      this.importing = true
-      setTimeout(() => {
-        this.importing = false
-        this.$refs.importDlg.setResult({
-          total: 1280,
-          success: 1276,
-          failed: 4,
-          message: '4 行账号重复或为空，已跳过'
-        })
-      }, 800)
+      this.$message.warning('批量导入接口还没实现（后面做）')
     },
 
     doSync () {
-      this.syncing = true
-      setTimeout(() => {
-        this.syncing = false
-        this.syncResult = {
-          synced: this.rows.length,
-          durationMs: 128,
-          at: new Date().toISOString().slice(0, 19).replace('T', ' ')
-        }
-      }, 600)
+      this.$message.warning('凭证缓存同步接口还没实现（取决于要不要做凭证缓存）')
     }
   }
 }
