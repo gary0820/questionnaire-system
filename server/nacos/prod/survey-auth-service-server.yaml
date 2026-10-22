@@ -5,7 +5,22 @@
 mybatis-plus:
   type-aliases-package: com.guizhou.survey.auth.entity
 
+server:
+  tomcat:
+    # 14900HX：24 核 32 线程。虚拟线程开启后每请求一线程，threads.max 不再生效，
+    # 真正的闸口是 max-connections；threads 两项仅供虚拟线程关闭时兜底（IO 密集 ≈ 核数×8）
+    max-connections: 16384
+    accept-count: 1024
+    threads:
+      max: 200
+      min-spare: 24
+
 spring:
+  threads:
+    # 虚拟线程（要求 JDK 21）：Tomcat 每请求一线程、任务执行器全部跑在虚拟线程上
+    virtual:
+      enabled: true
+
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/survey_auth?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
