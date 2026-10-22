@@ -2,7 +2,7 @@
   <div class="query-page">
     <page-header
       title="答卷管理"
-      desc="answer 表：一行 = 一次提交。按问卷 / 地区 / 姓名筛选，点开看某人某次的完整作答。统计口径默认取每人每卷最后一次。"
+      desc="answer 表：一行 = 一次提交。按问卷 / 地区 / 姓名筛选，点开看完整作答。"
     />
 
     <query-bar :loading="loading" :collapsible="true" @search="search" @reset="reset">
@@ -22,9 +22,6 @@
           style="width: 220px"
         />
       </el-form-item>
-      <el-form-item label="只看未提交">
-        <el-switch v-model="query.onlyMissing" />
-      </el-form-item>
     </query-bar>
 
     <pro-table
@@ -37,6 +34,7 @@
     >
       <template #toolbar>
         <span class="query-page__count">共 {{ filteredRows.length }} 条记录</span>
+        <el-button size="mini" icon="el-icon-download" @click="exportCsv">导出</el-button>
       </template>
 
       <el-table-column prop="username" label="账号" min-width="130" />
@@ -47,20 +45,6 @@
       </el-table-column>
       <el-table-column label="问卷" width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ qnName(row.questionnaireId) }}</template>
-      </el-table-column>
-      <el-table-column label="第几次" width="90" align="center">
-        <template #default="{ row }">
-          <el-tag v-if="row.attemptNo" size="mini" :type="row.attemptNo > 1 ? 'warning' : 'info'">
-            第 {{ row.attemptNo }} 次
-          </el-tag>
-          <span v-else>—</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="已答题数" width="100" align="center">
-        <template #default="{ row }">
-          <span v-if="row.answers">{{ row.answers.length }}</span>
-          <span v-else class="query-page__missing">未提交</span>
-        </template>
       </el-table-column>
       <el-table-column prop="submitTime" label="提交时间" width="165">
         <template #default="{ row }">{{ row.submitTime || '—' }}</template>
@@ -93,7 +77,7 @@
       >
         <template #extra>
           <span class="query-page__detail-meta">
-            {{ detailRow.schoolName }} · 第 {{ detailRow.attemptNo || 1 }} 次提交 · {{ detailRow.submitTime }}
+            {{ detailRow.schoolName }} · {{ detailRow.submitTime }}
           </span>
         </template>
       </answer-sheet-viewer>
@@ -116,6 +100,9 @@
  *    GET /api/report/answers?questionnaireId=&realName=&city=&county=&page=&size=
  *    GET /api/report/answer/{userId}/{questionnaireId}   （整卷明细）
  *    GET /api/question/list?questionnaireId=             （渲染题干需要题目定义）
+ *
+ * 导出目前在前端按当前筛选结果生成 CSV（带 BOM，Excel 直接打开不乱码）；
+ * 接真实接口后数据量变大了，应改走后端导出（survey-common 的 ExcelUtils 已就绪）。
  */
 import PageHeader from '@/components/base/PageHeader.vue'
 import QueryBar from '@/components/base/QueryBar.vue'
@@ -134,7 +121,7 @@ export default {
       page: 1,
       pageSize: 10,
 
-      query: { questionnaireId: null, realName: '', city: '', county: '', onlyMissing: false },
+      query: { questionnaireId: null, realName: '', city: '', county: '' },
 
       questionnaires: [
         { id: 1, name: '小学学生问卷' },
@@ -189,7 +176,7 @@ export default {
       rows: [
         {
           id: 1, username: '20240101', realName: '张小明', schoolName: '贵阳市第一实验小学',
-          city: '贵阳市', county: '南明区', questionnaireId: 1, attemptNo: 1,
+          city: '贵阳市', county: '南明区', questionnaireId: 1,
           submitTime: '2026-10-22 09:41',
           answers: [
             { questionId: 11, value: 'B' },
@@ -200,7 +187,7 @@ export default {
         },
         {
           id: 2, username: '20240101', realName: '张小明', schoolName: '贵阳市第一实验小学',
-          city: '贵阳市', county: '南明区', questionnaireId: 1, attemptNo: 2,
+          city: '贵阳市', county: '南明区', questionnaireId: 1,
           submitTime: '2026-10-22 10:05',
           answers: [
             { questionId: 11, value: 'B' },
@@ -210,7 +197,7 @@ export default {
         },
         {
           id: 3, username: '20240102', realName: '王小雨', schoolName: '南明区第二小学',
-          city: '贵阳市', county: '南明区', questionnaireId: 1, attemptNo: 1,
+          city: '贵阳市', county: '南明区', questionnaireId: 1,
           submitTime: '2026-10-22 10:12',
           answers: [
             { questionId: 11, value: 'B' },
@@ -219,13 +206,13 @@ export default {
         },
         {
           id: 4, username: '20240201', realName: '李思远', schoolName: '遵义市第十二中学',
-          city: '遵义市', county: '红花岗区', questionnaireId: 2, attemptNo: 1,
+          city: '遵义市', county: '红花岗区', questionnaireId: 2,
           submitTime: '2026-10-22 11:03',
           answers: [{ questionId: 11, value: 'A' }]
         },
         {
           id: 5, username: 'T2024001', realName: '陈老师', schoolName: '贵阳市第一实验小学',
-          city: '贵阳市', county: '云岩区', questionnaireId: 3, attemptNo: null,
+          city: '贵阳市', county: '云岩区', questionnaireId: 3,
           submitTime: '', answers: null
         }
       ],
@@ -243,7 +230,6 @@ export default {
         if (q.realName && row.realName.indexOf(q.realName) === -1) return false
         if (q.city && row.city !== q.city) return false
         if (q.county && row.county !== q.county) return false
-        if (q.onlyMissing && row.answers) return false
         return true
       })
     },
@@ -271,13 +257,35 @@ export default {
     },
 
     reset () {
-      this.query = { questionnaireId: null, realName: '', city: '', county: '', onlyMissing: false }
+      this.query = { questionnaireId: null, realName: '', city: '', county: '' }
       this.page = 1
     },
 
     openDetail (row) {
       this.detailRow = row
       this.detailVisible = true
+    },
+
+    exportCsv () {
+      const header = ['账号', '姓名', '学校', '地区', '问卷', '提交时间']
+      const escape = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'
+      const lines = this.filteredRows.map(row => [
+        row.username,
+        row.realName,
+        row.schoolName,
+        (row.city || '') + (row.county ? ' / ' + row.county : ''),
+        this.qnName(row.questionnaireId),
+        row.submitTime || ''
+      ])
+      const csv = '\ufeff' + [header, ...lines].map(cols => cols.map(escape).join(',')).join('\r\n')
+      const now = new Date()
+      const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+      link.download = `答卷列表-${stamp}.csv`
+      link.click()
+      URL.revokeObjectURL(link.href)
+      this.$message.success(`已导出 ${lines.length} 条`)
     }
   }
 }
@@ -287,11 +295,6 @@ export default {
 .query-page__count {
   font-size: 12px;
   color: #909399;
-}
-
-.query-page__missing {
-  color: #f56c6c;
-  font-size: 12px;
 }
 
 .query-page__detail-meta {
