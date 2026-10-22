@@ -1,0 +1,20 @@
+package com.guizhou.survey.auth.service;
+
+import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
+import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
+
+/**
+ * 答卷者名单管理。
+ * <p>只管名单域（exam_user）的读写。角色字典、角色×问卷映射是另外的聚合，
+ * 将来拆成独立的 {@code ExamRoleService}，不混在一个类里。
+ */
+public interface ExamUserService {
+
+    /**
+     * 分页查询名单。
+     * <p>五个筛选全是可选的：传了才拼，没传不限。
+     * @param dto 分页参数 + 筛选条件
+     * @return 总条数 + 当前页（含角色中文名，⛔ 不含密码）
+     */
+    ExamUserPageVO page(ExamUserPageDTO dto);
+}
