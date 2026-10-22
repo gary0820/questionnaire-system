@@ -28,6 +28,20 @@ docs/screens/
 # e2e 脚本的截图输出改到工程内（e2e/shots），同样不进 git
 **/e2e/shots/
 
+# ---------- 压缩文件 ----------
+# 依赖安装包、临时打包等一律不进仓库；要发 release 用制品库/网盘，别走 git
+*.zip
+*.rar
+*.7z
+*.tar
+*.tar.gz
+*.tgz
+*.gz
+*.bz2
+*.xz
+*.jar
+*.war
+
 # ---------- 系统垃圾 ----------
 Thumbs.db
 Desktop.ini
