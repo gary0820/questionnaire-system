@@ -161,8 +161,8 @@ mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
 - **Nacos 账号密码在 VM options 里配，不进代码、不进仓库**：每个服务的运行配置
   （Run Configuration → Modify options → Add VM options）加
   `-DNACOS_USERNAME=nacos -DNACOS_PASSWORD=<你的密码>`（Sentinel 规则数据源读的也是这两个变量）。
-  `server/nacos/` 已整个 gitignore，本地 `application-dev.yml` 也只留 import 清单、不再放密码，
-  密码只有 VM options 这一个来源
+  `server/nacos/prod/` 不进仓库，本地 `application-dev.yml` 也只留 import 清单、不再放密码，
+  Nacos 密码只有 VM options 这一个来源
 - 默认数据库 `root/1234` 在 Nacos 的 `survey-service.yaml` 里，**请按自己的环境改**
 - 验证：Nacos 控制台「服务管理 → 服务列表」能看到 5 个服务；
   浏览器打开 <http://localhost:8190/api/exam/questionnaires> 应返回 `{"code":0,...}`
