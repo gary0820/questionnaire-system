@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
+import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.auth.entity.ExamRole;
@@ -16,8 +17,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -40,6 +44,10 @@ import java.util.stream.Collectors;
 public class ExamUserServiceImpl implements ExamUserService {
     /** 新增时的默认初始密码。明文入库，首次登录成功后由登录逻辑升级为 BCrypt */
     private static final String DEFAULT_PASSWORD = "123456";
+
+    /** 批量回显档案时单次 IN 的上限。几万 id 一次拼进去 SQL 文本过长、执行计划膨胀 */
+    private static final int BRIEF_BATCH_SIZE = 1000;
+
     private final ExamUserMapper examUserMapper;
     private final ExamRoleMapper examRoleMapper;
 
@@ -117,5 +125,41 @@ public class ExamUserServiceImpl implements ExamUserService {
         user.setStatus(1);
         examUserMapper.insert(user);   // MP 会把自增 id 回填到 user.id
         return user.getId();
+    }
+
+    @Override
+    public List<UserBriefVO> listBriefByIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+
+        // 去重去空：一份问卷里同一个人可能交过多次（每次提交一行），
+        // 直接 IN 会让列表白白膨胀几倍
+        List<Long> distinctIds = ids.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinctIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<UserBriefVO> result = new ArrayList<>(distinctIds.size());
+        // 分批查：单批 1000 条时 SQL 文本只有几十 KB，MySQL 解析和主键定位都还很快；
+        // 一次塞几万个会顶到 max_allowed_packet 边缘，且执行计划退化
+        for (int from = 0; from < distinctIds.size(); from += BRIEF_BATCH_SIZE) {
+            List<Long> batch = distinctIds.subList(
+                    from, Math.min(from + BRIEF_BATCH_SIZE, distinctIds.size()));
+
+            // 只 select 用到的 6 列 —— password 连查都不查，比"查了不放进 VO"更彻底
+            examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
+                            .select(ExamUser::getId, ExamUser::getUsername, ExamUser::getRealName,
+                                    ExamUser::getSchoolName, ExamUser::getCity, ExamUser::getCounty)
+                            .in(ExamUser::getId, batch)
+                            .orderByAsc(ExamUser::getId))
+                    .forEach(u -> result.add(new UserBriefVO(
+                            u.getId(), u.getUsername(), u.getRealName(),
+                            u.getSchoolName(), u.getCity(), u.getCounty())));
+        }
+
+        // 入参顺序不可控、又是分批查的，排一次让返回结果可复现
+        result.sort(Comparator.comparing(UserBriefVO::getId));
+        return result;
     }
 }

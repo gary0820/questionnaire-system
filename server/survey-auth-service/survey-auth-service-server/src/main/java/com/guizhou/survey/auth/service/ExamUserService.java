@@ -3,6 +3,9 @@ package com.guizhou.survey.auth.service;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
+import com.guizhou.survey.auth.api.vo.UserBriefVO;
+
+import java.util.List;
 
 /**
  * 答卷者名单管理。
@@ -25,6 +28,16 @@ public interface ExamUserService {
      * @return 新建记录的主键 id
      */
     Long create(ExamUserSaveDTO dto);
+
+    /**
+     * 按 id 批量取档案摘要 —— 给 report 把 answer 行补成人名/学校用。
+     * <p>只出六个字段（见 {@link UserBriefVO}），连 SQL 都不查 password 列。
+     * <p>空集合 / 含 null / 重复 id 都由本方法消化，调用方不用洗数据；
+     * 查不到的 id 直接不出现在结果里。
+     * @param ids 答卷者 id 集合，允许为 null
+     * @return 命中的档案摘要，按 id 升序（可能比入参少，不会多）
+     */
+    List<UserBriefVO> listBriefByIds(List<Long> ids);
 
 }
 
