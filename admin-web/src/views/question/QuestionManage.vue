@@ -1,8 +1,8 @@
 <template>
   <div class="q-manage">
     <page-header
-      title="题库管理"
-      desc="问卷 → 题目 → 选项与跳转规则。题库由后端下发，前端不再硬编码题干。"
+      title="题目管理"
+      desc="question 表：左侧选问卷，右侧维护这套卷的题目与选项。选项以 JSON 存在题目行里，不单独建表。跳转规则在「跳转规则管理」。"
     >
       <template #actions>
         <el-button size="small" icon="el-icon-plus" @click="openCreate">新增题目</el-button>
@@ -119,7 +119,7 @@
 
 <script>
 /**
- * 题库管理
+ * 题目管理（question 表）
  *
  * 布局用 SideNav 做问卷切换 + 右侧题目表格，这是 SideNav 最典型的业务用法：
  * 左侧是"我在哪套卷里"，右侧是"这套卷里有什么"。
@@ -277,6 +277,14 @@ export default {
     filteredQuestions () {
       if (!this.typeFilter) return this.questions
       return this.questions.filter(item => String(item.qType) === this.typeFilter)
+    }
+  },
+
+  created () {
+    // 「问卷管理」的题目数列直接链到本页并带上 questionnaireId，这里接住
+    const qid = Number(this.$route.query.questionnaireId)
+    if (qid && this.questionnaires.some(item => item.id === qid)) {
+      this.currentId = qid
     }
   },
 

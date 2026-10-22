@@ -10,6 +10,16 @@
       </template>
     </page-header>
 
+    <!-- 登录凭证缓存：增删改用户 / 重置密码后要同步一次，否则新口令登不上。
+         原来在「系统管理」页，随该页取消并入这里 —— 它刷的就是 exam_user 的凭证。 -->
+    <sync-redis-panel
+      class="roster__sync"
+      :count="rows.length"
+      :loading="syncing"
+      :result="syncResult"
+      @sync="doSync"
+    />
+
     <query-bar :loading="loading" @search="search" @reset="reset">
       <el-form-item label="姓名">
         <el-input v-model="query.realName" size="small" placeholder="模糊匹配" style="width: 150px" clearable />
@@ -128,6 +138,7 @@
  *    PUT    /api/user/{id}
  *    PUT    /api/user/{id}/status
  *    POST   /api/user/import
+ *    POST   /api/user/sync-redis          （凭证缓存同步，见顶部 SyncRedisPanel）
  *
  * ⛔ 没有「删除」按钮，也永远不要加：answer.user_id 会变孤儿，统计漏人。
  */
@@ -140,13 +151,14 @@ import StatusTag from '@/components/base/StatusTag.vue'
 import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import UserForm from '@/components/biz/UserForm.vue'
 import RoleSelect from '@/components/biz/RoleSelect.vue'
+import SyncRedisPanel from '@/components/biz/SyncRedisPanel.vue'
 
 export default {
   name: 'RosterManageView',
 
   components: {
     PageHeader, QueryBar, ProTable, FormDialog, ImportDialog,
-    StatusTag, ConfirmButton, UserForm, RoleSelect
+    StatusTag, ConfirmButton, UserForm, RoleSelect, SyncRedisPanel
   },
 
   data () {
@@ -154,6 +166,8 @@ export default {
       loading: false,
       saving: false,
       importing: false,
+      syncing: false,
+      syncResult: null,
       formOpen: false,
       importOpen: false,
       isEdit: false,
@@ -324,12 +338,28 @@ export default {
           message: '4 行账号重复或为空，已跳过'
         })
       }, 800)
+    },
+
+    doSync () {
+      this.syncing = true
+      setTimeout(() => {
+        this.syncing = false
+        this.syncResult = {
+          synced: this.rows.length,
+          durationMs: 128,
+          at: new Date().toISOString().slice(0, 19).replace('T', ' ')
+        }
+      }, 600)
     }
   }
 }
 </script>
 
 <style scoped>
+.roster__sync {
+  margin-bottom: 16px;
+}
+
 .roster__bar {
   display: flex;
   align-items: center;

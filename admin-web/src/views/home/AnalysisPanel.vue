@@ -1,23 +1,19 @@
 <template>
   <div class="analysis">
-    <page-header
-      title="可视化分析"
-      desc="单题分布、量表均值、区域横向对比。默认取每人每卷最后一次提交，重答不会把分母放大。"
-    >
-      <template #actions>
-        <el-select v-model="questionnaireId" size="small" style="width: 180px" @change="onQuestionnaireChange">
-          <el-option v-for="item in questionnaires" :key="item.id" :label="item.name" :value="item.id" />
-        </el-select>
-        <el-select v-model="questionId" size="small" style="width: 240px" @change="onQuestionChange">
-          <el-option
-            v-for="item in currentQuestions"
-            :key="item.id"
-            :label="item.qNo + ' ' + shortTitle(item.title)"
-            :value="item.id"
-          />
-        </el-select>
-      </template>
-    </page-header>
+    <!-- 问卷 / 题目切换：原可视化分析页的头部操作，并成面板自带工具条 -->
+    <div class="panel-toolbar">
+      <el-select v-model="questionnaireId" size="small" style="width: 180px" @change="onQuestionnaireChange">
+        <el-option v-for="item in questionnaires" :key="item.id" :label="item.name" :value="item.id" />
+      </el-select>
+      <el-select v-model="questionId" size="small" style="width: 240px" @change="onQuestionChange">
+        <el-option
+          v-for="item in currentQuestions"
+          :key="item.id"
+          :label="item.qNo + ' ' + shortTitle(item.title)"
+          :value="item.id"
+        />
+      </el-select>
+    </div>
 
     <!-- 题干卡 -->
     <section-card :title="currentQuestion.qNo + ' 题'" :desc="currentQuestion.title">
@@ -98,7 +94,7 @@
 
 <script>
 /**
- * 可视化分析
+ * 单题分析面板（首页页签之一）
  *
  * 交互：选问卷 → 选题目 → 看这一题的分布。
  * 图表用 OptionBarChart（横向条形），因为选项文字长，竖排柱状图的 x 轴标签会挤成一团。
@@ -110,7 +106,6 @@
  *    GET /api/report/question?questionnaireId=&questionId=
  *    返回 { sampleSize, missing, options: [{key,label,count,ratio}] }
  */
-import PageHeader from '@/components/base/PageHeader.vue'
 import SectionCard from '@/components/base/SectionCard.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import ChartPanel from '@/components/chart/ChartPanel.vue'
@@ -119,9 +114,9 @@ import OptionBarChart from '@/components/chart/OptionBarChart.vue'
 import { Q_TYPE, Q_TYPE_LABEL } from '@shared/question'
 
 export default {
-  name: 'VisualAnalysisView',
+  name: 'AnalysisPanel',
 
-  components: { PageHeader, SectionCard, ProTable, ChartPanel, OptionBarChart },
+  components: { SectionCard, ProTable, ChartPanel, OptionBarChart },
 
   data () {
     return {
@@ -248,6 +243,13 @@ export default {
 </script>
 
 <style scoped>
+.panel-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
 .analysis__meta {
   display: flex;
   gap: 36px;

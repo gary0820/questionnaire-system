@@ -94,7 +94,7 @@ export default {
      * 让菜单直接长在路由表上，物理上不可能不同步。
      *
      * 约定：子路由的 meta.title 有值才进菜单；meta.hidden 为 true 的（比如详情页）不进；
-     * meta.roles 不包含当前身份的不进（省/市/区账号看不到「系统管理」）。
+     * meta.roles 不包含当前身份的不进（viewer 看不到「问卷管理」等制作类菜单）。
      */
     menus() {
       const root = this.$router.options.routes.find(r => r.path === '/' && r.children)

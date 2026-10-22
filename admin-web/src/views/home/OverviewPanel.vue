@@ -1,21 +1,17 @@
 <template>
   <div class="dashboard">
-    <page-header
-      title="数据看板"
-      desc="一眼看清「谁交了、谁没交、交得怎么样」。数据实时聚合 answer，不建汇总表。"
-    >
-      <template #actions>
-        <el-select v-model="questionnaireId" size="small" class="dashboard__select" placeholder="选择问卷">
-          <el-option
-            v-for="item in questionnaires"
-            :key="item.id"
-            :label="item.name"
-            :value="item.id"
-          />
-        </el-select>
-        <el-button size="small" icon="el-icon-refresh" @click="reload">刷新</el-button>
-      </template>
-    </page-header>
+    <!-- 问卷切换 + 刷新：原数据看板页的头部操作，并进首页后面板自带工具条 -->
+    <div class="panel-toolbar">
+      <el-select v-model="questionnaireId" size="small" class="dashboard__select" placeholder="选择问卷">
+        <el-option
+          v-for="item in questionnaires"
+          :key="item.id"
+          :label="item.name"
+          :value="item.id"
+        />
+      </el-select>
+      <el-button size="small" icon="el-icon-refresh" @click="reload">刷新</el-button>
+    </div>
 
     <!-- 指标卡 -->
     <div class="dashboard__stats">
@@ -73,9 +69,10 @@
 
 <script>
 /**
- * 数据看板
+ * 总览面板（首页页签之一）
  *
- * 结构：筛选 → 指标卡 → 两张主图 → 趋势 → 明细表（可下钻）。
+ * 一眼看清「谁交了、谁没交、交得怎么样」。数据实时聚合 answer，不建汇总表。
+ * 结构：问卷切换 → 指标卡 → 两张主图 → 趋势 → 明细表。
  * 图表全部走 ChartPanel 插槽 + 业务图组件，页面里没有一行 echarts 配置。
  *
  * ⚠️ 数据是示例值（report 服务未实现）。真实接口规划：
@@ -83,7 +80,6 @@
  *    GET /api/report/region?questionnaireId=
  *    GET /api/report/trend?questionnaireId=
  */
-import PageHeader from '@/components/base/PageHeader.vue'
 import SectionCard from '@/components/base/SectionCard.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import StatCard from '@/components/chart/StatCard.vue'
@@ -93,10 +89,10 @@ import RegionCompareChart from '@/components/chart/RegionCompareChart.vue'
 import TrendLineChart from '@/components/chart/TrendLineChart.vue'
 
 export default {
-  name: 'DashboardView',
+  name: 'OverviewPanel',
 
   components: {
-    PageHeader, SectionCard, ProTable,
+    SectionCard, ProTable,
     StatCard, ChartPanel, ProgressRing, RegionCompareChart, TrendLineChart
   },
 
@@ -153,6 +149,13 @@ export default {
 </script>
 
 <style scoped>
+.panel-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
 .dashboard__select {
   width: 180px;
 }

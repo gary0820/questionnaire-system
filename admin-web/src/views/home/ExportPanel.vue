@@ -1,14 +1,5 @@
 <template>
   <div class="export-page">
-    <page-header
-      title="数据导出"
-      desc="明细与统计报表导出。数据量大，走异步任务，不阻塞浏览器。"
-    >
-      <template #actions>
-        <el-button size="small" icon="el-icon-refresh" @click="reload">刷新</el-button>
-      </template>
-    </page-header>
-
     <!-- 新建导出 -->
     <section-card title="新建导出" desc="提交后在下方任务列表里下载">
       <el-form :inline="true" size="small" class="export-page__form" @submit.native.prevent>
@@ -45,21 +36,21 @@
       </el-form>
 
       <p class="export-page__hint">
-        明细导出会按「每人每卷最后一次」去重；需要历史提交请用数据查询逐条查看。
+        明细导出会按「每人每卷最后一次」去重；需要历史提交请用「数据查询」页签逐条查看。
       </p>
     </section-card>
 
     <!-- 任务列表 -->
+    <div class="panel-toolbar">
+      <span class="export-page__count">共 {{ tasks.length }} 个任务</span>
+      <el-button size="small" icon="el-icon-refresh" @click="reload">刷新</el-button>
+    </div>
     <pro-table
       :data="tasks"
       :total="tasks.length"
       :show-pager="false"
       :page-size="tasks.length || 1"
     >
-      <template #toolbar>
-        <span class="export-page__count">共 {{ tasks.length }} 个任务</span>
-      </template>
-
       <el-table-column prop="fileName" label="文件名" min-width="280" show-overflow-tooltip />
       <el-table-column label="内容" width="150">
         <template #default="{ row }">
@@ -107,7 +98,7 @@
 
 <script>
 /**
- * 数据导出
+ * 数据导出面板（首页页签之一）
  *
  * 为什么是"异步任务"而不是点一下直接下载：
  * 全省 27 万人的明细导出来是几十万行、上百 MB，同步生成会把网关超时、
@@ -119,16 +110,15 @@
  *    GET    /api/report/export/{id}/file   （下载）
  *    DELETE /api/report/export/{id}
  */
-import PageHeader from '@/components/base/PageHeader.vue'
 import SectionCard from '@/components/base/SectionCard.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import StatusTag from '@/components/base/StatusTag.vue'
 import ConfirmButton from '@/components/base/ConfirmButton.vue'
 
 export default {
-  name: 'DataExportView',
+  name: 'ExportPanel',
 
-  components: { PageHeader, SectionCard, ProTable, StatusTag, ConfirmButton },
+  components: { SectionCard, ProTable, StatusTag, ConfirmButton },
 
   data () {
     return {
@@ -230,6 +220,13 @@ export default {
 </script>
 
 <style scoped>
+.panel-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
 .export-page__form {
   margin-bottom: 4px;
 }

@@ -44,7 +44,7 @@ export default new Vuex.Store({
      * 2026-10-19 之前它还可以放「数据范围」（province / city / county / school），
      * 那套东西已经删了，现在只认角色。
      *
-     * 不写 meta.roles = 所有登录者都能进（比如数据看板）。
+     * 不写 meta.roles = 所有登录者都能进（比如首页）。
      */
     canAccess: state => meta => {
       const u = state.user

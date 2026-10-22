@@ -13,7 +13,7 @@ Vue.use(VueRouter)
  *
  *   /login          独立页（不套布局）
  *   /               Layout（侧边栏 + 顶栏 + 内容区）
- *     ├ ''          工作台
+ *     ├ ''          首页（数据分析）
  *     └ ...         7 个业务页
  *
  * 子路由的 path 写相对路径（空串 / 'roster'），由 vue-router 自动拼上父路径。
@@ -44,51 +44,45 @@ const routes = [
         path: '',
         name: 'Home',
         component: Home,
-        meta: { title: '工作台', icon: 'el-icon-s-home' }
+        meta: { title: '首页', icon: 'el-icon-s-home' }
       },
       {
-        path: 'dashboard',
-        name: 'Dashboard',
-        component: () => import('@/views/dashboard/Dashboard.vue'),
-        meta: { title: '数据看板', icon: 'el-icon-s-data' }
+        path: 'questionnaire',
+        name: 'QuestionnaireManage',
+        component: () => import('@/views/questionnaire/QuestionnaireManage.vue'),
+        // 卷子是「制作」类功能，设计文档 7.7：只有管理员能制作题库、创建/发布问卷
+        meta: { title: '问卷管理', icon: 'el-icon-document', roles: ['admin'] }
       },
       {
         path: 'question',
         name: 'QuestionManage',
         component: () => import('@/views/question/QuestionManage.vue'),
-        // 题库是「制作」类功能，设计文档 7.7：只有管理员能制作题库、创建/发布问卷
-        meta: { title: '题库管理', icon: 'el-icon-document', roles: ['admin'] }
+        meta: { title: '题目管理', icon: 'el-icon-edit-outline', roles: ['admin'] }
+      },
+      {
+        path: 'rule',
+        name: 'RuleManage',
+        component: () => import('@/views/rule/RuleManage.vue'),
+        meta: { title: '跳转规则管理', icon: 'el-icon-share', roles: ['admin'] }
+      },
+      {
+        path: 'role',
+        name: 'RoleManage',
+        component: () => import('@/views/role/RoleManage.vue'),
+        meta: { title: '角色管理', icon: 'el-icon-user', roles: ['admin'] }
       },
       {
         path: 'roster',
         name: 'RosterManage',
         component: () => import('@/views/roster/RosterManage.vue'),
-        // 名单导入与分配同样属于管理员职责；viewer 通过「数据查询」看未提交名单
-        meta: { title: '名单管理', icon: 'el-icon-user', roles: ['admin'] }
+        // 名单导入与分配同样属于管理员职责；viewer 通过「答卷管理」看提交情况
+        meta: { title: '名单管理', icon: 'el-icon-notebook-2', roles: ['admin'] }
       },
       {
-        path: 'query',
-        name: 'DataQuery',
-        component: () => import('@/views/query/DataQuery.vue'),
-        meta: { title: '数据查询', icon: 'el-icon-search' }
-      },
-      {
-        path: 'export',
-        name: 'DataExport',
-        component: () => import('@/views/export/DataExport.vue'),
-        meta: { title: '数据导出', icon: 'el-icon-download' }
-      },
-      {
-        path: 'analysis',
-        name: 'VisualAnalysis',
-        component: () => import('@/views/analysis/VisualAnalysis.vue'),
-        meta: { title: '可视化分析', icon: 'el-icon-pie-chart' }
-      },
-      {
-        path: 'system',
-        name: 'SystemManage',
-        component: () => import('@/views/system/SystemManage.vue'),
-        meta: { title: '系统管理', icon: 'el-icon-setting', roles: ['admin'] }
+        path: 'answer',
+        name: 'AnswerManage',
+        component: () => import('@/views/answer/AnswerManage.vue'),
+        meta: { title: '答卷管理', icon: 'el-icon-search' }
       }
     ]
   },

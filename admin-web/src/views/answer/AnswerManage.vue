@@ -1,15 +1,9 @@
 <template>
   <div class="query-page">
     <page-header
-      title="数据查询"
-      desc="按问卷 / 地区 / 姓名查明细，点开看某人某次的完整作答。统计口径默认取每人每卷最后一次。"
-    >
-      <template #actions>
-        <el-button size="small" icon="el-icon-download" @click="$router.push('/export')">
-          去导出
-        </el-button>
-      </template>
-    </page-header>
+      title="答卷管理"
+      desc="answer 表：一行 = 一次提交。按问卷 / 地区 / 姓名筛选，点开看某人某次的完整作答。统计口径默认取每人每卷最后一次。"
+    />
 
     <query-bar :loading="loading" :collapsible="true" @search="search" @reset="reset">
       <el-form-item label="问卷">
@@ -109,11 +103,11 @@
 
 <script>
 /**
- * 数据查询
+ * 答卷管理
  *
- * 与「名单管理」的区别：那边管的是"人"，这边看的是"答卷"。
- * 所以表格的一行 = 一次提交（answer 表），同一个人多次提交会出现多行，
- * 「第几次」这一列就是 attempt_no。
+ * 与「名单管理」的区别：那边管的是"人"（exam_user），这边看的是"答卷"（answer）。
+ * 表格的一行 = answer 表一次提交，同一个人多次提交会出现多行，
+ * 提交先后以 answer.id 大小判断（id 大 = 提交晚）。
  *
  * 详情抽屉直接复用 AnswerSheetViewer —— 它内部就是答卷端的 QuestionRenderer
  * 的 disabled 模式，所以这里看到的排版和考生当时看到的完全一致。
@@ -130,7 +124,7 @@ import AreaCascader from '@/components/biz/AreaCascader.vue'
 import AnswerSheetViewer from '@/components/biz/AnswerSheetViewer.vue'
 
 export default {
-  name: 'DataQueryView',
+  name: 'AnswerManageView',
 
   components: { PageHeader, QueryBar, ProTable, AreaCascader, AnswerSheetViewer },
 
