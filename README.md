@@ -82,36 +82,29 @@ server 只留 Entity / Mapper / Service / Controller。
 
 ### 1. MySQL 建库 + 导入脚本
 
-```sql
-CREATE DATABASE survey_db_new DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_general_ci;
-```
+2026-10-22 起数据库**按服务分库**（协作者定稿），`sql/` 下三个脚本各自独立、顺序无所谓：
 
-然后在 `sql/` 目录下执行**唯一的**脚本（内部已按依赖顺序排好：建表 → 字典 → 问卷/映射 → 名单）：
+| 文件 | 库 | 内容 |
+|---|---|---|
+| `survey_auth.sql` | survey_auth | sys_user（后台账号）+ exam_role（7 角色字典）+ exam_role_questionnaire（角色×问卷映射）+ exam_user（答卷者名单）；含管理员 admin 与师生校长学校测试账号 |
+| `survey_question.sql` | survey_question | questionnaire（14 套问卷，显式 id 1~14）+ question + question_rule；暂无题目数据 |
+| `survey_exam.sql` | survey_exam | answer（答题数据，一人一卷每次提交一行）；纯结构，无初始数据 |
 
-| 文件 | 作用 |
-|---|---|
-| `schema.sql` | **唯一的 SQL 脚本**：第一部分 = 8 张表 / 57 列 DDL；第二部分 = 管理员 + 7 个角色字典；第三部分 = 14 套问卷（显式 id 1~14）+ 角色×问卷映射 + 教师/校长/学校账号；第四部分 = 8 条学生测试名单 |
+⚠️ 每个脚本自带 `CREATE DATABASE` + `USE`，直接按文件跑；跨库无物理外键。
+⚠️ **加一套新问卷必须手工往 `exam_role_questionnaire` 插一行**（改 `survey_auth.sql`），
+漏了登录页就看不到这套卷。映射按 `questionnaire_id` 插，id 以 `survey_question.sql` 的 14 套为准。
+⚠️ 三个库的表**全部只留主键、没有二级索引和唯一键**（账号唯一等由应用层保证）。
+⚠️ 旧的 `survey_db_new` 单库是 2026-10-22 之前的形态，已不维护；本机备份在 `D:/Question/exports/`。
 
-> ⚠️ **映射（角色×问卷）在 `schema.sql` 第三部分，不在第二部分。**
-> 2026-10-20 晚采纳师兄版结构后，`questionnaire` 的 `audience` / `stage` 两列被删，
-> 原来那条「按 audience_stage 自动挂角色」的 `INSERT ... SELECT` 永久失效 ——
-> **加一套新问卷必须手工往 `exam_role_questionnaire` 插一行**，漏了登录页就看不到这套卷。
-> 全段仍是幂等，重复跑不会重复挂。
-
-> ⚠️ **老库升级路径已废弃**：本期只维护 `sql/schema.sql` 这一份权威 DDL，历史增量迁移脚本（`sql/migration_2026*.sql`，共 11 个）已全部清理。
-> 全新环境：只跑 `schema.sql` 一个文件即可（建表+字典+测试数据一体，数据段幂等可重复跑）。
-> 已在旧结构的库如需升级，请凭 `D:/Question/exports` 里的备份或 git 历史恢复迁移脚本后另行处理（本期不维护该路径）。
-
-命令行示例：
+命令行示例（三个都要跑）：
 
 ```bash
-mysql -uroot -p --default-character-set=utf8mb4 < sql/schema.sql
+mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_auth.sql
+mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_question.sql
+mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_exam.sql
 ```
 
-> ⚠️ 脚本内部顺序已排好：先建 7 个角色（第二部分），后插问卷与映射（第三部分）。
-> 全段幂等，重复跑不会重复挂。**映射没挂上，答卷端登录页就是空的** ——
-> 这是最常见的"页面空白但接口 200"原因。
-> ⚠️ 重复跑脚本会把已升级成 BCrypt 的密码覆盖回明文 `123456`，开发期无所谓。
+> ⚠️ 重复跑 `survey_auth.sql` 不会把已升级成 BCrypt 的密码覆盖回明文（WHERE NOT EXISTS 只补不更新）。
 
 ### 2. 启动 Redis
 
@@ -465,6 +458,10 @@ cd admin-web && node e2e/guard-test.js           # 路由守卫 12 项断言
 | 阶段 4 · 数据统计 | ⬜ 未开始 | 统计 Java 化（`JSON_TABLE` 展开 `answers` 实时算）、报表、导出（落在 report 服务，聚合调 exam） |
 | 阶段 5 · 加固上线 | ⬜ 未开始 | 防注入自测、Docker 部署、网关 + 多实例 |
 
+**2026-10-22 进展**：数据库三库（survey_auth / survey_question / survey_exam）已在本地落地并验证；
+后端代码已对齐远端最新（微服务基础设施 + RS256 JWT + UUID + Knife4j）；
+答卷端登录在新基础设施下端到端实测 **16/16 通过**（级联 / 登录 / Redis 会话 / 越权 / 端隔离 / 登出 / 懒加密）。
+
 ### 步骤 3.1 的方案（路线图 v1.1 已同步，不再有分歧）
 
 路线图 v1.0 原本写的是「两级账号：学校账号 + 个人账号都要匹配」，
@@ -528,6 +525,7 @@ cd admin-web && node e2e/guard-test.js           # 路由守卫 12 项断言
 | [`docs/义务教育质量监测问卷系统-重构设计文档.md`](docs/) | 技术方案：架构、表结构、接口、跳转规则、权限、性能（**上游权威**） |
 | [`docs/义务教育质量监测问卷系统-开发步骤路线图-v1.1.md`](docs/) | 施工顺序：每步做什么、怎么做、怎么算做完，**开头有当前进度** |
 | [`docs/义务教育质量监测问卷系统-Java编码规范-v1.0.md`](docs/) | 编码规则：前七章对齐阿里嵩山版，第八章项目定制，**第九章微服务规约**，第十章自查清单 |
+| [`docs/义务教育质量监测问卷系统-前端组件设计-v1.0.md`](docs/) | 前端组件契约：六题型渲染器（web-shared/question 两端共用）+ admin 基础组件 + 答案值形态 |
 
 **不知道该看哪份**：想知道"现在该做什么"看路线图；想知道"某处为什么这么设计"看设计文档；
 动手写代码前扫一遍编码规范第十章。

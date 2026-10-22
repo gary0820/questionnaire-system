@@ -1,0 +1,73 @@
+package com.guizhou.survey.auth.controller;
+
+import com.guizhou.survey.auth.api.dto.AdminLoginRequestDTO;
+import com.guizhou.survey.auth.api.vo.AdminProfileVO;
+import com.guizhou.survey.auth.api.vo.LoginVO;
+import com.guizhou.survey.auth.service.AdminAuthService;
+import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.AuthHeaders;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 后台账号认证接口。
+ *
+ * <p>路径带 {@code /api/auth} 前缀：网关不做 StripPrefix，下游收到的是完整路径，
+ * 所以 Controller 映射必须把前缀写进来。
+ *
+ * <p>三个接口的鉴权方式不同，别混：
+ * <ul>
+ *   <li>{@code /login} —— 免登录（网关白名单），此时还没有 token</li>
+ *   <li>{@code /me} —— 需要登录，身份由网关解出后放在 {@code X-User-Info} 头里，
+ *       本服务不再解析 JWT</li>
+ *   <li>{@code /logout} —— 免登录但幂等（网关白名单），
+ *       故意允许"没有 token 也返回成功"</li>
+ * </ul>
+ *
+ * <p>Controller 只做三件事：接参、调 Service、包 Result。
+ * 校验靠 {@code @Valid}，业务判断全在 Service —— 这里不写 if 也不写 try-catch，
+ * 异常由 {@code GlobalExceptionHandler} 统一翻译成 Result。
+ */
+@RestController
+@RequestMapping("/api/auth")
+@RequiredArgsConstructor
+public class AdminAuthController {
+
+    private final AdminAuthService adminAuthService;
+
+    @PostMapping("/login")
+    public Result<LoginVO> login(@Valid @RequestBody AdminLoginRequestDTO request) {
+        return Result.ok(adminAuthService.login(request));
+    }
+
+    @GetMapping("/me")
+    public Result<AdminProfileVO> me() {
+        return Result.ok(adminAuthService.profile());
+    }
+
+    @PostMapping("/logout")
+    public Result<Void> logout(
+            @RequestHeader(value = AuthHeaders.AUTHORIZATION, required = false) String authorization) {
+        adminAuthService.logout(extractToken(authorization));
+        return Result.ok();
+    }
+
+    /**
+     * 从 "Bearer xxx" 里摘出裸 token。
+     *
+     * <p>放在 Controller 而不是 Service：这是 HTTP 协议层的格式约定，
+     * Service 只该处理"一个 token 字符串"，不该知道 Bearer 这个词。
+     */
+    private String extractToken(String authorization) {
+        if (authorization == null || !authorization.startsWith(AuthHeaders.BEARER_PREFIX)) {
+            return null;
+        }
+        return authorization.substring(AuthHeaders.BEARER_PREFIX.length()).trim();
+    }
+}
