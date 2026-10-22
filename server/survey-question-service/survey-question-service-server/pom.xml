@@ -33,15 +33,6 @@
       <groupId>com.alibaba.cloud</groupId>
       <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
     </dependency>
-    <!-- Sentinel 规则持久化到 Nacos（sentinel.datasource.*）：
-         不引这个扩展，配了 nacos 数据源会在启动时 NoClassDefFoundError
-         （NacosDataSourceFactoryBean 引用 sentinel-datasource-nacos 里的类）。
-         版本由 spring-cloud-alibaba BOM 管，不写 version。网关同款依赖 -->
-    <dependency>
-      <groupId>com.alibaba.csp</groupId>
-      <artifactId>sentinel-datasource-nacos</artifactId>
-    </dependency>
-
     <!-- 自己实现对外契约（/inner/** 的出参用 api 模块里的 DTO），所以也要依赖它 -->
     <dependency>
       <groupId>com.guizhou</groupId>

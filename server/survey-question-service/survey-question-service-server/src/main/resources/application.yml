@@ -26,29 +26,3 @@ spring:
         namespace: ${NACOS_NAMESPACE:survey-dev}
         file-extension: yaml
         refresh-enabled: true
-
-    # Sentinel 业务规则读取位置（同属引导信息：要拿 Nacos 账号去读规则，留本地）：
-    # 接口上的 @SentinelResource 资源名按这两份规则限流/熔断，规则本身在 Nacos 维护，
-    # 两个 dataId（survey-sentinel-flow / survey-sentinel-degrade）四个业务服务共享。
-    sentinel:
-      datasource:
-        flow:
-          nacos:
-            server-addr: ${NACOS_ADDR:127.0.0.1:8848}
-            username: ${NACOS_USERNAME:nacos}
-            password: ${NACOS_PASSWORD:nacos}
-            group-id: ${NACOS_GROUP:survey}
-            namespace: ${NACOS_NAMESPACE:survey-dev}
-            data-id: survey-sentinel-flow
-            data-type: json
-            rule-type: flow
-        degrade:
-          nacos:
-            server-addr: ${NACOS_ADDR:127.0.0.1:8848}
-            username: ${NACOS_USERNAME:nacos}
-            password: ${NACOS_PASSWORD:nacos}
-            group-id: ${NACOS_GROUP:survey}
-            namespace: ${NACOS_NAMESPACE:survey-dev}
-            data-id: survey-sentinel-degrade
-            data-type: json
-            rule-type: degrade

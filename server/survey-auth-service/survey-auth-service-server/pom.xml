@@ -47,10 +47,6 @@
       <groupId>com.guizhou</groupId>
       <artifactId>survey-auth-service-client</artifactId>
     </dependency>
-    <dependency>
-      <groupId>com.guizhou</groupId>
-      <artifactId>survey-question-service-client</artifactId>
-    </dependency>
 
     <dependency>
       <groupId>org.springframework.boot</groupId>

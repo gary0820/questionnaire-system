@@ -30,14 +30,5 @@
       <artifactId>lombok</artifactId>
       <optional>true</optional>
     </dependency>
-
-    <!-- 出入参带 Knife4j 注解（@Schema）：scope=provided，只有编译期需要。
-         运行期注解由依赖 client 的 server 模块解析（那边有完整 knife4j 依赖），
-         不传递给下游 -->
-    <dependency>
-      <groupId>com.github.xiaoymin</groupId>
-      <artifactId>knife4j-openapi3-jakarta-spring-boot-starter</artifactId>
-      <scope>provided</scope>
-    </dependency>
   </dependencies>
 </project>
