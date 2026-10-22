@@ -1,0 +1,56 @@
+[
+  {
+    "resource": "examLogin",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 20
+  },
+  {
+    "resource": "adminLogin",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 20
+  },
+  {
+    "resource": "examQuestionnaires",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 50
+  },
+  {
+    "resource": "examMe",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 50
+  },
+  {
+    "resource": "examLogout",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 50
+  },
+  {
+    "resource": "adminMe",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 50
+  },
+  {
+    "resource": "adminLogout",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 50
+  },
+  {
+    "resource": "innerQuestionnairePublished",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 100
+  },
+  {
+    "resource": "innerQuestionnaireBrief",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 100
+  }
+]

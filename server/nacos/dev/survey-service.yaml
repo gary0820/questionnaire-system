@@ -1,0 +1,51 @@
+# 业务服务公共配置 —— auth / question / exam / report 读这一份，网关不读
+# Nacos：命名空间 survey-dev → 分组 survey → Data ID survey-service.yaml
+
+server:
+  tomcat:
+    threads:
+      max: 400
+      min-spare: 50
+    accept-count: 500
+    max-connections: 10000
+
+spring:
+  # 数据源已按服务分库，各自在 survey-{auth,question,exam}-service-server.yaml 里
+  # （survey_auth / survey_question / survey_exam 三个 schema，单实例多库）
+
+  # 只有 auth 用 redis，其余服务读到也不生效
+  data:
+    redis:
+      lettuce:
+        pool:
+          max-active: 32
+          max-idle: 16
+          min-idle: 4
+          max-wait: 2s
+
+  cloud:
+    sentinel:
+      # 限流在网关做，Servlet 侧的 URL 埋点用不上
+      filter:
+        enabled: false
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+survey:
+  inner:
+    # 内部调用凭据表：调用方名 → 凭据，四个业务服务共享这一份。
+    # 调用方发请求带 X-Internal-Caller（自己的名字）+ X-Internal-Token（表里自己那条）；
+    # 提供方按这两个头反查本表校验，吊销某个调用方 = 删掉它的条目（热更新生效）。
+    # 各服务自己的 caller 名字配在各服务的 -server.yaml 里。
+    tokens:
+      auth: 4093ad20-6c23-4168-ac9a-61f369397931
+      exam: 75422dc4-eee3-447d-a1f1-eb3a7fa04d28
+      report: 91748f0a-d424-4435-b550-0af36df2ad11

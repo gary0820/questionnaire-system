@@ -1,0 +1,67 @@
+# 网关专属配置
+# Nacos：命名空间 survey-prod → 分组 survey → Data ID survey-gateway-service.yaml
+# 路由在这里改，发布后触发 RefreshRoutesEvent，不用重新打包
+
+spring:
+  data:
+    redis:
+      database: 0
+      timeout: 3s
+
+  cloud:
+    sentinel:
+      scg:
+        # 必须小于鉴权过滤器的 order(0)：先限流，再鉴权
+        order: -2147483648
+
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 3000
+            response-timeout: 20s
+          routes:
+            - id: auth-exam-endpoints
+              uri: lb://survey-auth-service-server
+              predicates:
+                - Path=/api/exam/login,/api/exam/logout,/api/exam/me,/api/exam/questionnaires
+            - id: auth
+              uri: lb://survey-auth-service-server
+              predicates:
+                - Path=/api/auth/**,/api/user/**
+            - id: question
+              uri: lb://survey-question-service-server
+              predicates:
+                - Path=/api/questionnaire/**,/api/question/**
+            - id: exam
+              uri: lb://survey-exam-service-server
+              predicates:
+                - Path=/api/exam/**
+            - id: report
+              uri: lb://survey-report-service-server
+              predicates:
+                - Path=/api/report/**
+
+survey:
+  jwt:
+    # RS256 验签公钥：PEM 文本的 base64 单行（openssl base64 -A 产出），只验签签不出 token。
+    # 与 survey-auth-service-server 里的 JWT_PRIVATE_KEY 是一对，轮换时两边一起换。
+    public-key: ${JWT_PUBLIC_KEY}
+
+knife4j:
+  gateway:
+    # 接口文档聚合：8190/doc.html 一个入口看全部服务的文档
+    enabled: true
+    strategy: discover
+    discover:
+      enabled: true
+      version: openapi3
+      # 网关自己不提供 api-docs，排除掉
+      excluded-services:
+        - survey-gateway-service
+      service-config:
+        survey-auth-service-server:
+          # auth 在网关里有两个路由（auth-exam-endpoints 精确路径 + auth 通配），
+          # knife4j 取第一个匹配路由的 Path 当前缀，会推导出 /api/exam/login 这种错误地址；
+          # 显式指定后分组地址回到 /api/auth/v3/api-docs
+          context-path: /api/auth

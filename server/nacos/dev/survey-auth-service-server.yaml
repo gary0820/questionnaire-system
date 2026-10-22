@@ -1,0 +1,60 @@
+# auth 服务专属配置
+# Nacos：命名空间 survey-dev → 分组 survey → Data ID survey-auth-service-server.yaml
+# 数据源已分库：本服务独占 survey_auth schema（sys_user）
+
+mybatis-plus:
+  type-aliases-package: com.guizhou.survey.auth.entity
+
+server:
+  tomcat:
+    # 14900HX：24 核 32 线程。虚拟线程开启后每请求一线程，threads.max 不再生效，
+    # 真正的闸口是 max-connections；threads 两项仅供虚拟线程关闭时兜底（IO 密集 ≈ 核数×8）
+    max-connections: 16384
+    accept-count: 1024
+    threads:
+      max: 200
+      min-spare: 24
+
+spring:
+  threads:
+    # 虚拟线程（要求 JDK 21）：Tomcat 每请求一线程、任务执行器全部跑在虚拟线程上
+    virtual:
+      enabled: true
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/survey_auth?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
+    username: ${DB_USER:root}
+    password: ${DB_PASSWORD:zhanshen0019}
+    hikari:
+      pool-name: AuthHikari
+      maximum-pool-size: 50
+      minimum-idle: 10
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            # 调 question 取问卷的超时
+            read-timeout: 5000
+
+survey:
+  # 本服务作为调用方的身份名（会调 question 的 /inner/**），凭据在共享的 survey-service.yaml 里
+  inner:
+    caller: auth
+
+  jwt:
+    # RS256 签发私钥：PEM 文本的 base64 单行，auth 独占，网关只配对应公钥。
+    # 生成命令见 survey-gateway-service.yaml 的注释（同一次 openssl genpkey 产出）。
+    # expire-minutes 同时是 Redis 会话的 TTL。
+    private-key: LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1JSUV2UUlCQURBTkJna3Foa2lHOXcwQkFRRUZBQVNDQktjd2dnU2pBZ0VBQW9JQkFRQ28zd2lsVGpsWERFL3AKcm54cmZQUzNuUDFvQkJhMEIydU45MVpGSlpFMyt1cGtsREZtQlVqMmg3K0psclJtd3p0VW5kMFo0MW9aWjBtegpZR2lMVjF5QzFEMkVLZmJ6WFZxVS9sekhBdkc0U2ZQdUVlZXplN3pFZUNmWVovVXo0RjFGWkplV0w1Mm9KamlRCnJnL1VvOUlIbnowUWZKcVdyRnRWSEVZMkZmS2YvamM0QWdCVC9jbVlJRnk5UkRETUNFOFhSY3BHdHdOdzdkaXQKM052V2xOQ0xOdWZIYW9ua3U0ME9nYkJtZWlLVU1DcHpiVTc2M2hPczdqeitMZXRUQ0JzSms2emcvSXNCOHIxMworRFFkazlxVE9BZ2pELzZnTmJQN1FjVU5XN1orUlZPZFhuTHVGZnJFUFdwVTA0QUpXYURPeDVyanFxa2NKUlRHCmZsS0VqMjlMQWdNQkFBRUNnZ0VBUlpLeDlLendLY0ZjVVJtK2oraEl5RGNKSGVnRlZJRjBHZWFyWjh5TThrUFIKZXNPbFFITnY5b1hCNzFVa0dPeFpUc2pGTld1NkRKcEZ2bjI3UktFbTc0MnlsSGRYa3pkRVlQc1V6VGNVMEVqRAprek5VUXRsNVVYWnhjQktRYnFHQ3U5cXdLME9OMEIrREVYUnMrRDNRQTZ6aTB4Nks4QVd0a1RpWFlxUVRORCswCkdxek12MFdjcHJLMzEwRFNMS0RzSDY5aExDS1FVWGdhY3oveDFiVnNwYnRvRndhQ2wyMURkSmwzTkRCVVkreHEKRnhWTkYwKzdYeTd5eXlYYkhoZHZPckx6U3h3K253Tzg5ZDUzelRyTjlpRFkwSjUydHV2emZBcnpBbHZtOHpWSQpRSk1DZkhYQWUzN1lJQzlnZk1Pc3RFOW9mTEFsTk1DR3NCcHlIL2JyTFFLQmdRRFlOT1Zic1RpR0NIRW9od2d5CmhVN0g0bjFIQms1Mm1GZXV5M1k5UU4xTmdFRUlXcEJsWWs5Rjc1SXFxbnMwVVRmdmh2TUJMR0ZTSDJBUnVUcUMKR21ZcTh2dXg0dkhlRkQ2NXlqZitSSG9NaC9KSDBiNWZ3ZTBVMWszM04wVit6Y0EyMHJTaXp5a09KbDVVd2RIWQpVcVBReDFGclJOVWVVUDAxb0VnQnozQ2NId0tCZ1FESDg5Q1EyMjFzMGlzbDRGc2JXeDBFa1NadEo4QUJsWlU2Ci8rRVZma0M5cmJBRld4YURnME53TGxIZWZmemVKb1NpU3pBQzhpUzVvd2wxbTBwNXI1NGpOYzhsd2RnekYxNi8KelJCQ1ozZGlMM0lKK1RkRTFJVm5CMy9TejZCSlAzUUVudFFxVnlnbmtIblo2YkIwb2NBUDdIN3FYUU4vd2lDWgpueUt1bTBGSFZRS0JnQ3Nzak94OWZEc1Byb0VZVGVQQXlSV1RQYzhVREZFVVpOWUwzU1dvTVVrTHBuRGpuTmdTCkJLQ0RrWjJoZzQ3VDlTYUl2VGZydzlkaFdvN1BmVWFEdlFrd2ttQllZRklubXNzQS9hTnh5eWw3Y0Q4MVBCM2wKSE5HL1pieExOajUzR2I0WTMyZHZsTlExaHpySHBYN2NLY2hFTlJjRm5NVThDUVJQYUhHc0dlR2pBb0dBU2FFaApxMFh5RElGei9CV2Exdjc5TjRKUHVTQkxGd3BERXAvSS9jWXBCdS9mZ29saFIvcGRLZ0VVaXE2d0lBbmxDM0pPCmNyZENDTTNkbk40YlZhWHl3SnArOWpOa2JxUHJjd3VMTWppeGdJbGlJQVFTY3hraktxWmJUb0RBVUZpNld6MDEKZVlYd3Rta0FSZHRFN0Izb0FMVWdveUt2T0N0L0g3SzI3YjhrRWFVQ2dZRUFsZ3cxUHF6bFprN210cTEyYTY1ZgpKd2RUNmZGNlVUMENLbE9qZTFQMUZFZkxQbmU3MnViaXloQXVCbVJ1dWdmT0NEdkVrOGtCOFJSMS9NeWZqcDJ3Cm1FTU16Y09FRGZydjJDdVVhOXo3ZDN6cklnQlBLa0JrMW15ajBwMUpOc0xEZC9mdHFwOFNaMXJnZHBvcDdoZUcKV0g4c21hRUJoYlFpZFBhWTh3YS9ibGM9Ci0tLS0tRU5EIFBSSVZBVEUgS0VZLS0tLS0K
+
+springdoc:
+  api-docs:
+    # 与网关路由前缀对齐：knife4j 网关聚合按「路由前缀 + /v3/api-docs」推导分组地址，
+    # 服务侧必须真的在该路径提供文档，否则聚合页拉到 404
+    path: /api/auth/v3/api-docs

@@ -54,5 +54,4 @@ Desktop.ini
 # ---------- 环境配置 ----------
 # 环境配置：dev 文件已无密码（只留 Nacos import 清单），可以进仓库；
 # 密码统一在运行配置 VM options 里给（-DNACOS_USERNAME / -DNACOS_PASSWORD）
-# Nacos 配置一律不进仓库（dev 含本地密码默认值；prod 虽是占位符也留在本地/Nacos 服务端维护）
-server/nacos/
+# Nacos 配置（dev + prod 的发布源）进仓库，新机器按 server/nacos/README.md 一键发布
