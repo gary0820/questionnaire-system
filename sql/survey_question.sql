@@ -9,9 +9,11 @@
 --       开发期想重来：DROP DATABASE survey_question; 再执行本脚本。
 -- ------------------------------------------------------------
 -- ⚠️ 分库后本库不再存「谁答了这套卷」——那在 exam 库的 answer 表里；
---    「哪个角色能答这套卷」的映射（exam_role_questionnaire）也在 exam 库。
---    加一套新问卷，记得同步去 exam 库的脚本手工补一行角色×问卷映射，
+--    「哪个角色能答这套卷」的映射（exam_role_questionnaire）在 auth 库。
+--    加一套新问卷，记得同步去 auth 库的脚本手工补一行角色×问卷映射，
 --    漏了的话登录页看不到这套卷。
+-- ⚠️ 全表只留主键、不建二级索引：数据量级万级，全扫毫秒级；
+--    排序/筛选在应用层做，真慢了再评估加索引。
 -- ============================================================
 
 CREATE DATABASE IF NOT EXISTS survey_question
@@ -42,6 +44,8 @@ CREATE TABLE questionnaire (
 -- ------------------------------------------------------------
 -- ⚠️ 多选题如果要求「至少选 2 项 / 最多选 3 项」，前端只能写死，后台配不了
 --    （min_choice / max_choice 两列已删，阶段 2 题库如真需要再加回，不影响存量数据）。
+-- ⚠️ 拉题按 questionnaire_id + order_no 排序：一张卷的题目几十行，全表扫无可优化，
+--    不建二级索引（全局约定：全表只留主键）。
 -- ------------------------------------------------------------
 CREATE TABLE question (
   id               INT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '题目ID',
@@ -56,8 +60,7 @@ CREATE TABLE question (
   is_required      TINYINT NOT NULL DEFAULT 1 COMMENT '1 必答 / 0 选答',
   score_type       VARCHAR(16) DEFAULT NULL COMMENT '计分方向 positive/negative/attention',
   create_time      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  PRIMARY KEY (id),
-  KEY idx_qn_order (questionnaire_id, order_no)
+  PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='题目（题干 + 选项，选项以 JSON 存储）';
 
 -- ③ 跳转规则（条件显示）
@@ -72,8 +75,7 @@ CREATE TABLE question_rule (
   trigger_value      VARCHAR(200) DEFAULT NULL COMMENT '触发值：源题选了什么才触发（如 A 或 A,B；NULL = 无论选什么都触发）',
   target_question_id INT UNSIGNED NOT NULL COMMENT '被控制的那道题 question.id',
   action             TINYINT NOT NULL DEFAULT 1 COMMENT '对目标题做什么 1 显示 / 2 隐藏 / 3 必答 / 4 免答',
-  PRIMARY KEY (id),
-  KEY idx_src (source_question_id)
+  PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='题目跳转规则（答了某选项后，另一题显示 / 隐藏 / 必答 / 免答）';
 
 -- ============================================================

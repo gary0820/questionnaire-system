@@ -6,8 +6,10 @@
 -- 用法（建库 + 建表 + 初始数据一体，幂等可重复执行）：
 --   mysql -uroot -pzhanshen0019 --default-character-set=utf8mb4 < survey_auth.sql
 -- 说明：DDL 故意不写 DROP —— 重复执行会因"表已存在"报错，这是有意为之，
---       避免误删数据；数据部分幂等（ON DUPLICATE KEY），DDL 不报错即可整体重跑。
+--       避免误删数据；数据部分幂等（WHERE NOT EXISTS 防重），DDL 不报错即可整体重跑。
 --       开发期想重来：DROP DATABASE survey_auth; 再执行本脚本。
+-- ⚠️ 全局约定：所有表只留主键、不建二级索引（含唯一键）。数据量级万级，
+--    全扫毫秒级；账号/角色码的唯一性由应用层（导入去重、登录校验）保证。
 -- ------------------------------------------------------------
 -- ⚠️ 分库后本库只引用问卷 id（exam_role_questionnaire.questionnaire_id），
 --    不校验其在 question 库的存在性 —— 问卷本身在 survey_question 库，
@@ -34,9 +36,11 @@ CREATE TABLE sys_user (
   role         VARCHAR(32) NOT NULL DEFAULT 'admin' COMMENT 'admin 管理员（全权）/ viewer 只读（能看全部，不能改）',
   status       TINYINT NOT NULL DEFAULT 1 COMMENT '1 启用 / 0 停用',
   create_time  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_username (username)
+  PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='后台用户（管理端账号：admin 全权 / viewer 只读）';
+
+-- ⚠️ sys_user 没有 username 唯一键：账号唯一由应用层登录/创建逻辑保证，
+--    后台账号以个位数计，全扫比对没有成本。
 
 -- ------------------------------------------------------------
 -- 初始数据：系统唯一的后台管理员
@@ -44,15 +48,12 @@ CREATE TABLE sys_user (
 --   权限：全权，登录后即可查看全部数据
 -- 注意：BCrypt 每次加密结果都不同（内含随机盐），
 --       这里写死的哈希无法通过"重新生成再比对"来校验，只能靠登录验证。
+-- 防重靠 WHERE NOT EXISTS（表上没有唯一键，ON DUPLICATE KEY 不适用）。
 -- ------------------------------------------------------------
 INSERT INTO sys_user (username, real_name, password, role, status)
-VALUES ('admin', '系统管理员', '$2a$10$njZaz5Yxjp4kz5u5Otxi4OCybIZyAG8uUvEe.1boe5Oa7DHhwO/6W',
-        'admin', 1) AS new
-ON DUPLICATE KEY UPDATE
-  real_name = new.real_name,
-  password  = new.password,
-  role      = new.role,
-  status    = new.status;
+SELECT 'admin', '系统管理员', '$2a$10$njZaz5Yxjp4kz5u5Otxi4OCybIZyAG8uUvEe.1boe5Oa7DHhwO/6W',
+       'admin', 1
+WHERE NOT EXISTS (SELECT 1 FROM sys_user WHERE username = 'admin');
 
 -- ① 角色（职能）
 -- ------------------------------------------------------------
@@ -66,8 +67,7 @@ CREATE TABLE exam_role (
   sort_no     INT NOT NULL DEFAULT 0 COMMENT '登录页一级选项顺序',
   status      TINYINT NOT NULL DEFAULT 1 COMMENT '1 启用 / 0 停用（停用后该角色不能登录）',
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_code (code)
+  PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色（参加监测的身份：小学学生 / 初中教师 / 学校…）';
 
 -- ② 角色 × 问卷
@@ -78,14 +78,13 @@ CREATE TABLE exam_role (
 -- UPDATE 整张名单（几万人），而且一个人要答两套卷时根本没地方放。
 -- ⚠️ 这张表只能手工维护：加新问卷必须同步往这里插一行，
 --    漏了的话登录页看不到这套卷，学生会以为"我的问卷没有了"。
+-- 角色码唯一由应用层保证（字典表，手工维护时人工查重）。
 -- ------------------------------------------------------------
 CREATE TABLE exam_role_questionnaire (
   id               INT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
   role_id          INT UNSIGNED NOT NULL COMMENT '角色 exam_role.id',
   questionnaire_id INT UNSIGNED NOT NULL COMMENT '问卷类型 questionnaire.id（question 库）',
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_role_qn (role_id, questionnaire_id) COMMENT '同一角色同一卷只挂一次',
-  KEY idx_qn (questionnaire_id) COMMENT '反查：这套卷给哪些角色'
+  PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色 × 问卷（这个角色能答哪些卷）';
 
 -- ③ 答卷者
@@ -96,8 +95,10 @@ CREATE TABLE exam_role_questionnaire (
 -- 密码策略 = 懒加密：批量导入写明文初始密码（统一 123456），
 --   用户第一次登录成功后服务端立刻 BCrypt 加密写回，之后比对密文。
 --   为什么不全量预加密：27 万名单 × 100ms ≈ 7 小时，导入阶段跑不完。
---   ⚠️ 本脚本重复执行会把已升级的密文覆盖回明文 123456，开发期无所谓；
+--   ⚠️ 本脚本重复执行不会覆盖已升级的密文（WHERE NOT EXISTS 只补不更新），开发期无所谓；
 --      正式名单导入不要用这个脚本。
+-- ⚠️ username 没有唯一键：账号唯一由应用层（登录校验、导入去重）保证，
+--    27 万行全扫约百毫秒级，真慢了再评估加索引。
 -- ------------------------------------------------------------
 CREATE TABLE exam_user (
   id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '答卷者ID（answer.user_id 指向这里，answer 在 survey_exam 库）',
@@ -112,30 +113,27 @@ CREATE TABLE exam_user (
   status        TINYINT NOT NULL DEFAULT 1 COMMENT '1 启用 / 0 停用（停用后不能登录，已提交数据保留）',
   create_time   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间（这行记录进库的时刻）',
   update_time   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后修改时间（数据库自动维护）',
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_username (username) COMMENT '账号全局唯一：重复导入自动覆盖',
-  KEY idx_role (role_id) COMMENT '按角色查名单：这个角色有多少人'
+  PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='答卷者（能登录答卷端答题的人：学生 / 教师 / 校长 / 学校）';
 
 -- ============================================================
--- 初始数据：角色字典（7 条）—— 幂等可重复执行
+-- 初始数据：角色字典（7 条）—— 幂等可重复执行（WHERE NOT EXISTS 防重）
 -- ============================================================
 -- code 命名规则 = 受众_学段（student / teacher / principal / school + primary / junior / all）
 -- sort_no 决定登录页一级选项的先后：学生 → 教师 → 校长 → 学校
+-- 注意：已存在的 code 不会被更新，改角色名/顺序请直接改库或先删行。
 INSERT INTO exam_role (code, name, sort_no, status)
-VALUES
-  ('student_primary',   '小学学生', 10, 1),
-  ('student_junior',    '初中学生', 20, 1),
-  ('teacher_primary',   '小学教师', 30, 1),
-  ('teacher_junior',    '初中教师', 40, 1),
-  ('principal_primary', '小学校长', 50, 1),
-  ('principal_junior',  '初中校长', 60, 1),
-  ('school_all',        '学校',     70, 1)
-AS new
-ON DUPLICATE KEY UPDATE
-  name    = new.name,
-  sort_no = new.sort_no,
-  status  = new.status;
+SELECT x.code, x.name, x.sort_no, x.status
+FROM (
+            SELECT 'student_primary'   AS code, '小学学生' AS name, 10 AS sort_no, 1 AS status
+  UNION ALL SELECT 'student_junior',    '初中学生', 20, 1
+  UNION ALL SELECT 'teacher_primary',   '小学教师', 30, 1
+  UNION ALL SELECT 'teacher_junior',    '初中教师', 40, 1
+  UNION ALL SELECT 'principal_primary', '小学校长', 50, 1
+  UNION ALL SELECT 'principal_junior',  '初中校长', 60, 1
+  UNION ALL SELECT 'school_all',        '学校',     70, 1
+) x
+WHERE NOT EXISTS (SELECT 1 FROM exam_role r WHERE r.code = x.code);
 
 -- ============================================================
 -- 测试数据：角色 × 问卷映射 —— 幂等可重复执行
@@ -144,7 +142,7 @@ ON DUPLICATE KEY UPDATE
 --    映射里的问卷 id 以 survey_question.sql 里的 14 套问卷为准。
 --    用角色 code 而不是写死 role_id：角色表的自增 id 会因环境不同而变，
 --    code 才是稳定标识（子查询取 id）。
-INSERT IGNORE INTO exam_role_questionnaire (role_id, questionnaire_id)
+INSERT INTO exam_role_questionnaire (role_id, questionnaire_id)
 SELECT r.id, x.qid
 FROM (
             SELECT 'student_primary'   AS code,  1 AS qid
@@ -162,7 +160,9 @@ FROM (
   UNION ALL SELECT 'principal_junior',          12
   UNION ALL SELECT 'school_all',                13
 ) x
-JOIN exam_role r ON r.code = x.code;
+JOIN exam_role r ON r.code = x.code
+WHERE NOT EXISTS (SELECT 1 FROM exam_role_questionnaire rq
+                  WHERE rq.role_id = r.id AND rq.questionnaire_id = x.qid);
 
 -- ============================================================
 -- 测试数据：教师 / 校长 / 学校账号（6 个）—— 幂等可重复执行
@@ -172,24 +172,18 @@ JOIN exam_role r ON r.code = x.code;
 -- 答卷端是账号 + 密码登录：password 统一初始密码 123456，存明文，
 -- 首次登录成功后服务端自动升级为 BCrypt 密文（懒加密，见 ExamAuthServiceImpl）。
 INSERT INTO exam_user (username, password, real_name, school_name, city, county, grade, role_id, status)
-VALUES
-  ('gy001_t01', '123456', '赵老师', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', (SELECT id FROM exam_role WHERE code = 'teacher_junior'),   1),
-  ('gy002_t01', '123456', '钱老师', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', (SELECT id FROM exam_role WHERE code = 'teacher_primary'),  1),
-  ('zy001_t01', '123456', '孙老师', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', (SELECT id FROM exam_role WHERE code = 'teacher_primary'),  1),
-  ('gy001_p01', '123456', '李校长', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', (SELECT id FROM exam_role WHERE code = 'principal_junior'), 1),
-  ('gy002_p01', '123456', '周校长', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', (SELECT id FROM exam_role WHERE code = 'principal_primary'), 1),
+SELECT x.username, x.password, x.real_name, x.school_name, x.city, x.county, x.grade, r.id, x.status
+FROM (
+            SELECT 'gy001_t01' AS username, '123456' AS password, '赵老师' AS real_name, '贵阳市第一中学' AS school_name, '贵阳市' AS city, '云岩区' AS county, '八年级' AS grade, 'teacher_junior' AS role_code, 1 AS status
+  UNION ALL SELECT 'gy002_t01', '123456', '钱老师', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'teacher_primary',  1
+  UNION ALL SELECT 'zy001_t01', '123456', '孙老师', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', 'teacher_primary',  1
+  UNION ALL SELECT 'gy001_p01', '123456', '李校长', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', 'principal_junior', 1
+  UNION ALL SELECT 'gy002_p01', '123456', '周校长', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'principal_primary', 1
   -- 学校账号：grade 留空（学校本来就不分学段），角色直接是 school_all
-  ('gy001_sch', '123456', '贵阳市第一中学', '贵阳市第一中学', '贵阳市', '云岩区',   NULL,     (SELECT id FROM exam_role WHERE code = 'school_all'),        1)
-AS new
-ON DUPLICATE KEY UPDATE
-  password    = new.password,
-  real_name   = new.real_name,
-  school_name = new.school_name,
-  city        = new.city,
-  county      = new.county,
-  grade       = new.grade,
-  role_id     = new.role_id,
-  status      = new.status;
+  UNION ALL SELECT 'gy001_sch', '123456', '贵阳市第一中学', '贵阳市第一中学', '贵阳市', '云岩区',   NULL,     'school_all',       1
+) x
+JOIN exam_role r ON r.code = x.role_code
+WHERE NOT EXISTS (SELECT 1 FROM exam_user u WHERE u.username = x.username);
 
 -- ============================================================
 -- 测试数据：学生名单（8 人，3 市 5 区县）—— 幂等可重复执行
@@ -201,25 +195,19 @@ ON DUPLICATE KEY UPDATE
 --   毕节市 1 人（七星关区 1）
 -- role_id 用子查询取，避免写死自增 id（换机器 id 可能不一样）。
 INSERT INTO exam_user (username, password, real_name, school_name, city, county, grade, role_id, status)
-VALUES
-  ('gy001_s01', '123456', '张伟', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', (SELECT id FROM exam_role WHERE code = 'student_junior'),  1),
-  ('gy001_s02', '123456', '李静', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', (SELECT id FROM exam_role WHERE code = 'student_junior'),  1),
-  ('gy002_s01', '123456', '王芳', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', (SELECT id FROM exam_role WHERE code = 'student_primary'), 1),
-  ('gy002_s02', '123456', '刘洋', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', (SELECT id FROM exam_role WHERE code = 'student_primary'), 1),
-  ('zy001_s01', '123456', '陈晨', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', (SELECT id FROM exam_role WHERE code = 'student_primary'), 1),
-  ('zy001_s02', '123456', '杨光', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', (SELECT id FROM exam_role WHERE code = 'student_primary'), 1),
-  ('zy002_s01', '123456', '周涛', '遵义市播州区第二中学',   '遵义市', '播州区',   '八年级', (SELECT id FROM exam_role WHERE code = 'student_junior'), 1),
-  ('bj001_s01', '123456', '吴敏', '毕节市七星关区第一小学', '毕节市', '七星关区', '四年级', (SELECT id FROM exam_role WHERE code = 'student_primary'), 1)
-AS new
-ON DUPLICATE KEY UPDATE
-  password    = new.password,
-  real_name   = new.real_name,
-  school_name = new.school_name,
-  city        = new.city,
-  county      = new.county,
-  grade       = new.grade,
-  role_id     = new.role_id,
-  status      = new.status;
+SELECT x.username, x.password, x.real_name, x.school_name, x.city, x.county, x.grade, r.id, x.status
+FROM (
+            SELECT 'gy001_s01' AS username, '123456' AS password, '张伟' AS real_name, '贵阳市第一中学' AS school_name, '贵阳市' AS city, '云岩区' AS county, '八年级' AS grade, 'student_junior' AS role_code, 1 AS status
+  UNION ALL SELECT 'gy001_s02', '123456', '李静', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', 'student_junior',  1
+  UNION ALL SELECT 'gy002_s01', '123456', '王芳', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'student_primary', 1
+  UNION ALL SELECT 'gy002_s02', '123456', '刘洋', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'student_primary', 1
+  UNION ALL SELECT 'zy001_s01', '123456', '陈晨', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', 'student_primary', 1
+  UNION ALL SELECT 'zy001_s02', '123456', '杨光', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', 'student_primary', 1
+  UNION ALL SELECT 'zy002_s01', '123456', '周涛', '遵义市播州区第二中学',   '遵义市', '播州区',   '八年级', 'student_junior',  1
+  UNION ALL SELECT 'bj001_s01', '123456', '吴敏', '毕节市七星关区第一小学', '毕节市', '七星关区', '四年级', 'student_primary', 1
+) x
+JOIN exam_role r ON r.code = x.role_code
+WHERE NOT EXISTS (SELECT 1 FROM exam_user u WHERE u.username = x.username);
 
 -- ------------------------------------------------------------
 -- 自查：后台账号（预期只有 admin 一个）
