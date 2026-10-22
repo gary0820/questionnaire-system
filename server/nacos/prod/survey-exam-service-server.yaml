@@ -23,13 +23,15 @@ spring:
 
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://${DB_HOST:mysql}:${DB_PORT:3306}/survey_exam?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
+    # 阿里云 RDS MySQL 8.0（exam-mysql，rm-2vcgzx7nj78mx633z，成都）数据库代理外网地址，读写+事务拆分
+    # 若服务部署在同地域 VPC 内，换成控制台「数据库代理连接」里的内网地址（免流量、更低延迟）
+    url: jdbc:mysql://${DB_HOST:exem-system.rwlb.cn-chengdu.rds.aliyuncs.com}:${DB_PORT:3306}/survey_exam?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
     username: ${DB_USER}
     password: ${DB_PASSWORD}
     hikari:
       pool-name: ExamHikari
-      maximum-pool-size: 100
-      minimum-idle: 20
+      maximum-pool-size: 50
+      minimum-idle: 10
       connection-timeout: 30000
       idle-timeout: 600000
       max-lifetime: 1800000
@@ -39,6 +41,11 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD}
+    # 发布确认：ack/nack 由 broker 落盘后异步回调，Producer 据此判投递成败，失败转 Redis 暂存补投
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
     listener:
       simple:
         # 手动 ack：落库成功才 ack，失败 reject 进重试队列（见 RabbitMqConfig）
@@ -58,3 +65,9 @@ survey:
   inner:
     # 本服务作为调用方的身份名（会调 question 的 /inner/**），凭据在共享的 survey-service.yaml 里
     caller: exam
+
+springdoc:
+  api-docs:
+    # 与网关路由前缀对齐：knife4j 网关聚合按「路由前缀 + /v3/api-docs」推导分组地址，
+    # 服务侧必须真的在该路径提供文档，否则聚合页拉到 404
+    path: /api/exam/v3/api-docs

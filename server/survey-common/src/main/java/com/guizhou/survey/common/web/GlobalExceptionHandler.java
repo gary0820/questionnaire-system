@@ -10,6 +10,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
 
@@ -53,6 +54,13 @@ public class GlobalExceptionHandler {
     public Result<Void> handleBadRequest(Exception e) {
         log.warn("[请求参数异常] {}", e.getMessage());
         return Result.fail(ResultCode.PARAM_ERROR, "请求参数不合法");
+    }
+
+    /** 静态资源不存在（典型：浏览器默认请求 /favicon.ico）：正常噪音，不该打 error。 */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public Result<Void> handleNoResource(NoResourceFoundException e) {
+        log.debug("[静态资源缺失] {}", e.getResourcePath());
+        return Result.fail(ResultCode.NOT_FOUND, "资源不存在");
     }
 
     /**

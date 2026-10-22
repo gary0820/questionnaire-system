@@ -1,0 +1,40 @@
+package com.guizhou.survey.exam.api.vo;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Builder;
+import lombok.Data;
+
+/**
+ * 交卷消息暂存（spool）条目。
+ */
+@Data
+@Builder
+@Schema(description = "交卷消息暂存条目")
+public class AnswerSpoolVO {
+
+    /** 条目 ID（ZSET member 内的 uuid），手动补投/转死信按它定位 */
+    @Schema(description = "条目 ID，手动补投/转死信按它定位")
+    private String spoolId;
+
+    @Schema(description = "答卷者 exam_user.id", example = "1001")
+    private Long userId;
+
+    @Schema(description = "问卷 questionnaire.id", example = "3")
+    private Integer questionnaireId;
+
+    /** 已补投失败次数 */
+    @Schema(description = "已补投失败次数")
+    private Integer failCount;
+
+    /** 首次投递失败时间戳 */
+    @Schema(description = "首次投递失败时间戳（毫秒）")
+    private Long firstFailAt;
+
+    /** 下次补投时间戳；死信为 null */
+    @Schema(description = "下次补投时间戳（毫秒）；死信为 null")
+    private Long nextRetryAt;
+
+    /** spool=待补投，dead=死信 */
+    @Schema(description = "状态：spool=待补投，dead=死信", example = "spool")
+    private String status;
+}

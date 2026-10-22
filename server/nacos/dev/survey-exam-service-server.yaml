@@ -39,6 +39,11 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:admin}
     password: ${RABBITMQ_PASSWORD:admin}
+    # 发布确认：ack/nack 由 broker 落盘后异步回调，Producer 据此判投递成败，失败转 Redis 暂存补投
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
     listener:
       simple:
         # 手动 ack：落库成功才 ack，失败 reject 进重试队列（见 RabbitMqConfig）
@@ -58,3 +63,9 @@ survey:
   inner:
     # 本服务作为调用方的身份名（会调 question 的 /inner/**），凭据在共享的 survey-service.yaml 里
     caller: exam
+
+springdoc:
+  api-docs:
+    # 与网关路由前缀对齐：knife4j 网关聚合按「路由前缀 + /v3/api-docs」推导分组地址，
+    # 服务侧必须真的在该路径提供文档，否则聚合页拉到 404
+    path: /api/exam/v3/api-docs

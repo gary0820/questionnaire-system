@@ -64,6 +64,12 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
             // 里面只有问卷 id 和名称，不含任何学生数据。
             "/api/exam/questionnaires");
 
+    /** Knife4j 网关聚合文档的静态资源与接口：只暴露接口定义，不含业务数据 */
+    private static final Set<String> DOC_PREFIXES = Set.of("/doc.html", "/webjars/", "/v3/api-docs", "/favicon.ico");
+
+    /** Knife4j 聚合分组地址是「路由前缀 + /v3/api-docs」（如 /api/exam/v3/api-docs），含这段路径即放行 */
+    private static final String API_DOCS_MARKER = "/v3/api-docs";
+
     private final JwtUtils jwtUtils;
     private final ReactiveStringRedisTemplate redis;
     private final ObjectMapper objectMapper;
@@ -81,7 +87,9 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
                 .build();
         ServerWebExchange cleanExchange = exchange.mutate().request(sanitized).build();
 
-        if (HttpMethod.OPTIONS.equals(request.getMethod()) || WHITE_LIST.contains(path)) {
+        if (HttpMethod.OPTIONS.equals(request.getMethod()) || WHITE_LIST.contains(path)
+                || path.contains(API_DOCS_MARKER)
+                || DOC_PREFIXES.stream().anyMatch(path::startsWith)) {
             return chain.filter(cleanExchange);
         }
 

@@ -1,16 +1,24 @@
 package com.guizhou.survey.exam.config;
 
+import com.guizhou.survey.exam.mq.ReturnedMessageMarker;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
+import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.boot.autoconfigure.amqp.RabbitTemplateCustomizer;
+import org.springframework.boot.autoconfigure.amqp.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ThreadPoolExecutor;
 
 /**
  * 交卷削峰的 RabbitMQ 拓扑（重构设计文档 7.4：重试用延迟/死信队列，不用 sleep 阻塞消费线程）。
@@ -45,6 +53,11 @@ public class RabbitMqConfig {
 
     /** 最大重试次数：投递队列收到的消息 x-death 计数达到该值就不再重试，转死信 */
     public static final int MAX_RETRY_COUNT = 3;
+
+    /** 消费线程池：core 与容器 max-concurrency 对齐，queue 有界防堆积撑爆内存 */
+    private static final int CONSUME_CORE_SIZE = 4;
+    private static final int CONSUME_MAX_SIZE = 8;
+    private static final int CONSUME_QUEUE_CAPACITY = 200;
 
     @Bean
     public DirectExchange submitExchange() {
@@ -102,5 +115,45 @@ public class RabbitMqConfig {
     @Bean
     public MessageConverter jacksonMessageConverter() {
         return new Jackson2JsonMessageConverter();
+    }
+
+    /**
+     * mandatory 退回的登记：路由不到队列时 broker 触发 Returns 回调，但之后仍会回 confirm ack，
+     * 两个回调不同线程——登记 correlationId，Producer/Spool 在 confirm 里凭登记判"假成功"。
+     * （confirm 开关在 Nacos：publisher-confirm-type=correlated、publisher-returns=true）
+     */
+    @Bean
+    public RabbitTemplateCustomizer returnedMessageCustomizer(ReturnedMessageMarker returnedMessageMarker) {
+        return template -> template.setReturnsCallback(returned ->
+                returnedMessageMarker.mark(returned.getMessage().getMessageProperties().getCorrelationId()));
+    }
+
+    /**
+     * 监听容器走显式线程池（编码规范并发第 3/4 条：线程资源必须经线程池、不用 Executors）。
+     * 用 configurer 套用 Nacos 的 {@code spring.rabbitmq.listener.simple.*}（ack 模式、concurrency），
+     * 只覆盖 TaskExecutor；Bean 名接管 Boot 自动配置的那个，所有 {@code @RabbitListener} 默认生效。
+     */
+    @Bean
+    public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(
+            SimpleRabbitListenerContainerFactoryConfigurer configurer,
+            ConnectionFactory connectionFactory,
+            ThreadPoolTaskExecutor answerSubmitConsumeExecutor) {
+        SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
+        configurer.configure(factory, connectionFactory);
+        factory.setTaskExecutor(answerSubmitConsumeExecutor);
+        return factory;
+    }
+
+    /** 消费线程池：落库是 IO 密集，CallerRuns 让队列满时由消费线程自己跑，形成反压而非丢消息 */
+    @Bean
+    public ThreadPoolTaskExecutor answerSubmitConsumeExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(CONSUME_CORE_SIZE);
+        executor.setMaxPoolSize(CONSUME_MAX_SIZE);
+        executor.setQueueCapacity(CONSUME_QUEUE_CAPACITY);
+        executor.setThreadNamePrefix("answer-submit-consume-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.initialize();
+        return executor;
     }
 }

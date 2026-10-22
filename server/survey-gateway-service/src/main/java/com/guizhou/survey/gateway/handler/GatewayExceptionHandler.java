@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.stereotype.Component;
+import org.springframework.web.reactive.resource.NoResourceFoundException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.boot.web.reactive.error.ErrorWebExceptionHandler;
@@ -47,8 +48,13 @@ public class GatewayExceptionHandler implements ErrorWebExceptionHandler {
         }
 
         Result<Void> result = translate(ex);
-        log.warn("[网关异常] path={} code={} err={}",
-                exchange.getRequest().getURI().getPath(), result.getCode(), ex.toString());
+        // 静态资源不存在（典型：浏览器默认请求 /favicon.ico）是正常噪音，不该刷 WARN
+        if (ex instanceof NoResourceFoundException) {
+            log.debug("[网关静态资源缺失] path={}", exchange.getRequest().getURI().getPath());
+        } else {
+            log.warn("[网关异常] path={} code={} err={}",
+                    exchange.getRequest().getURI().getPath(), result.getCode(), ex.toString());
+        }
 
         ServerHttpResponse response = exchange.getResponse();
         response.setStatusCode(HttpStatus.OK);

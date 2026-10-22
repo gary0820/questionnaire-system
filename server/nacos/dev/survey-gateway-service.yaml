@@ -51,3 +51,23 @@ survey:
     #   openssl pkey -in jwt-private.pem -pubout -out jwt-public.pem
     #   openssl base64 -A -in jwt-public.pem
     public-key: LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQklqQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FROEFNSUlCQ2dLQ0FRRUFxTjhJcFU0NVZ3eFA2YTU4YTN6MAp0NXo5YUFRV3RBZHJqZmRXUlNXUk4vcnFaSlF4WmdWSTlvZS9pWmEwWnNNN1ZKM2RHZU5hR1dkSnMyQm9pMWRjCmd0UTloQ24yODExYWxQNWN4d0x4dUVuejdoSG5zM3U4eEhnbjJHZjFNK0JkUldTWGxpK2RxQ1k0a0s0UDFLUFMKQjU4OUVIeWFscXhiVlJ4R05oWHluLzQzT0FJQVUvM0ptQ0JjdlVRd3pBaFBGMFhLUnJjRGNPM1lyZHpiMXBUUQppemJueDJxSjVMdU5Eb0d3Wm5vaWxEQXFjMjFPK3Q0VHJPNDgvaTNyVXdnYkNaT3M0UHlMQWZLOWQvZzBIWlBhCmt6Z0lJdy8rb0RXeiswSEZEVnUyZmtWVG5WNXk3aFg2eEQxcVZOT0FDVm1nenNlYTQ2cXBIQ1VVeG41U2hJOXYKU3dJREFRQUIKLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg==
+
+knife4j:
+  gateway:
+    # 接口文档聚合：8190/doc.html 一个入口看全部服务的文档
+    enabled: true
+    strategy: discover
+    discover:
+      enabled: true
+      version: openapi3
+      # 网关自己不提供 api-docs，排除掉
+      excluded-services:
+        - survey-gateway-service
+      service-config:
+        survey-auth-service-server:
+          # auth 在网关里有两个路由（auth-exam-endpoints 精确路径 + auth 通配），
+          # knife4j 取第一个匹配路由的 Path 当前缀，会推导出 /api/exam/login 这种错误地址；
+          # 显式指定后分组地址回到 /api/auth/v3/api-docs。
+          # group-name 必须给：knife4j 按 groupName 排序分组，缺省为 null 会触发 NPE 启动失败
+          group-name: survey-auth-service-server
+          context-path: /api/auth

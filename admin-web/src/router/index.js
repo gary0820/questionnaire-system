@@ -83,6 +83,13 @@ const routes = [
         name: 'AnswerManage',
         component: () => import('@/views/answer/AnswerManage.vue'),
         meta: { title: '答卷管理', icon: 'el-icon-search' }
+      },
+      {
+        path: 'answer-spool',
+        name: 'AnswerSpool',
+        component: () => import('@/views/answer/AnswerSpool.vue'),
+        // MQ 投递失败的交卷消息在 Redis 暂存补投，这里是监控与人工干预入口；运维性质，仅管理员可见
+        meta: { title: '交卷补投', icon: 'el-icon-refresh', roles: ['admin'] }
       }
     ]
   },
