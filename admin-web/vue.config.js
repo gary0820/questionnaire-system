@@ -1,4 +1,8 @@
 // admin-web · vue-cli 5 配置
+const path = require('path')
+
+const resolve = dir => path.resolve(__dirname, dir)
+
 module.exports = {
   // 关闭保存时 lint（当前工程未装 ESLint，保持安静）
   lintOnSave: false,
@@ -8,6 +12,9 @@ module.exports = {
     port: 8091,
     // 允许局域网访问（同机多端调试方便）
     host: '0.0.0.0',
+    // 路由是 history 模式，必须开回退：否则直接访问 /dev/components
+    // 这类深链接会 404。生产由 Nginx 的 try_files 负责同一件事。
+    historyApiFallback: true,
     // 编译遮罩：只对「错误」弹全屏，警告不弹。
     //
     // 为什么必须这样配：vue-cli 5 + Vue 2 会为每个带 <style scoped> 的 .vue
@@ -23,5 +30,20 @@ module.exports = {
         changeOrigin: true
       }
     }
+  },
+
+  chainWebpack: config => {
+    /**
+     * @shared 指向仓库根的 web-shared/。
+     *
+     * 后台有两处必须和考生端长得一模一样：
+     *   · 题库管理的「题目预览」
+     *   · 数据查询的「答卷详情」
+     * 所以它与 exam-web 共用同一份渲染器，不复制。
+     */
+    config.resolve.alias.set('@shared', resolve('../web-shared'))
+
+    // web-shared 在 src 之外，默认不过 babel，这里补进 include（原因见 exam-web 同名配置）
+    config.module.rule('js').include.add(resolve('../web-shared'))
   }
 }

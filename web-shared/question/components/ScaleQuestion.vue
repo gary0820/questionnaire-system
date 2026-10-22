@@ -1,0 +1,94 @@
+<template>
+  <div class="q-scale">
+    <el-radio-group :value="modelValue" :disabled="disabled" class="q-scale__group" @input="onPick">
+      <el-radio
+        v-for="opt in question.options"
+        :key="opt.key"
+        :label="opt.key"
+        border
+        class="q-scale__item"
+      >
+        {{ opt.label }}
+      </el-radio>
+    </el-radio-group>
+  </div>
+</template>
+
+<script>
+/**
+ * 量表题（q_type = 3）
+ *
+ * 和单选题的唯一区别是**排列方式和视觉**：横排等宽、隐藏小圆点（变成分段按钮）。
+ * 语义上仍是"从一组序数选项里选一个"，所以答案值形态与单选一致：String。
+ *
+ * ⚠️ 不设默认值。量表题预选中间项会明显引导作答（考生懒得读题直接过），
+ * 这批数据的效度就废了 —— 宁可留空让他必须点一下。
+ */
+export default {
+  name: 'ScaleQuestion',
+
+  props: {
+    question: { type: Object, required: true },
+    value: { type: [String, Number], default: null },
+    disabled: { type: Boolean, default: false }
+  },
+
+  computed: {
+    modelValue () {
+      return this.value === undefined || this.value === null ? '' : String(this.value)
+    }
+  },
+
+  methods: {
+    onPick (key) {
+      this.$emit('input', key)
+    }
+  }
+}
+</script>
+
+<style scoped>
+.q-scale {
+  padding-left: 28px;
+}
+
+.q-scale__group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+/* 等宽分段按钮：项数少时也不至于挤成一小撮 */
+.q-scale__item {
+  flex: 1 1 0;
+  min-width: 96px;
+  margin-right: 0;
+  margin-left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  padding: 10px 8px;
+}
+
+/* 量表不需要小圆点，靠边框和文字颜色表达选中 */
+.q-scale__item ::v-deep .el-radio__input {
+  display: none;
+}
+
+.q-scale__item ::v-deep .el-radio__label {
+  padding-left: 0;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.4;
+  font-size: 13px;
+}
+
+/* 手机上两项一行，避免文字被压成竖排 */
+@media (max-width: 640px) {
+  .q-scale__item {
+    flex: 1 1 40%;
+  }
+}
+</style>
