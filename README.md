@@ -125,8 +125,8 @@ sh <nacos目录>/bin/startup.sh -m standalone
 ```
 
 - 控制台 <http://localhost:8848/nacos>，账号 **nacos** / **highway123**
-  （控制台密码与客户端连接密码是同一套；若你的 Nacos 是默认 nacos/nacos，改各服务 `application-dev.yml` 里的
-  `spring.cloud.nacos.discovery.password`）
+  （控制台密码与客户端连接密码是同一套；若你的 Nacos 是默认 nacos/nacos，在服务启动配置的
+  VM options 里配 `-DNACOS_PASSWORD=nacos`，见下面「启动后端」一节）
 - **命名空间**：名称 `survey`，ID `f7567c0a-c9af-487c-a308-d47215e7aab1`
 - **分组**：`survey`
 - 地址可用环境变量 `NACOS_ADDR` 覆盖，默认 `127.0.0.1:8848`
@@ -158,6 +158,11 @@ mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
 
 - **业务配置全在 Nacos**：先跑一遍 `server/nacos/publish.sh dev` 把模板发上去（详见
   [server/nacos/README.md](server/nacos/README.md)），否则服务拿不到数据源
+- **Nacos 账号密码在 VM options 里配，不进代码、不进仓库**：每个服务的运行配置
+  （Run Configuration → Modify options → Add VM options）加
+  `-DNACOS_USERNAME=nacos -DNACOS_PASSWORD=<你的密码>`（Sentinel 规则数据源读的也是这两个变量）。
+  `server/nacos/` 已整个 gitignore，别人 clone 下来没有这个目录，密码只能靠 VM options 或本地
+  `application-dev.yml` 给
 - 本地 `application-dev.yml` 里只剩 Nacos 自己的密码；默认数据库 `root/1234` 在 Nacos 的
   `survey-service.yaml` 里，**请按自己的环境改**
 - 验证：Nacos 控制台「服务管理 → 服务列表」能看到 5 个服务；
