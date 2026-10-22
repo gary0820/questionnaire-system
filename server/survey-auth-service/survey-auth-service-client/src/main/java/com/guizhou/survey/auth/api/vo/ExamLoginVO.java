@@ -1,5 +1,6 @@
 package com.guizhou.survey.auth.api.vo;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
@@ -20,31 +21,42 @@ import lombok.Data;
  */
 @Data
 @AllArgsConstructor
+@Schema(description = "答卷端登录成功返回：token + 档案 + 当前问卷（首屏一次拿全）")
 public class ExamLoginVO {
 
     /** JWT，前端存 localStorage，每次请求带 Authorization: Bearer */
+    @Schema(description = "JWT，前端存 localStorage，每次请求带 Authorization: Bearer")
     private String token;
 
+    @Schema(description = "exam_user.id")
     private Long userId;
 
     /** 登录账号（学号 / 教师编号 / 学校账号） */
+    @Schema(description = "登录账号（学号 / 教师编号 / 学校账号）")
     private String username;
 
+    @Schema(description = "姓名")
     private String realName;
 
     /** 角色机器码，如 student_primary */
+    @Schema(description = "角色机器码，如 student_primary")
     private String roleCode;
 
     /** 角色中文名，如「小学学生」—— 首页身份卡直接显示它，前端不维护映射表 */
+    @Schema(description = "角色中文名，如「小学学生」")
     private String roleName;
 
     /** 本次要答的问卷 id —— 用户在登录页选的，不是名单上写死的 */
+    @Schema(description = "本次要答的问卷 id（登录页选的，不是名单写死的）")
     private Integer questionnaireId;
 
     /** 问卷显示名，如「小学学生问卷」 */
+    @Schema(description = "问卷显示名，如「小学学生问卷」")
     private String questionnaireName;
 
+    @Schema(description = "学校名称")
     private String schoolName;
 
+    @Schema(description = "年级，如 五年级；学段由角色决定，此列只作展示")
     private String grade;
 }

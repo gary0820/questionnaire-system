@@ -1,10 +1,15 @@
 package com.guizhou.survey.question.controller;
 
+import com.alibaba.csp.sentinel.annotation.SentinelResource;
+import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.feign.SentinelFallbacks;
 import com.guizhou.survey.question.api.vo.QuestionnaireBriefVO;
 import com.guizhou.survey.question.entity.Questionnaire;
 import com.guizhou.survey.question.mapper.QuestionnaireMapper;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,6 +32,7 @@ import java.util.Objects;
  * 否则「问卷已发布」这条规则的判断会散落在多个服务里，
  * 将来改状态机（比如加"审核中"）就得挨个改。
  */
+@Tag(name = "问卷摘要（内部接口）", description = "仅供服务间调用：网关没有为 /inner/** 配路由，外部进不来；调用方由 InnerAuthInterceptor 校验 X-Internal-Token + X-Internal-Caller")
 @RestController
 @RequestMapping("/inner/questionnaire")
 @RequiredArgsConstructor
@@ -43,6 +49,8 @@ public class InnerQuestionnaireController {
      * <p>调用方拿到后还要按角色过滤（哪些角色能答哪套卷是 auth 的事），
      * 这里只负责「哪些卷对外可见」。
      */
+    @Operation(summary = "已发布问卷清单", description = "按 sort_no 升序；只返回 status=1 的问卷，调用方（auth）再按角色过滤")
+    @SentinelResource(value = "innerQuestionnairePublished", blockHandler = "blockListPublished")
     @GetMapping("/published")
     public Result<List<QuestionnaireBriefVO>> listPublished() {
         List<Questionnaire> rows = questionnaireMapper.selectList(
@@ -63,6 +71,8 @@ public class InnerQuestionnaireController {
      * <p>空入参直接返回空列表：让它落到下面那条 {@code IN ()} 上，
      * MySQL 会直接报语法错，而不是"查不到"。
      */
+    @Operation(summary = "按 id 批量查问卷摘要", description = "不限制状态（已下线的卷也要能查出名字给 me 接口显示）；空入参返回空列表")
+    @SentinelResource(value = "innerQuestionnaireBrief", blockHandler = "blockListByIds")
     @PostMapping("/brief")
     public Result<List<QuestionnaireBriefVO>> listByIds(@RequestBody(required = false) List<Integer> ids) {
         if (ids == null || ids.isEmpty()) {
@@ -79,6 +89,17 @@ public class InnerQuestionnaireController {
                         .orderByAsc(Questionnaire::getSortNo)
                         .orderByAsc(Questionnaire::getId));
         return Result.ok(rows.stream().map(InnerQuestionnaireController::toBrief).toList());
+    }
+
+    // ===== Sentinel 降级处理 =====
+    // 限流/熔断时统一经 SentinelFallbacks 翻译成 429/503；签名与被保护方法一致。
+
+    private Result<List<QuestionnaireBriefVO>> blockListPublished(BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<List<QuestionnaireBriefVO>> blockListByIds(List<Integer> ids, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
     }
 
     private static QuestionnaireBriefVO toBrief(Questionnaire q) {

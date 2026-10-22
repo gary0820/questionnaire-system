@@ -1,5 +1,6 @@
 package com.guizhou.survey.auth.api.vo;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -19,24 +20,32 @@ import lombok.NoArgsConstructor;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@Schema(description = "登录成功返回：token + 身份快照（两端登录共用）")
 public class LoginVO {
 
     /** 后续所有请求放在 Authorization: Bearer <token> 里 */
+    @Schema(description = "JWT，前端存 localStorage，每次请求带 Authorization: Bearer")
     private String token;
 
     /** sys_user.id 或 exam_user.id —— 两张表会重号，用前必须先看 role */
+    @Schema(description = "sys_user.id 或 exam_user.id（两张表会重号，用前先看 role）")
     private Long userId;
 
+    @Schema(description = "登录名")
     private String username;
 
+    @Schema(description = "姓名")
     private String realName;
 
     /** admin / viewer / examinee */
+    @Schema(description = "admin 管理员 / viewer 只读 / examinee 答卷者")
     private String role;
 
     /** 仅答卷者：角色机器码，如 student_primary */
+    @Schema(description = "仅答卷者：角色机器码，如 student_primary")
     private String roleCode;
 
     /** 仅答卷者：本次登录选中的问卷 id */
+    @Schema(description = "仅答卷者：本次登录选中的问卷 id")
     private Integer questionnaireId;
 }

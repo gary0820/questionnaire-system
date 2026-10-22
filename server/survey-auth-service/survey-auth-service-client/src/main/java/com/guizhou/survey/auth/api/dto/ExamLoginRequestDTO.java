@@ -1,10 +1,10 @@
 package com.guizhou.survey.auth.api.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
-
 /**
  * 答卷端登录请求：选中的问卷 + 账号 + 密码。
  *
@@ -19,6 +19,7 @@ import lombok.Data;
  * {@code exam_role_questionnaire} 清单里。改了参数也过不去 —— 防线在 Service，不在这里。
  */
 @Data
+@Schema(description = "答卷端登录入参：选中的问卷 + 账号 + 密码")
 public class ExamLoginRequestDTO {
 
     /**
@@ -27,10 +28,12 @@ public class ExamLoginRequestDTO {
      * <p>用 id 而不是 code：{@code questionnaire.code} 列在采纳新表结构时已删除，
      * 一套卷在库里只有一行，没有可读编号可用。
      */
+    @Schema(description = "问卷 id，来自登录页级联选择器的二级选项", example = "9")
     @NotNull(message = "请选择问卷类型")
     private Integer questionnaireId;
 
     /** 登录账号：学号 / 教师编号 / 学校账号，即 {@code exam_user.username} */
+    @Schema(description = "登录账号：学号 / 教师编号 / 学校账号", example = "gy001_t01")
     @NotBlank(message = "账号不能为空")
     @Size(max = 255, message = "账号长度不能超过 255")
     private String username;
@@ -40,6 +43,7 @@ public class ExamLoginRequestDTO {
      * 首次登录成功后服务端会用 BCrypt 加密写回 —— 所以库里这一列
      * 可能是明文也可能是 {@code $2a$...} 密文，两种形态都要能比对上。
      */
+    @Schema(description = "密码。初始密码统一 123456，首次登录成功后自动升级为 BCrypt", example = "123456")
     @NotBlank(message = "密码不能为空")
     @Size(max = 64, message = "密码长度不能超过 64")
     private String password;

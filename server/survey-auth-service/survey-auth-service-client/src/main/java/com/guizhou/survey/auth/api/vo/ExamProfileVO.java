@@ -1,5 +1,6 @@
 package com.guizhou.survey.auth.api.vo;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
@@ -16,19 +17,25 @@ import lombok.Data;
  */
 @Data
 @AllArgsConstructor
+@Schema(description = "答卷者档案（不含 token）；字段与 ExamLoginVO 去 token 后完全一致")
 public class ExamProfileVO {
 
+    @Schema(description = "exam_user.id")
     private Long userId;
 
     /** 登录账号（学号 / 教师编号 / 学校账号） */
+    @Schema(description = "登录账号（学号 / 教师编号 / 学校账号）")
     private String username;
 
+    @Schema(description = "姓名")
     private String realName;
 
     /** 角色机器码，取登录时的会话快照 —— 后台改了角色也不该让本次会话漂移 */
+    @Schema(description = "角色机器码（取登录时的会话快照，后台改角色不影响本次会话）")
     private String roleCode;
 
     /** 角色中文名，现查库；角色被停用/删除时为 null，前端降级只显示 code */
+    @Schema(description = "角色中文名；角色被停用/删除时为 null，前端降级显示 code")
     private String roleName;
 
     /**
@@ -37,12 +44,16 @@ public class ExamProfileVO {
      * <p>来自<b>会话</b>（登录时用户选的那套），不是 {@code exam_user} 上的字段 ——
      * 名单不存「该答哪套卷」，一个角色可能对应多套。
      */
+    @Schema(description = "本次要答的问卷 id（来自会话，不是名单字段）")
     private Integer questionnaireId;
 
     /** 问卷显示名。已下线/已删除时为 null，前端降级显示「问卷 #id」 */
+    @Schema(description = "问卷显示名；已下线/删除时为 null，前端降级显示「问卷 #id」")
     private String questionnaireName;
 
+    @Schema(description = "学校名称")
     private String schoolName;
 
+    @Schema(description = "年级，如 五年级")
     private String grade;
 }

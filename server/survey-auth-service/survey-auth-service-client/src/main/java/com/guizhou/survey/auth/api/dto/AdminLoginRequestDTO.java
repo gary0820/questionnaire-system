@@ -2,6 +2,7 @@ package com.guizhou.survey.auth.api.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 /**
@@ -14,12 +15,15 @@ import lombok.Data;
  * 属于业务判断，留在 Service 里 —— 校验注解写得太多反而看不清哪条是硬约束。
  */
 @Data
+@Schema(description = "管理端登录入参")
 public class AdminLoginRequestDTO {
 
+    @Schema(description = "后台登录名", example = "admin")
     @NotBlank(message = "请输入登录名")
     @Size(max = 64, message = "登录名长度不能超过 64")
     private String username;
 
+    @Schema(description = "密码（BCrypt 比对，不明文传输以外不做额外处理）", example = "admin123")
     @NotBlank(message = "请输入密码")
     @Size(max = 64, message = "密码长度不能超过 64")
     private String password;

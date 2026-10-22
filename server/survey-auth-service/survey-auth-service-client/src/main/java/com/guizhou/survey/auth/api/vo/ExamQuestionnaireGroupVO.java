@@ -1,5 +1,6 @@
 package com.guizhou.survey.auth.api.vo;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
@@ -22,14 +23,18 @@ import java.util.List;
  */
 @Data
 @AllArgsConstructor
+@Schema(description = "登录页级联选择器的一组：一级 = 角色，二级 = 该角色可答的问卷")
 public class ExamQuestionnaireGroupVO {
 
     /** 角色机器码，即 {@code exam_role.code}，如 student_primary */
+    @Schema(description = "角色机器码，即 exam_role.code，如 student_primary")
     private String value;
 
     /** 一级显示名，如「小学学生」—— 来自 {@code exam_role.name} */
+    @Schema(description = "一级显示名，如「小学学生」，来自 exam_role.name")
     private String label;
 
+    @Schema(description = "二级选项：该角色可答的已发布问卷")
     private List<Item> children;
 
     /**
@@ -46,9 +51,11 @@ public class ExamQuestionnaireGroupVO {
          * value 若为数字，会出现「看着选中了但表单校验不过」的类型不匹配问题。
          * 统一成字符串，前端拿到什么回什么，少一类坑。
          */
+        @Schema(description = "问卷 id 的字符串形式（questionnaire.id），登录时原样回传")
         private String value;
 
         /** 问卷名称，如「小学学生问卷」 */
+        @Schema(description = "问卷名称，如「小学学生问卷」")
         private String label;
     }
 }

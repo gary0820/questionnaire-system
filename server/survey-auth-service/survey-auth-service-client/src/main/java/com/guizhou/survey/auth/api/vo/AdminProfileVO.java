@@ -1,5 +1,6 @@
 package com.guizhou.survey.auth.api.vo;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -18,14 +19,19 @@ import lombok.NoArgsConstructor;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@Schema(description = "当前登录者信息（刷新页面后前端用它把 Vuex 补回来）；不含 token")
 public class AdminProfileVO {
 
+    @Schema(description = "sys_user.id")
     private Long userId;
 
+    @Schema(description = "后台登录名")
     private String username;
 
+    @Schema(description = "姓名")
     private String realName;
 
     /** admin 管理员（全权）/ viewer 只读 */
+    @Schema(description = "admin 管理员（全权）/ viewer 只读（能看全部，不能改）")
     private String role;
 }

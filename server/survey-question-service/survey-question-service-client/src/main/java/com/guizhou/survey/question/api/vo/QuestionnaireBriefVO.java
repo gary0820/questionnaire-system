@@ -1,5 +1,6 @@
 package com.guizhou.survey.question.api.vo;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -19,17 +20,22 @@ import lombok.NoArgsConstructor;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
+@Schema(description = "问卷摘要：question 服务对外暴露的最小信息集（id / 名称 / 状态 / 排序）")
 public class QuestionnaireBriefVO {
 
     /** 问卷主键，登录页二级选项的 value 就是它的字符串形式 */
+    @Schema(description = "问卷主键；登录页二级选项的 value 就是它的字符串形式")
     private Integer id;
 
     /** 问卷名称，如「小学学生问卷」—— 登录页、答题页标题都用它 */
+    @Schema(description = "问卷名称，如「小学学生问卷」")
     private String name;
 
     /** 0 草稿 / 1 已发布 / 2 已归档；只有 1 允许登录作答 */
+    @Schema(description = "0 草稿 / 1 已发布 / 2 已归档；只有 1 允许登录作答")
     private Integer status;
 
     /** 排序号，登录页二级选项按它升序 */
+    @Schema(description = "排序号，登录页二级选项按它升序")
     private Integer sortNo;
 }

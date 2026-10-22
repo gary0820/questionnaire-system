@@ -1,5 +1,7 @@
 package com.guizhou.survey.auth.controller;
 
+import com.alibaba.csp.sentinel.annotation.SentinelResource;
+import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
@@ -7,6 +9,9 @@ import com.guizhou.survey.auth.api.vo.ExamQuestionnaireGroupVO;
 import com.guizhou.survey.auth.service.ExamAuthService;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.AuthHeaders;
+import com.guizhou.survey.common.feign.SentinelFallbacks;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,6 +39,7 @@ import java.util.List;
  *   <li>{@code /logout} —— 免登录但幂等，允许"没有 token 也返回成功"</li>
  * </ul>
  */
+@Tag(name = "答卷端认证", description = "学生 / 教师 / 校长 / 学校账号的登录与会话。路径前缀 /api/exam，网关把登录/登出/me/级联四个端点单独路由到 auth 服务")
 @RestController
 @RequestMapping("/api/exam")
 @RequiredArgsConstructor
@@ -47,26 +53,54 @@ public class ExamAuthController {
      * <p>返回的是一棵树，不是平铺列表 —— 前端要按角色分组显示，
      * 平铺成「小学学生 / 小学学生问卷1 / 小学学生问卷2」反而要它自己再归一次组。
      */
+    @Operation(summary = "登录页两级下拉", description = "免登录。一级 = 启用的角色，二级 = 该角色已发布且可答的问卷；草稿/归档不出现")
+    @SentinelResource(value = "examQuestionnaires", blockHandler = "blockQuestionnaires")
     @GetMapping("/questionnaires")
     public Result<List<ExamQuestionnaireGroupVO>> questionnaires() {
         return Result.ok(examAuthService.groups());
     }
 
+    @Operation(summary = "答卷端登录", description = "免登录。账号 + 密码 + 选中的问卷；五道闸：账号存在 → 启用 → 角色启用 → 问卷已发布 → 该卷在角色映射内")
+    @SentinelResource(value = "examLogin", blockHandler = "blockLogin")
     @PostMapping("/login")
     public Result<ExamLoginVO> login(@Valid @RequestBody ExamLoginRequestDTO request) {
         return Result.ok(examAuthService.login(request));
     }
 
+    @Operation(summary = "当前登录者档案", description = "需登录。刷新页面后用 token 换回身份与当前问卷；身份由网关解出注入 X-User-Info，本服务不解析 JWT")
+    @SentinelResource(value = "examMe", blockHandler = "blockMe")
     @GetMapping("/me")
     public Result<ExamProfileVO> me() {
         return Result.ok(examAuthService.profile());
     }
 
+    @Operation(summary = "退出登录", description = "免登录但幂等：删 Redis 会话，没有 token 也返回成功")
+    @SentinelResource(value = "examLogout", blockHandler = "blockLogout")
     @PostMapping("/logout")
     public Result<Void> logout(
             @RequestHeader(value = AuthHeaders.AUTHORIZATION, required = false) String authorization) {
         examAuthService.logout(extractToken(authorization));
         return Result.ok();
+    }
+
+    // ===== Sentinel 降级处理 =====
+    // 限流/熔断触发时走这些方法，统一经 SentinelFallbacks 翻译成 429/503 的 Result
+    // （规范：响应必须与鉴权失败一致，HTTP 200 + body.code）。签名必须与被保护方法一致。
+
+    private Result<List<ExamQuestionnaireGroupVO>> blockQuestionnaires(BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<ExamLoginVO> blockLogin(ExamLoginRequestDTO request, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<ExamProfileVO> blockMe(BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<Void> blockLogout(String authorization, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
     }
 
     /**

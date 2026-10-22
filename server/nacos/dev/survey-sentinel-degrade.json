@@ -1,0 +1,38 @@
+[
+  {
+    "resource": "examLogin",
+    "grade": 0,
+    "count": 2000,
+    "timeWindow": 30,
+    "minRequestAmount": 10,
+    "slowRatioThreshold": 0.5,
+    "statIntervalMs": 1000
+  },
+  {
+    "resource": "adminLogin",
+    "grade": 0,
+    "count": 2000,
+    "timeWindow": 30,
+    "minRequestAmount": 10,
+    "slowRatioThreshold": 0.5,
+    "statIntervalMs": 1000
+  },
+  {
+    "resource": "examMe",
+    "grade": 0,
+    "count": 2000,
+    "timeWindow": 30,
+    "minRequestAmount": 10,
+    "slowRatioThreshold": 0.5,
+    "statIntervalMs": 1000
+  },
+  {
+    "resource": "adminMe",
+    "grade": 0,
+    "count": 2000,
+    "timeWindow": 30,
+    "minRequestAmount": 10,
+    "slowRatioThreshold": 0.5,
+    "statIntervalMs": 1000
+  }
+]
