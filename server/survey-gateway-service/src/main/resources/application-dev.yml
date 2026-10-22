@@ -1,0 +1,10 @@
+# 本地开发环境（已被 .gitignore 排除，不进仓库）
+# 只留"拉 Nacos 配置之前就要用到"的 import 清单
+# Nacos 账号密码在运行配置的 VM options 里配（-DNACOS_USERNAME / -DNACOS_PASSWORD），
+# 数据库、Redis、JWT 密钥、内部 token 全在 Nacos 的 survey-dev 命名空间里
+
+spring:
+  config:
+    import:
+      - nacos:survey-common.yaml
+      - nacos:survey-gateway-service.yaml
