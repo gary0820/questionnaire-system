@@ -39,7 +39,9 @@ spring:
             password: ${NACOS_PASSWORD:nacos}
             group-id: ${NACOS_GROUP:survey}
             namespace: ${NACOS_NAMESPACE:survey-dev}
-            data-id: survey-sentinel-flow
+            # ⚠️ dataId 必须与 Nacos 上的完全一致（含 .json 后缀）——Nacos 不会自动补扩展名，
+            # 少写后缀会 404 → 规则永远加载不到 → 注解形同摆设（2026-10-22 实测出来的坑）
+            data-id: survey-sentinel-flow.json
             data-type: json
             rule-type: flow
         degrade:
@@ -49,6 +51,6 @@ spring:
             password: ${NACOS_PASSWORD:nacos}
             group-id: ${NACOS_GROUP:survey}
             namespace: ${NACOS_NAMESPACE:survey-dev}
-            data-id: survey-sentinel-degrade
+            data-id: survey-sentinel-degrade.json
             data-type: json
             rule-type: degrade
