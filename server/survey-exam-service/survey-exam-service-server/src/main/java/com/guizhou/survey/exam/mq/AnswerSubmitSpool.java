@@ -153,8 +153,10 @@ public class AnswerSubmitSpool {
     /** 同步等 confirm 的补投：worker / 管理端是后台线程，不怕阻塞 */
     private boolean resend(SpoolEntry entry) {
         CorrelationData correlation = new CorrelationData(UUID.randomUUID().toString());
+        AnswerSubmitMessage message = new AnswerSubmitMessage(
+                entry.getUserId(), entry.getQuestionnaireId(), entry.getAnswers());
         rabbitTemplate.convertAndSend(RabbitMqConfig.SUBMIT_EXCHANGE, RabbitMqConfig.SUBMIT_ROUTING_KEY,
-                entry.toMessage(), correlation);
+                message, correlation);
         CorrelationData.Confirm confirm;
         try {
             confirm = correlation.getFuture().get(CONFIRM_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
@@ -242,9 +244,5 @@ public class AnswerSubmitSpool {
 
         /** 首次投递失败时间戳 */
         private long firstFailAt;
-
-        AnswerSubmitMessage toMessage() {
-            return new AnswerSubmitMessage(userId, questionnaireId, answers);
-        }
     }
 }
