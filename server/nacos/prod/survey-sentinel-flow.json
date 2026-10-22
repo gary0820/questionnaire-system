@@ -52,5 +52,11 @@
     "limitApp": "default",
     "grade": 1,
     "count": 100
+  },
+  {
+    "resource": "innerUserBrief",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 100
   }
 ]
