@@ -14,7 +14,7 @@
 
   <artifactId>survey-exam-service-server</artifactId>
   <name>survey-exam-service-server</name>
-  <description>答题服务：交卷、幂等、attempt_no 递增</description>
+  <description>答题服务：交卷、MQ 削峰落库</description>
 
   <dependencies>
     <dependency>

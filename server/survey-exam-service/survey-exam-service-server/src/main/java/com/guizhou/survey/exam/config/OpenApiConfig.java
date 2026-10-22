@@ -15,7 +15,7 @@ public class OpenApiConfig {
     public OpenAPI examServiceOpenAPI() {
         return new OpenAPI().info(new Info()
                 .title("答题服务 API")
-                .description("交卷、幂等、attempt_no 递增")
+                .description("交卷、MQ 削峰落库")
                 .version("1.0.0"));
     }
 }
