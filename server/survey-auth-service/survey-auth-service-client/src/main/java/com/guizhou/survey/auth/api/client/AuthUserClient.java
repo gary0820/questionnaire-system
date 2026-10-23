@@ -1,5 +1,6 @@
 package com.guizhou.survey.auth.api.client;
 
+import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.Result;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -39,6 +40,20 @@ import java.util.List;
         contextId = "authUserClient"
 )
 public interface AuthUserClient {
+
+    /**
+     * 按姓名/地区筛出答卷者 id 列表。
+     *
+     * <p>用在"先筛人、再取档"的两段式：筛完拿到 id 集合，再交给
+     * {@link #listByIds(List)} 换成人名/学校。分两步是因为筛的时候只读主键一列最快，
+     * 而摘要可能几万行都用不上。
+     *
+     * <p>三个条件<b>至少填一个</b>（全空服务端报 BIZ_ERROR，不会返回全表）；
+     * 姓名模糊匹配、市/区县精确匹配。命中超过 5000 人也会报错，要求补更细的条件 ——
+     * 这时调用方应把错误原样提示给用户（"请补充区县或姓名后再筛"），而不是降级成空结果。
+     */
+    @PostMapping("/ids")
+    Result<List<Long>> listIdsByCondition(@RequestBody ExamUserIdQueryDTO dto);
 
     /**
      * 按 id 批量取档案摘要。

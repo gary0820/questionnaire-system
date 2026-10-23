@@ -3,13 +3,14 @@ package com.guizhou.survey.auth.controller;
 import com.alibaba.csp.sentinel.annotation.SentinelResource;
 import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
+import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamQuestionnaireGroupVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
-import com.guizhou.survey.auth.service.ExamAuthService;
+import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.AuthHeaders;
@@ -22,32 +23,41 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
 /**
- * 答卷者域的 HTTP 入口 —— 分「用户端」和「管理员端」两块，同一张表 exam_user。
+ * 答卷者域的全部 HTTP 入口 —— 三块，围绕的都是 {@code exam_user} 这同一个人：
+ * <ol>
+ *   <li><b>用户端</b>：答卷者自己登录、取档案、退出（{@code /api/exam/**}）；</li>
+ *   <li><b>管理员端</b>：管理员维护名单（{@code /api/user/**}）；</li>
+ *   <li><b>内部接口</b>：给 report 按条件筛人 + 批量补人名（{@code /inner/user/**}，服务间专用）。</li>
+ * </ol>
  *
- * <p>为什么合成一个类：两块都是围绕 exam_user 这同一个人。拆成
- * {@code ExamAuthController} / {@code ExamUserController} 两个类时，名字高度相似，
- * 找接口得在两个文件间来回跳。合起来后看这一个文件就知道「答卷者能做什么、管理员能对答卷者做什么」。
+ * <p>为什么合成一个类：三块都是围绕 {@code exam_user} 这同一个人。原来拆成
+ * {@code ExamAuthController} / {@code ExamUserController} / {@code InnerUserController}
+ * 三个类，名字高度相似，找一个接口得在几个文件之间来回跳。
  *
- * <p>两块路径前缀不同（{@code /api/exam} vs {@code /api/user}），所以类上只挂 {@code /api}，
- * 方法上写完整子路径 —— <b>URL 与拆分前逐字一致，网关路由和前端都不用改</b>。
+ * <p><b>⚠️ 类上刻意不挂 {@code @RequestMapping}。</b> 三个前缀互不相同
+ * （{@code /api/exam}、{@code /api/user}、{@code /inner/user}），而 Spring 的类级前缀
+ * 与方法级路径是<b>拼接</b>关系，方法上写绝对路径覆盖不了类前缀。所以每个方法写完整路径 ——
+ * <b>URL 与拆分前逐字一致，网关路由、Feign 契约、前端都不用改</b>。
  *
  * <p>端隔离由网关的 AuthGlobalFilter 做：examinee token 只能进 {@code /api/exam/**}，
- * admin token 只能进 {@code /api/user/**}。本服务不解析 JWT，身份来自网关注入的 {@code X-User-Info}。
+ * admin token 只能进 {@code /api/user/**}；{@code /inner/**} 网关没有配路由，
+ * 外部进不来，只由 {@code InnerAuthInterceptor} 校验 {@code X-Internal-Token} +
+ * {@code X-Internal-Caller}。
+ *
+ * <p>本服务不解析 JWT，身份来自网关注入的 {@code X-User-Info}。
  */
 @Tag(name = "答卷者",
-        description = "用户端 /api/exam/**（答卷者登录与会话）+ 管理员端 /api/user/**（管理员维护名单）")
+        description = "用户端 /api/exam/**（答卷者登录与会话）+ 管理员端 /api/user/**（管理员维护名单）"
+                + "；内部接口 /inner/user/** 单独归到「答卷者档案（内部接口）」分组")
 @RestController
-@RequestMapping("/api")
 @RequiredArgsConstructor
 public class ExamUserController {
 
-    private final ExamAuthService examAuthService;
     private final ExamUserService examUserService;
 
     // ==================================================================================
@@ -71,31 +81,31 @@ public class ExamUserController {
      */
     @Operation(summary = "登录页两级下拉", description = "免登录。一级 = 启用的角色，二级 = 该角色已发布且可答的问卷；草稿/归档不出现")
     @SentinelResource(value = "examQuestionnaires", blockHandler = "blockQuestionnaires")
-    @GetMapping("/exam/questionnaires")
+    @GetMapping("/api/exam/questionnaires")
     public Result<List<ExamQuestionnaireGroupVO>> questionnaires() {
-        return Result.ok(examAuthService.groups());
+        return Result.ok(examUserService.groups());
     }
 
     @Operation(summary = "答卷端登录", description = "免登录。账号 + 密码 + 选中的问卷；五道闸：账号存在 → 启用 → 角色启用 → 问卷已发布 → 该卷在角色映射内")
     @SentinelResource(value = "examLogin", blockHandler = "blockLogin")
-    @PostMapping("/exam/login")
+    @PostMapping("/api/exam/login")
     public Result<ExamLoginVO> login(@Valid @RequestBody ExamLoginRequestDTO request) {
-        return Result.ok(examAuthService.login(request));
+        return Result.ok(examUserService.login(request));
     }
 
     @Operation(summary = "当前登录者档案", description = "需登录。刷新页面后用 token 换回身份与当前问卷；身份由网关解出注入 X-User-Info，本服务不解析 JWT")
     @SentinelResource(value = "examMe", blockHandler = "blockMe")
-    @GetMapping("/exam/me")
+    @GetMapping("/api/exam/me")
     public Result<ExamProfileVO> me() {
-        return Result.ok(examAuthService.profile());
+        return Result.ok(examUserService.profile());
     }
 
     @Operation(summary = "退出登录", description = "免登录但幂等：删 Redis 会话，没有 token 也返回成功")
     @SentinelResource(value = "examLogout", blockHandler = "blockLogout")
-    @PostMapping("/exam/logout")
+    @PostMapping("/api/exam/logout")
     public Result<Void> logout(
             @RequestHeader(value = AuthHeaders.AUTHORIZATION, required = false) String authorization) {
-        examAuthService.logout(extractToken(authorization));
+        examUserService.logout(extractToken(authorization));
         return Result.ok();
     }
 
@@ -141,7 +151,7 @@ public class ExamUserController {
     @Operation(summary = "名单分页",
             description = "按市/区县/角色筛选 + 账号姓名模糊搜索；五个条件全是可选的，不传 = 不限")
     @SentinelResource(value = "userPage", blockHandler = "blockPage")
-    @GetMapping("/user/page")
+    @GetMapping("/api/user/page")
     public Result<ExamUserPageVO> page(ExamUserPageDTO dto) {
         return Result.ok(examUserService.page(dto));
     }
@@ -149,7 +159,7 @@ public class ExamUserController {
     @Operation(summary = "新增答卷者",
             description = "账号不可重复（表上无唯一索引，应用层校验）；密码留空默认 123456，明文入库、首次登录后自动升级 BCrypt")
     @SentinelResource(value = "userCreate", blockHandler = "blockCreate")
-    @PostMapping("/user")
+    @PostMapping("/api/user")
     public Result<Long> create(@Valid @RequestBody ExamUserSaveDTO dto) {
         return Result.ok(examUserService.create(dto));
     }
@@ -161,6 +171,68 @@ public class ExamUserController {
     }
 
     private Result<Long> blockCreate(ExamUserSaveDTO dto, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    // ==================================================================================
+    //  三、内部接口：服务间调用专用（/inner/user/**）
+    //
+    //  网关没有为 /inner/** 配路由，外部请求从公网进不来；
+    //  调用方由 survey-common 的 InnerAuthInterceptor 校验
+    //  X-Internal-Token + X-Internal-Caller。
+    //
+    //  为什么 report 不直接连库查 exam_user：按「一表一主」，这张表只有本服务能写能读。
+    //  而且 exam_user 里有 password 列，让别的服务持有它的读权限，迟早有人在那边 SELECT *。
+    //
+    //  ⚠️ 方法上的 {@code @Operation(tags = ...)} 会让它在 Knife4j 里单独成一组，
+    //  不与上面的业务接口混在一起 —— 内部接口不该出现在前端的接口清单里。
+    // ==================================================================================
+
+    /**
+     * 按姓名/地区筛出答卷者 id 列表。
+     *
+     * <p>为什么只返回 id 不给摘要：这一步是"筛"，筛的代价要压到最低 ——
+     * SQL 只取主键一列，能走索引，筛完再决定要不要为这几百人去拉档案。
+     * 摘要另有 {@code /inner/user/brief}，两个接口配合用。
+     *
+     * <p>入参<b>不能为空</b>（全空要报错，不是返回全表）：三个条件都空时筛选条件为零，
+     * 调用方拿到的必然是"几万人"，既慢又没人用得上。
+     */
+    @Operation(summary = "按姓名/地区筛答卷者 id", tags = "答卷者档案（内部接口）",
+            description = "三条件至少填一个（全空报错）；姓名模糊、市/区县精确；"
+                    + "返回 id 列表按 id 升序，命中超过 5000 人会报错要求补条件")
+    @SentinelResource(value = "innerUserIdList", blockHandler = "blockListIds")
+    @PostMapping("/inner/user/ids")
+    public Result<List<Long>> listIds(@RequestBody ExamUserIdQueryDTO dto) {
+        return Result.ok(examUserService.listIdsByCondition(dto));
+    }
+
+    private Result<List<Long>> blockListIds(ExamUserIdQueryDTO dto, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    /**
+     * 按 id 批量取档案摘要。
+     *
+     * <p>为什么是批量而不是 {@code GET /{id}}：report 拿到的是一份问卷几万行 answer，
+     * 每行都要把 userId 换成人名/学校。单查是 N 次 HTTP，批量是一次调用内部分批查库。
+     *
+     * <p>{@code required = false}：空 body 不该报 400 —— 报表某次筛选结果为空时
+     * 调用方懒得判空，直接传 null 也应该拿到空列表，而不是一个异常。
+     */
+    @Operation(summary = "按 id 批量取档案摘要", tags = "答卷者档案（内部接口）",
+            description = "入参为 answer 行里的 userId 集合（允许空/含 null/重复）；"
+                    + "返回 id / 账号 / 姓名 / 学校 / 市 / 区县，按 id 升序；查不到的 id 不出现在结果里")
+    @SentinelResource(value = "innerUserBrief", blockHandler = "blockListBrief")
+    @PostMapping("/inner/user/brief")
+    public Result<List<UserBriefVO>> listBrief(@RequestBody(required = false) List<Long> ids) {
+        return Result.ok(examUserService.listBriefByIds(ids));
+    }
+
+    /**
+     * Sentinel 降级处理：签名必须和被保护的方法一致（参数相同 + 末尾多一个 BlockException）。
+     */
+    private Result<List<UserBriefVO>> blockListBrief(List<Long> ids, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
 }

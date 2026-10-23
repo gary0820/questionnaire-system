@@ -170,7 +170,7 @@ WHERE NOT EXISTS (SELECT 1 FROM exam_role_questionnaire rq
 -- 职能用 role_id（不写 audience + quiz_code 两列）；
 -- grade 只用于统计/展示，不承担"推断学段"的职责 —— 学段写在角色里。
 -- 答卷端是账号 + 密码登录：password 统一初始密码 123456，存明文，
--- 首次登录成功后服务端自动升级为 BCrypt 密文（懒加密，见 ExamAuthServiceImpl）。
+-- 首次登录成功后服务端自动升级为 BCrypt 密文（懒加密，见 ExamUserServiceImpl）。
 INSERT INTO exam_user (username, password, real_name, school_name, city, county, grade, role_id, status)
 SELECT x.username, x.password, x.real_name, x.school_name, x.city, x.county, x.grade, r.id, x.status
 FROM (

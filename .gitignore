@@ -51,6 +51,11 @@ Desktop.ini
 .env.local
 .env.*.local
 
+# ---------- 本地备份 ----------
+# 未提交改动的本地备份一律放仓库外（D:\Question\exports\），
+# 别在工程目录里建 exports/，否则会被 git 当成待提交内容
+exports/
+
 # ---------- 环境配置 ----------
 # 环境配置：dev 文件已无密码（只留 Nacos import 清单），可以进仓库；
 # 密码统一在运行配置 VM options 里给（-DNACOS_USERNAME / -DNACOS_PASSWORD）
