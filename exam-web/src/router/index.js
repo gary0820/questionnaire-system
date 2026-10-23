@@ -4,6 +4,7 @@ import store from '@/store'
 import { hasToken } from '@/utils/auth'
 import Home from '@/views/Home.vue'
 import Login from '@/views/Login.vue'
+import QuestionnairePickerPage from '@/views/QuestionnairePickerPage.vue'
 
 Vue.use(VueRouter)
 
@@ -16,6 +17,14 @@ const routes = [
     // 写在 meta 里而不是靠 if (path === '/login') 硬编码 ——
     // 以后加「忘记密码」「公告页」时只需打标记，守卫一行都不用改。
     meta: { title: '登录', public: true }
+  },
+  {
+    // 登录成功后的第一站：选本次要答的问卷。
+    // 登录只管账号密码，登录后才问「你能答哪几套卷」。
+    path: '/questionnaires',
+    name: 'QuestionnairePicker',
+    component: QuestionnairePickerPage,
+    meta: { title: '选择问卷' }
   },
   {
     path: '/',
@@ -55,9 +64,10 @@ router.beforeEach(async (to, from, next) => {
 
   const loggedIn = store.getters.isLoggedIn
 
-  // ② 公开页：已登录就没必要再看登录页，直接送回答题页
+  // ② 公开页：已登录就没必要再看登录页，直接送去选卷
+  // （登录成功后要先选卷才能答题，直接进答题页会没有卷可答）
   if (to.meta.public) {
-    return loggedIn ? next('/') : next()
+    return loggedIn ? next('/questionnaires') : next()
   }
 
   // ③ 需要身份但没有 → 去登录页，并记住原本想去哪
@@ -67,6 +77,17 @@ router.beforeEach(async (to, from, next) => {
       path: '/login',
       query: to.fullPath === '/' ? {} : { redirect: to.fullPath }
     })
+  }
+
+  // ④ 已登录但还没选卷 → 去「选择问卷」页。
+  //
+  // 为什么要有这道：答题页要知道答哪套卷（会话里的 questionnaireId），
+  // 那是选卷那一步写进去的。绕过选卷直接进答题页，页面会空着，
+  // 用户看到的是"题目正在开发中"，分不清是自己没选还是系统没做完。
+  //
+  // 只在目标不是选卷页时才拦 —— 用户可以主动回选卷页换一套卷。
+  if (to.path !== '/questionnaires' && !store.getters.questionnaireId) {
+    return next('/questionnaires')
   }
 
   next()

@@ -1,6 +1,6 @@
 import Vue from 'vue'
 import Vuex from 'vuex'
-import { login as loginApi, logout as logoutApi, fetchProfile } from '@/api/exam'
+import { login as loginApi, logout as logoutApi, fetchProfile, selectQuestionnaire as selectQuestionnaireApi } from '@/api/exam'
 import { setToken, removeToken, hasToken } from '@/utils/auth'
 
 Vue.use(Vuex)
@@ -83,12 +83,31 @@ export default new Vuex.Store({
     },
 
     /**
+     * 选定本次要答的问卷。
+     *
+     * 选完之后必须刷新一次 profile：questionnaireId 是后端写进 Redis 会话的，
+     * 而前端的 profile 是登录时那份快照 —— 不刷新的话 store 里 questionnaireId
+     * 一直是 null，路由守卫会以为"还没选卷"，把人又踢回选卷页，
+     * 表现就是「点了开始答题，页面又弹回来」。
+     */
+    async selectQuestionnaire ({ commit, dispatch }, questionnaireId) {
+      const selected = await selectQuestionnaireApi(questionnaireId)
+      // 用最新的档案覆盖：questionnaireId / questionnaireName 以服务端的为准
+      const profile = await dispatch('restore', { force: true })
+      return { selected, profile }
+    },
+
+    /**
      * 刷新页面后恢复身份。
      * 浏览器里 token 还在，Vuex 却空了 —— 这是唯一需要「补」的时刻。
      * 两道短路：内存里已有就不发请求；连 token 都没有就更不该发。
      */
-    async restore ({ state, commit }) {
-      if (state.profile) {
+    async restore ({ state, commit }, options) {
+      // force = true：强制重新拉一次档案。
+      // 「选定问卷」后要用它把新的 questionnaireId 拉回来 ——
+      // 登录时那份快照里 questionnaireId 恒为 null，不刷新就一直看不到选中的卷。
+      const force = options && options.force
+      if (state.profile && !force) {
         return state.profile
       }
       if (!hasToken()) {

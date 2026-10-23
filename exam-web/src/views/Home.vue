@@ -27,6 +27,9 @@
           开始答题
         </el-button>
         <p class="tip">题目渲染与作答逻辑将在下一步接入。</p>
+        <p class="tip">
+          <el-button type="text" @click="changeQuestionnaire">换一套问卷</el-button>
+        </p>
       </el-card>
     </div>
   </div>
@@ -55,6 +58,16 @@ export default {
   methods: {
     start () {
       this.$message.info('题目模块正在开发中，下一步接入')
+    },
+
+    /**
+     * 换一套问卷 —— 回到「选择问卷」页。
+     *
+     * 一个角色可以挂多套卷，学生可能这次答语文下次答数学。
+     * 重新选一次即可，服务端会把会话里的 questionnaireId 换掉。
+     */
+    changeQuestionnaire () {
+      this.$router.push('/questionnaires')
     },
 
     async handleLogout () {

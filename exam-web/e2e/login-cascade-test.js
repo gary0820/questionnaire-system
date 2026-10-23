@@ -1,16 +1,20 @@
 /**
- * 验证改造后的答卷端登录页（身份 → 问卷 → 账号 + 密码）真实可用。
+ * 验证改造后的答卷端登录流程（2026-10-23 新流程）。
  * 前提：exam-web serve 在 8090、后端 8190、Redis 已启动。
  *
- * 用真实点击而不是直接改 Vue data：
- * 直接改 data 会绕过 el-select 的 change 事件，
- * 「切换身份时清空二级选项」这类逻辑就测不出来 —— 而那正是最容易写错的地方。
+ * 新流程（今天刚改）：
+ *   ① 登录页只填「账号 + 密码」→ POST /api/exam/login（body 仅 {username,password}），
+ *      原来的「身份 → 问卷」两级下拉整段拆掉了（那套下拉数据要跨 question 服务拿，长期 404/空）。
+ *   ② 登录成功跳「选择问卷」页 /questionnaires → GET /api/exam/my-questionnaires 拿可答清单。
+ *   ③ 选中一套 → POST /api/exam/questionnaire/{id} → 跳答题页 /。
  *
- * 2026-10-20 晚（采纳师兄版库 + 答卷端加密码）同步了三处，不改就会全盘 FAIL：
- *   ① 登录页多了密码框（第 4 个 input）→ 步骤 ⑤b / ⑧ 必须填密码，否则后端一律 401
- *   ② 一级选项文本是 exam_role.name「小学学生 / 初中学生」，不再是「小学生 / 初中生」
- *   ③ 身份不符的后端提示改为「你的身份不能填写这套问卷，请重新选择」，
- *      旧断言里的「不符」两个字已经不存在了
+ * 用真实点击而不是直接改 Vue data：
+ * 直接改 data 会绕过 el-radio 的 change 事件，
+ * 「选中后 selectedId 变了、按钮才解禁」这类逻辑就测不出来 —— 而那正是最容易写错的地方。
+ *
+ * 注意这个脚本不测「跨学段被拒」：旧流程里那道闸在登录页（选了小学问卷却用初中账号），
+ * 新流程登录不再带 questionnaireId，这道校验挪到了「选择问卷」页的选卷接口里，
+ * 本脚本聚焦登录 → 选卷主链路，跨角色拒绝留给后端集成测试覆盖。
  */
 const { spawn, execSync } = require('child_process')
 const fs = require('fs')
@@ -107,204 +111,117 @@ async function waitCdp (url, timeoutMs) {
     await send('Page.navigate', { url: BASE + '/login' })
     await sleep(2500)
 
-    // 页面结构：应该是 2 个 el-select + 1 个普通 input，绝不能再出现「姓名」输入框
+    // 页面结构：0 个 el-select、2 个 input（账号 + 密码）、绝不能再出现「姓名」输入框。
+    // 2026-10-23 把两级下拉整个拆掉了 —— 那两套下拉的数据要跨服务（question 服务）拿，
+    // 接口长期 404/空列表，下拉一直是空的。现在登录只管账号密码，问卷去下一页选。
     const shape = await evalJs(`(function(){
       return {
         selects: document.querySelectorAll('.el-select').length,
         inputs: document.querySelectorAll('input').length,
         placeholders: Array.prototype.map.call(document.querySelectorAll('input'), function(i){ return i.placeholder }),
-        title: (document.querySelector('.title')||{}).textContent
+        title: (document.querySelector('.title')||{}).textContent,
+        btn: (document.querySelector('.submit')||{}).innerText
       }
     })()`)
     log.push('shape=' + JSON.stringify(shape))
-    check(shape && shape.selects === 2, '登录页有 2 个下拉（身份 / 问卷）', JSON.stringify(shape))
+    check(shape && shape.selects === 0, '登录页已无下拉（两级联动已拆除）', JSON.stringify(shape))
+    check(shape && shape.inputs === 2, '登录页恰有 2 个输入框（账号 + 密码）', JSON.stringify(shape && shape.inputs))
     check(shape && !shape.placeholders.join('|').includes('姓名'), '姓名输入框已移除')
-    check(shape && shape.placeholders.join('|').includes('密码'), '登录页有密码框（答卷端改为账号+密码）', JSON.stringify(shape && shape.placeholders))
+    check(shape && shape.placeholders.join('|').indexOf('密码') >= 0, '登录页有密码框（答卷端改为账号+密码）', JSON.stringify(shape && shape.placeholders))
+    check(shape && shape.btn && shape.btn.indexOf('进入问卷') >= 0, '登录按钮文案为「进入问卷」', shape && shape.btn)
 
-    // ── ② 打开第一个下拉，数选项个数（应为 7 组）
-    await evalJs(`document.querySelectorAll('.el-select .el-input__inner')[0].click()`)
-    await sleep(700)
-    const groups = await evalJs(`(function(){
-      var dds = document.querySelectorAll('.el-select-dropdown');
-      var vis = null;
-      for (var i=0;i<dds.length;i++){ if (getComputedStyle(dds[i]).display !== 'none') { vis = dds[i]; break } }
-      if (!vis) return null;
-      return Array.prototype.map.call(vis.querySelectorAll('.el-select-dropdown__item'), function(li){
-        return li.textContent.trim();
-      });
-    })()`)
-    log.push('groups=' + JSON.stringify(groups))
-    check(groups && groups.length === 7, '一级下拉 7 组，来自后端实时聚合', JSON.stringify(groups))
-    // ⚠️ 选项文本直接来自 exam_role.name，是「小学学生 / 初中学生」不是「小学生 / 初中生」。
-    // 改名后这里要是没跟着改，下面的点击会静默找不到目标，后面的断言全变成假失败。
-    check(groups && groups.indexOf('小学学生') >= 0 && groups.indexOf('初中学生') >= 0, '含「小学学生 / 初中学生」学段')
-    await shot('2.2-exam-login-groups.png')
-
-    // ── ③ 点「初中学生」（gy001_s01 是八年级，属于初中），看二级下拉是否只剩该组问卷
-    await evalJs(`(function(){
-      var dds = document.querySelectorAll('.el-select-dropdown');
-      var vis = null;
-      for (var i=0;i<dds.length;i++){ if (getComputedStyle(dds[i]).display !== 'none') { vis = dds[i]; break } }
-      var items = vis.querySelectorAll('.el-select-dropdown__item');
-      for (var j=0;j<items.length;j++){
-        if (items[j].textContent.trim() === '初中学生') { items[j].click(); return 'clicked' }
-      }
-      return 'not found'
-    })()`)
-    await sleep(800)
-
-    await evalJs(`document.querySelectorAll('.el-select .el-input__inner')[1].click()`)
-    await sleep(700)
-    const quizzes = await evalJs(`(function(){
-      var dds = document.querySelectorAll('.el-select-dropdown');
-      var vis = null;
-      for (var i=0;i<dds.length;i++){ if (getComputedStyle(dds[i]).display !== 'none') { vis = dds[i]; break } }
-      if (!vis) return null;
-      return Array.prototype.map.call(vis.querySelectorAll('.el-select-dropdown__item'), function(li){
-        return li.textContent.trim();
-      });
-    })()`)
-    log.push('quizzes(初中生)=' + JSON.stringify(quizzes))
-    check(quizzes && quizzes.length === 2, '选「初中生」后二级只出该组 2 套问卷', JSON.stringify(quizzes))
-    check(quizzes && quizzes.indexOf('小学学生问卷') < 0, '切换身份后上一组问卷已消失（联动生效）', JSON.stringify(quizzes))
-    await shot('2.2-exam-login-quizzes.png')
-
-    // ── ④ 选第二套问卷（初中体育与心理问卷，故意不选第一项，验证能选中非默认项）
-    await evalJs(`(function(){
-      var dds = document.querySelectorAll('.el-select-dropdown');
-      var vis = null;
-      for (var i=0;i<dds.length;i++){ if (getComputedStyle(dds[i]).display !== 'none') { vis = dds[i]; break } }
-      var items = vis.querySelectorAll('.el-select-dropdown__item');
-      if (items.length < 2) return 'too few';
-      items[1].click();
-      return items[1].textContent.trim();
-    })()`)
-    await sleep(700)
-
-    // ── ⑤ 输入账号
-    const acc = await evalJs(`(function(){
-      var inputs = document.querySelectorAll('input');
-      var target = null;
-      for (var i=0;i<inputs.length;i++){
-        if (inputs[i].placeholder && inputs[i].placeholder.indexOf('学号') >= 0) { target = inputs[i]; break }
-      }
-      if (!target) return 'no input, placeholders=' + Array.prototype.map.call(inputs, function(x){return x.placeholder}).join('|');
+    // ── ② 填账号 + 密码 → 点「进入问卷」→ 应跳到「选择问卷」页
+    // 2026-10-23：不再把问卷选在登录页，登录成功一律落到 /questionnaires，
+    // 直接进答题页会因为「会话里还没有 questionnaireId」而被守卫弹回。
+    // 账号框的 placeholder 现在没有固定文案（accountPlaceholder 未设值），
+    // 改用「不是 password 的那个 input」来认账号，比靠占位符稳。
+    const filled = await evalJs(`(function(){
+      var ins = document.querySelectorAll('input');
       var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-      setter.call(target, 'gy001_s01');
-      target.dispatchEvent(new Event('input', { bubbles: true }));
-      return 'ok:' + target.placeholder;
-    })()`)
-    log.push('account input: ' + acc)
-    check(typeof acc === 'string' && acc.indexOf('ok') === 0, '账号框提示语随身份变为「学号」', acc)
-
-    // ── ⑤b 输入密码（2026-10-20 新增：答卷端改成「账号 + 密码」）
-    //     测试名单的初始密码统一 123456（sql/schema.sql 第三部分明文写入）。
-    //     后端是懒加密：第一次登录成功时把明文升级成 BCrypt 写回，
-    //     所以这条用例对「库里还是明文」和「已被升级成密文」两种状态都成立。
-    const pwd = await evalJs(`(function(){
-      var inputs = document.querySelectorAll('input');
-      var target = null;
-      for (var i=0;i<inputs.length;i++){
-        if (inputs[i].placeholder && inputs[i].placeholder.indexOf('密码') >= 0) { target = inputs[i]; break }
+      var acc = null, pwd = null;
+      for (var i=0;i<ins.length;i++){
+        if (ins[i].type === 'password') pwd = ins[i];
+        else if (!acc) acc = ins[i];
       }
-      if (!target) return 'no password input, placeholders=' + Array.prototype.map.call(inputs, function(x){return x.placeholder}).join('|');
-      var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-      setter.call(target, '123456');
-      target.dispatchEvent(new Event('input', { bubbles: true }));
-      return 'ok:' + target.placeholder;
+      if (!acc || !pwd) return 'missing-input, types=' + Array.prototype.map.call(ins, function(x){return x.type}).join('|');
+      setter.call(acc, 'gy001_s01');
+      acc.dispatchEvent(new Event('input', { bubbles: true }));
+      setter.call(pwd, '123456');
+      pwd.dispatchEvent(new Event('input', { bubbles: true }));
+      return 'filled';
     })()`)
-    log.push('password input: ' + pwd)
-    check(typeof pwd === 'string' && pwd.indexOf('ok') === 0, '密码框已填入初始密码 123456', pwd)
+    log.push('filled=' + filled)
+    check(filled === 'filled', '账号 + 密码已填入', filled)
     await shot('2.2-exam-login-filled.png')
 
-    // ── ⑥ 提交，看是否进首页并显示问卷名
     await evalJs(`document.querySelector('.submit').click()`)
     await sleep(3000)
 
-    const home = await evalJs(`(function(){
-      return {
-        url: location.pathname,
-        body: document.body.innerText.replace(/\\s+/g,' ').slice(0, 500)
-      }
-    })()`)
-    log.push('home=' + JSON.stringify(home))
-    check(home && home.url !== '/login', '登录成功并离开登录页', JSON.stringify(home && home.url))
-    check(home && home.body.indexOf('初中体育与心理问卷') >= 0, '首页显示所选问卷名（test22）', home && home.body.slice(0, 300))
-    await shot('2.2-exam-home.png')
-
-    // ── ⑦ 刷新页面，验证 /exam/me 能把身份和问卷名一起补回来
-    await send('Page.navigate', { url: BASE + '/' })
-    await sleep(3000)
-    const afterReload = await evalJs(`document.body.innerText.replace(/\\s+/g,' ').slice(0, 400)`)
-    log.push('afterReload=' + afterReload)
-    check(afterReload && afterReload.indexOf('初中体育与心理问卷') >= 0, '刷新后 quizName 仍在（会话恢复正常）', afterReload && afterReload.slice(0, 200))
-
-    // ── ⑧ 安全边界：选小学问卷却用初中账号（gy001_s01），必须被后端拒绝并留在登录页。
-    //     注意后端判的是「账号自己的角色」而不是页面上选了哪个身份 ——
-    //     改请求体的 questionnaireId 绕不过去，这道闸在服务端。
-    await evalJs('localStorage.clear()')
-    await send('Page.navigate', { url: BASE + '/login' })
-    await sleep(2500)
-    await evalJs(`document.querySelectorAll('.el-select .el-input__inner')[0].click()`)
-    await sleep(600)
-    await evalJs(`(function(){
-      var dds = document.querySelectorAll('.el-select-dropdown');
-      var vis = null;
-      for (var i=0;i<dds.length;i++){ if (getComputedStyle(dds[i]).display !== 'none') { vis = dds[i]; break } }
-      var items = vis.querySelectorAll('.el-select-dropdown__item');
-      for (var j=0;j<items.length;j++){ if (items[j].textContent.trim() === '小学学生') { items[j].click(); return 1 } }
-    })()`)
-    await sleep(700)
-    await evalJs(`document.querySelectorAll('.el-select .el-input__inner')[1].click()`)
-    await sleep(600)
-    await evalJs(`(function(){
-      var dds = document.querySelectorAll('.el-select-dropdown');
-      var vis = null;
-      for (var i=0;i<dds.length;i++){ if (getComputedStyle(dds[i]).display !== 'none') { vis = dds[i]; break } }
-      var items = vis.querySelectorAll('.el-select-dropdown__item');
-      if (items.length) items[0].click();
-    })()`)
-    await sleep(600)
-    await evalJs(`(function(){
-      var inputs = document.querySelectorAll('input');
-      var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-      for (var i=0;i<inputs.length;i++){
-        if (inputs[i].placeholder && inputs[i].placeholder.indexOf('学号') >= 0) {
-          setter.call(inputs[i], 'gy001_s01');
-          inputs[i].dispatchEvent(new Event('input', { bubbles: true }));
-          return 1;
-        }
-      }
-    })()`)
-    // 密码也要填：这里要验证的是「身份不符」被拒，
-    // 如果密码空着，后端会先按「账号或密码错误」拒掉，测的就不是这回事了。
-    await evalJs(`(function(){
-      var inputs = document.querySelectorAll('input');
-      var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-      for (var i=0;i<inputs.length;i++){
-        if (inputs[i].placeholder && inputs[i].placeholder.indexOf('密码') >= 0) {
-          setter.call(inputs[i], '123456');
-          inputs[i].dispatchEvent(new Event('input', { bubbles: true }));
-          return 1;
-        }
-      }
-    })()`)
-    await sleep(400)
-    await evalJs(`document.querySelector('.submit').click()`)
-    await sleep(2500)
-    const rejected = await evalJs(`(function(){
+    const afterLogin = await evalJs(`(function(){
       return { url: location.pathname, body: document.body.innerText.replace(/\\s+/g,' ').slice(0, 400) }
     })()`)
-    log.push('crossStage=' + JSON.stringify(rejected))
-    check(rejected && rejected.url === '/login', '跨学段登录被拒，仍停在登录页', JSON.stringify(rejected && rejected.url))
-    // 提示文案是「你的身份不能填写这套问卷，请重新选择」，旧断言里的「不符」已经不存在了
-    check(rejected && rejected.body.indexOf('不能填写') >= 0, '给出了「身份不能填写这套问卷」的明确提示', rejected && rejected.body.slice(-120))
-    await shot('2.2-exam-login-rejected.png')
+    log.push('afterLogin=' + JSON.stringify(afterLogin))
+    check(afterLogin && afterLogin.url === '/questionnaires', '登录成功跳到 /questionnaires（而非答题页）', JSON.stringify(afterLogin && afterLogin.url))
+    await shot('2.2-exam-login-groups.png')
+
+    // 列表是登录后异步拉取的，等一会儿再读，避免读到空列表误判
+    await sleep(1500)
+
+    // ── ③ 「选择问卷」页断言
+    const picker = await evalJs(`(function(){
+      return {
+        title: (document.querySelector('.card-title')||{}).innerText,
+        items: document.querySelectorAll('.item').length,
+        titles: Array.prototype.map.call(document.querySelectorAll('.item-title'), function(s){ return s.textContent.trim() }),
+        roles: Array.prototype.map.call(document.querySelectorAll('.item-role'), function(s){ return s.textContent.trim() }),
+        btn: (document.querySelector('.submit')||{}).innerText
+      }
+    })()`)
+    log.push('picker=' + JSON.stringify(picker))
+    check(picker && picker.title === '选择本次要填写的问卷', '选择问卷页标题正确', JSON.stringify(picker && picker.title))
+    // gy001_s01 是初中学生，可答 2 套（questionnaireId 3 和 4）
+    check(picker && picker.items === 2, '初中学生 gy001_s01 可答 2 套问卷', JSON.stringify(picker && picker.items))
+    // 问卷名要 question 服务提供、当前没接上 → 降级成「问卷 #id」。
+    // 这里只断言形如「问卷 #数字」，不绑定具体中文名（那是未来才有的）。
+    check(picker && picker.titles.length === 2 && picker.titles.every(function(t){ return /^问卷 #\\d+$/.test(t) }), '问卷显示为「问卷 #id」降级形式', JSON.stringify(picker && picker.titles))
+    check(picker && picker.roles.some(function(r){ return r.indexOf('初中学生') >= 0 }), '角色名「初中学生」有显示', JSON.stringify(picker && picker.roles))
+    check(picker && picker.btn && picker.btn.indexOf('开始答题') >= 0, '开始答题按钮存在', picker && picker.btn)
+
+    // ── ④ 选中第一套 → 点「开始答题」→ 跳到答题页，且 /exam/me 回显 questionnaireId
+    // 点 .item（el-radio 的 label）即选中该问卷；el-radio 是受控组件，
+    // 直接改 DOM 不触发 v-model，selectedId 仍是 null，按钮 .submit 的
+    // :disabled="!selectedId" 不会解开，点了没反应 —— 必须真实点击。
+    await evalJs(`document.querySelectorAll('.item')[0].click()`)
+    await sleep(600)
+    await evalJs(`document.querySelector('.submit').click()`)
+    await sleep(3000)
+
+    const afterStart = await evalJs(`(function(){
+      return { url: location.pathname, body: document.body.innerText.replace(/\\s+/g,' ').slice(0, 300) }
+    })()`)
+    log.push('afterStart=' + JSON.stringify(afterStart))
+    check(afterStart && afterStart.url === '/', '选完卷跳到答题页 /', JSON.stringify(afterStart && afterStart.url))
+    await shot('2.2-exam-home.png')
+
+    // 直接打 /api/exam/me，用 localStorage 里的 token 带 Authorization，
+    // 验证后端会话里确实写入了 questionnaireId（选卷这道关的核心目的）。
+    // 后端包成 { code:0, data:{...} }，data 里才有 questionnaireId。
+    const me = await evalJs(`(async function(){
+      var t = localStorage.getItem('survey_token');
+      if (!t) return 'NO-TOKEN';
+      var r = await fetch('/api/exam/me', { headers: { Authorization: 'Bearer ' + t }, credentials: 'same-origin' });
+      if (!r.ok) return 'HTTP ' + r.status;
+      var j = await r.json();
+      var d = (j && j.data) ? j.data : j;
+      return JSON.stringify(d);
+    })()`)
+    log.push('me=' + me)
+    check(me && me !== 'NO-TOKEN' && /"questionnaireId"\\s*:\\s*\\d+/.test(me), 'GET /exam/me 回显 questionnaireId', me)
   } catch (e) {
     bad.push('ERROR ' + (e && e.stack || e))
   } finally {
     if (proc && proc.pid) {
-      try { execSync('taskkill /PID ' + proc.pid + ' /T /F', { stdio: 'ignore' }) } catch (e) {}
+      try { execSync('taskkill /PID ' + proc.pid + '/T /F', { stdio: 'ignore' }) } catch (e) {}
     }
     const summary = [
       '=== RESULT: ' + ok.length + ' passed, ' + bad.length + ' failed ===',
