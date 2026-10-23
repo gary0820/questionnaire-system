@@ -3,6 +3,7 @@ package com.guizhou.survey.exam.api.vo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -25,7 +26,7 @@ public class AnswerPageVO {
      * 一次提交的基础信息，保留同一答卷者的全部提交记录。
      */
     @Data
-    @AllArgsConstructor
+    @NoArgsConstructor
     @Schema(description = "答题记录：一行代表一次提交")
     public static class Item {
 
@@ -40,5 +41,35 @@ public class AnswerPageVO {
 
         @Schema(description = "提交时间", example = "2026-10-22 20:00:00")
         private LocalDateTime createTime;
+
+        @Schema(description = "账号")
+        private String account;
+
+        @Schema(description = "姓名")
+        private String name;
+
+        @Schema(description = "学校")
+        private String schoolName;
+
+        @Schema(description = "地区")
+        private String regionName;
+
+        @Schema(description = "问卷名称")
+        private String questionnaireName;
+
+        @Schema(description = "第几次提交")
+        private Integer submitCount;
+
+        @Schema(description = "已答题数")
+        private Integer answeredCount;
+
+        public Item(Long id, Long userId,
+                    Integer questionnaireId,
+                    LocalDateTime createTime) {
+            this.id = id;
+            this.userId = userId;
+            this.questionnaireId = questionnaireId;
+            this.createTime = createTime;
+        }
     }
 }

@@ -27,6 +27,15 @@ public class AnswerPageRequestDTO {
     @Schema(description = "答卷者 ID，精确匹配；不传 = 不限")
     private Long userId;
 
+    @Schema(description = "答卷者姓名，模糊匹配；空白 = 不限")
+    private String realName;
+
+    @Schema(description = "市/州，精确匹配；空白 = 不限")
+    private String city;
+
+    @Schema(description = "区县，精确匹配；空白 = 不限")
+    private String county;
+
     @Schema(description = "问卷 ID，精确匹配；不传 = 不限")
     private Integer questionnaireId;
 }
