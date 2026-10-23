@@ -1,0 +1,39 @@
+package com.guizhou.survey.exam.controller;
+
+import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
+import com.guizhou.survey.exam.api.vo.AnswerPageVO;
+import com.guizhou.survey.exam.service.AdminAnswerService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 管理端答题记录查询接口，仅管理员可查询已提交记录。
+ */
+@RestController
+@RequestMapping("/api/exam/answer")
+@RequiredArgsConstructor
+@Tag(name = "答题记录管理", description = "已提交答题记录分页查询，仅管理员")
+public class AdminAnswerController {
+
+    private final AdminAnswerService adminAnswerService;
+
+    /**
+     * 按答卷者和问卷精确筛选提交记录，未传筛选条件时查询全部提交。
+     *
+     * @param query 分页参数与可选筛选条件
+     * @return 统一包装的分页结果
+     */
+    @GetMapping("/page")
+    @Operation(summary = "答题记录分页查询",
+            description = "仅 admin；保留全部提交，按提交时间倒序、记录 ID 倒序排列，不返回整卷答案")
+    public Result<AnswerPageVO> page(@Valid @ParameterObject AnswerPageRequestDTO query) {
+        return Result.ok(adminAnswerService.page(query));
+    }
+}

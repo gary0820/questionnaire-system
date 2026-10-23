@@ -1,0 +1,32 @@
+package com.guizhou.survey.exam.api.dto;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import lombok.Data;
+
+/**
+ * 管理端答题记录分页查询入参。
+ */
+@Data
+@Schema(description = "管理端答题记录分页查询入参")
+public class AnswerPageRequestDTO {
+
+    @Schema(description = "页码，从 1 开始", example = "1", defaultValue = "1")
+    @NotNull(message = "page 不能为空")
+    @Min(value = 1, message = "page 最小为 1")
+    private Integer page = 1;
+
+    @Schema(description = "每页条数，范围 1~200", example = "10", defaultValue = "10")
+    @NotNull(message = "size 不能为空")
+    @Min(value = 1, message = "size 最小为 1")
+    @Max(value = 200, message = "size 最大为 200")
+    private Integer size = 10;
+
+    @Schema(description = "答卷者 ID，精确匹配；不传 = 不限")
+    private Long userId;
+
+    @Schema(description = "问卷 ID，精确匹配；不传 = 不限")
+    private Integer questionnaireId;
+}
