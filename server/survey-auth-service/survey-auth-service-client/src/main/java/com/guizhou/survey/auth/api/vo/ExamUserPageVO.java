@@ -30,7 +30,7 @@ public class ExamUserPageVO {
     /**
      * 名单行：一个答卷者的档案。
      *
-     * <p>用内部类而不是单独文件：只被这个 VO 用，项目里 {@code ExamQuestionnaireGroupVO.Item}
+     * <p>用内部类而不是单独文件：只被这个 VO 用，项目里 {@code ExamUserPageVO.Item}
      * 也是这个写法（只被一处用的类型不单独开文件）。
      *
      * <p>⛔ 没有 password 字段 —— VO 是唯一会流到前端的结构，

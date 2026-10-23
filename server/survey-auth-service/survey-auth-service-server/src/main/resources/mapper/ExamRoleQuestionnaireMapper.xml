@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  角色 × 问卷映射的多表查询。
+
+  为什么这个查询手写 XML 而不是用 MP 拼：
+  ① 它 JOIN 了 exam_role（角色字典）—— SQL 里一旦出现第二张表就写在 XML 里，
+     这是项目规约（见 ExamUserMapper 同款做法）；
+ ② 更重要的是「角色 → 问卷」的分组在 SQL 里一次做完，
+     省掉原来「查角色 → 查映射 → 内存里分组 → 再查问卷名」的四步往返。
+
+  ⚠️ 本文件只碰 auth 自己的两张表（exam_role + exam_role_questionnaire，都在 survey_auth 库）。
+  questionnaire 表在 survey_question 库，属 question 服务，auth 不连它、也不写它 ——
+  问卷名称由前端从 question 服务的接口拿，这里只给 id。
+-->
+<mapper namespace="com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper">
+
+    <!--
+      显式 resultMap，不靠全局 map-underscore-to-camel-case：
+      开发/生产两套 Nacos 配置各有一份 mybatis-plus 设置，靠全局开关就得祈祷两边都打开。
+
+      注意 type 是内部类，MyBatis 用 $ 而不是 . 分隔外部类与内部类。
+    -->
+    <resultMap id="RoleQuestionnaireMap" type="com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO$Item">
+        <id column="role_id" property="roleId"/>
+        <id column="questionnaire_id" property="questionnaireId"/>
+        <result column="role_code" property="roleCode"/>
+        <result column="role_name" property="roleName"/>
+    </resultMap>
+
+    <!--
+      某个角色挂了哪些问卷。
+
+      JOIN exam_role 是为了带出角色的 code / name ——
+      「选择问卷」页上要显示「小学学生 · 小学学生问卷」这样的标题，
+      角色名从 exam_role.name 取，不在前端写死映射表（后台加角色不用发版）。
+
+      排序：role.sort_no（角色在一级菜单里的顺序）→ 映射的 questionnaire_id。
+      questionnaire 自己的 sort_no / name 在另一张表（question 服务的库），
+      这里排不了，也不需要 —— 前端拿到问卷名后可以自己按 name 排，
+      或者等 question 服务提供带 sort_no 的接口再按它排。
+
+      为什么要 LEFT JOIN exam_role：
+      exam_role_questionnaire.role_id 没有物理外键，万一角色被删了、
+      映射还留着，这里仍要返回这一行（roleCode/roleName 为 null）——
+      管理员能看见「有个坏映射」，而不是这条记录凭空消失。
+      反过来 INNER JOIN 会让坏数据彻底看不见。
+    -->
+    <select id="selectByRoleId" resultMap="RoleQuestionnaireMap">
+        SELECT m.role_id,
+               m.questionnaire_id,
+               r.code AS role_code,
+               r.name AS role_name
+        FROM exam_role_questionnaire m
+        LEFT JOIN exam_role r ON r.id = m.role_id
+        WHERE m.role_id = #{roleId}
+        ORDER BY r.sort_no, m.questionnaire_id
+    </select>
+
+    <!--
+      某个角色 + 某套卷是否在映射清单里 —— 登录后「选卷」这一步的校验闸。
+
+      存在性检查用 EXISTS 而不是 COUNT(*)：
+      COUNT 要扫完所有匹配行，而 EXISTS 命中第一行就返回。
+      映射表很小（十几行），两者差别可忽略，但 EXISTS 的语义更准 ——
+      我们要的是「在不在」，不是「有几条」。
+
+      同样用 LEFT JOIN exam_role 而不是 JOIN：
+      role 那一侧的数据不影响「这套装不装在这条映射上」这个判断，
+      也不该因为 role 行缺失就让映射凭空消失。
+    -->
+    <select id="existsMapping" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1
+            FROM exam_role_questionnaire m
+            LEFT JOIN exam_role r ON r.id = m.role_id
+            WHERE m.role_id = #{roleId}
+              AND m.questionnaire_id = #{questionnaireId}
+        )
+    </select>
+
+</mapper>

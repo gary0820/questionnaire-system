@@ -9,11 +9,10 @@ import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
-import com.guizhou.survey.auth.api.vo.ExamQuestionnaireGroupVO;
+import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.entity.ExamRole;
-import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
 import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
@@ -55,30 +54,12 @@ import java.util.Objects;
  * 分页一旦掺进多表关联，SQL 交给插件去拼就不受控了，出问题只能猜它生成了什么。
  * 代价是分页参数的安全边界要自己兜住（见 {@link #MAX_PAGE_SIZE}）。
  *
- * <h3>⚠️ 2026-10-22：已摘除对 question 服务的全部调用</h3>
- * 原因：question 是另一个人的服务，auth 不应依赖它尚未交付的接口。
- * 因此现在本服务只用自己拥有的三张表：
+ * <p>本服务只用自己拥有的三张表：
  * {@code exam_user}（答卷者）、{@code exam_role}（角色）、
  * {@code exam_role_questionnaire}（角色×问卷映射）。
- *
- * <p>被摘掉的三处，以及摘掉后的降级行为：
- * <ul>
- *   <li>登录页级联（{@link #groups()}）：原来要 question 的「已发布问卷清单」才知道
- *       每套卷叫什么、发布没。现在没有数据源，<b>整个方法返回空列表</b> ——
- *       前端表现为「暂无可用问卷」，登录页暂时无法选卷。
- *       恢复方式：question 提供 <code>GET /inner/questionnaire/published</code> 后，
- *       照 git 历史里本方法的原实现接回（只需再过滤一次 status=1）。</li>
- *   <li>登录校验：原来要问 question「这套卷是否存在且已发布」。现在只保留
- *       <b>本地能判的那道闸</b> —— 这套卷在不在你这个角色的映射清单里
- *       （{@code exam_role_questionnaire}）。"已发布"这一条只能等 question 提供，
- *       <b>当前不校验</b>，意味着理论上能答到一套草稿卷 —— 恢复前别对外放量。</li>
- *   <li>档案回显（{@link #profile()}）：原来要 question 的问卷名。现在直接给 null，
- *       前端原有降级逻辑会显示「问卷 #id」，会话本身不受影响。</li>
- * </ul>
- *
- * <p>⛔ 恢复时不要原地改回来：先把 question 的 {@code QuestionClient} 契约拿回来，
- * 再在 auth-server 的 pom 里加回 {@code survey-question-service-client} 依赖，
- * 并恢复 {@code AuthConfig} 上的 {@code @EnableFeignClients} 扫描包。
+ * 问卷名与发布状态在 {@code survey_question} 库，属 question 服务，
+ * auth 连不到 —— 选卷页要显示中文名得等 question 提供
+ * {@code POST /inner/questionnaire/names}（见 {@code docs/需要question服务提供的接口.md}）。
  */
 @Slf4j
 @Service
@@ -132,25 +113,69 @@ public class ExamUserServiceImpl implements ExamUserService {
     // ==================================================================================
 
     // ------------------------------------------------------------------
-    // 登录页两级下拉
+    // 登录后的「选择问卷」
+    //
+    // 流程：登录页只填账号密码 → 登录 → 进「选择问卷」页 → 这一页查可答的卷。
+    // 「可答的卷」= exam_role_questionnaire 里我这个角色挂了哪些（auth 自己的表），
+    // 走 XML 的两表 JOIN 一次查完。问卷名不在这张表上，由前端向 question 服务取。
     // ------------------------------------------------------------------
 
     @Override
-    public List<ExamQuestionnaireGroupVO> groups() {
-        // ⚠️ 2026-10-22：原实现会先查启用的角色 + 角色×问卷映射，再调 question 的
-        // GET /inner/questionnaire/published 拿「每套卷叫什么、发布没」，最后按角色分组。
-        // question 那部分代码已随该服务一并移除（不碰别人的服务），
-        // 于是没有任何地方能回答「这套卷叫什么、是不是已发布」。
-        //
-        // 为什么返回空列表，而不是拿映射表里的 id 拼一个「问卷 #3」：
-        //   ① 名字是假的，学生会看到一个系统里并不存在的称呼；
-        //   ② 更要紧的是 status 判不了 —— 草稿卷、已归档卷都会出现在下拉里，
-        //      后台录题录到一半学生就能选到，这是最典型的上线事故。
-        // 空列表至少是「诚实且安全」的降级：前端显示「暂无可用问卷」。
-        //
-        // 恢复：question 提供 /inner/questionnaire/published 后，
-        // 参照 git 历史（415c168 之前那一版）把原实现接回来，只是把 Feign 换回来。
-        return List.of();
+    public List<ExamRoleQuestionnaireVO.Item> listMyQuestionnaires() {
+        LoginUser current = requireExaminee();
+
+        // 角色 id 从会话里取 —— 登录那一刻定下的身份，不该由前端传。
+        // 前端传角色 id 的话，改一下参数就能看到别的角色挂了哪些卷。
+        ExamUser person = examUserMapper.selectById(current.getUserId());
+        if (person == null) {
+            throw new BizException(ResultCode.UNAUTHORIZED, "登录已失效，请重新登录");
+        }
+
+        // 角色被停用 / 被删：不给清单，让前端回登录页重新走一遍。
+        // 继续给清单的话，用户会选到一套卷然后在交卷时被拒，体验更差。
+        ExamRole role = findEnabledRole(person.getRoleId());
+        if (role == null) {
+            throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
+        }
+
+        // 走 XML 的多表查询：exam_role_questionnaire JOIN exam_role，
+        // 一次把「角色 + 卷」取回来，省掉「先查角色再查映射再在内存里分组」三步。
+        return roleQuizMapper.selectByRoleId(role.getId());
+    }
+
+    @Override
+    public Integer selectQuestionnaire(String token, Integer questionnaireId) {
+        LoginUser current = requireExaminee();
+
+        if (questionnaireId == null) {
+            throw new BizException(ResultCode.BIZ_ERROR, "请选择问卷");
+        }
+
+        ExamUser person = examUserMapper.selectById(current.getUserId());
+        if (person == null) {
+            throw new BizException(ResultCode.UNAUTHORIZED, "登录已失效，请重新登录");
+        }
+
+        ExamRole role = findEnabledRole(person.getRoleId());
+        if (role == null) {
+            throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
+        }
+
+        // ★ 唯一的身份闸：这套卷在不在你这个角色的清单里。
+        //   没有它，改一下请求里的 questionnaireId 就能用学生账号把教师卷答掉，
+        //   后台按角色统计的数据直接报废。学段已写进角色码（student_primary），
+        //   小学学生这个角色根本挂不上初中卷，不需要再单独判学段。
+        if (!roleQuizMapper.existsMapping(role.getId(), questionnaireId)) {
+            throw new BizException(ResultCode.FORBIDDEN, "你的身份不能填写这套问卷，请重新选择");
+        }
+
+        // 选定的卷写回会话：之后的答题、交卷都以它为准。
+        // 只改会话不落库 —— 「这次选哪套」是这一次会话的事，
+        // 落库就成了"这人固定答这套卷"，跟"一个角色可挂多套卷"的设计冲突。
+        current.setQuestionnaireId(questionnaireId);
+        writeSession(token, current);
+
+        return questionnaireId;
     }
 
     // ------------------------------------------------------------------
@@ -183,23 +208,9 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
         }
 
-        // ⚠️ 2026-10-22：原来这里会调 question 的 /inner/questionnaire/brief 确认
-        // 「这套卷存在且已发布」。该服务里的这部分代码已移除，这一条当前无法校验。
-        // 影响：只要这套卷在本角色的映射里（下面那道闸），即使它在后台还是草稿状态
-        // 也能登进来答。恢复前不要对外放量；恢复方式见类注释。
-        Integer questionnaireId = request.getQuestionnaireId();
-
-        // ★ 唯一的身份闸：这套卷在不在你这个角色的清单里。
-        //   没有它，改一下请求里的 questionnaireId 就能用学生账号把教师卷答掉，
-        //   后台按角色统计的数据直接报废。学段已写进角色码（student_primary），
-        //   小学学生这个角色根本挂不上初中卷，不需要再单独判学段。
-        Long mapped = roleQuizMapper.selectCount(
-                new LambdaQueryWrapper<ExamRoleQuestionnaire>()
-                        .eq(ExamRoleQuestionnaire::getRoleId, role.getId())
-                        .eq(ExamRoleQuestionnaire::getQuestionnaireId, questionnaireId));
-        if (mapped == null || mapped == 0) {
-            throw new BizException(ResultCode.FORBIDDEN, "你的身份不能填写这套问卷，请重新选择");
-        }
+        // 登录只负责验明身份，不选卷。
+        // 会话里 questionnaireId 恒为 null，等用户在「选择问卷」页选完，
+        // 由 selectQuestionnaire() 校验并写回会话（那才是"卷在不在你角色的清单里"这道闸）。
 
         String token = jwtUtils.generate(person.getId(), person.getUsername(), Roles.EXAMINEE);
 
@@ -209,26 +220,14 @@ public class ExamUserServiceImpl implements ExamUserService {
                 .realName(person.getRealName())
                 .role(Roles.EXAMINEE)
                 .roleCode(role.getCode())
-                // 存「这次选了哪套」—— 一个角色可以挂多套卷，人在登录页自己挑
-                .questionnaireId(questionnaireId)
                 .build();
 
-        // 会话格式与后台登录完全一致（key / value / TTL 三件套），
-        // 网关只按 LoginUser 解析一次，不区分是哪种登录。
-        try {
-            redis.opsForValue().set(RedisKeys.token(token),
-                    objectMapper.writeValueAsString(session),
-                    Duration.ofMillis(jwtUtils.getExpireMillis()));
-        } catch (JsonProcessingException e) {
-            log.error("[答卷端登录] 会话序列化失败 userId={}", session.getUserId(), e);
-            throw new BizException(ResultCode.SERVER_ERROR, "登录失败，请稍后重试");
-        }
+        writeSession(token, session);
 
-        log.info("[答卷端登录成功] username={} roleCode={} questionnaireId={}",
-                person.getUsername(), role.getCode(), questionnaireId);
+        log.info("[答卷端登录成功] username={} roleCode={}", person.getUsername(), role.getCode());
 
         return new ExamLoginVO(token, person.getId(), person.getUsername(), person.getRealName(),
-                role.getCode(), role.getName(), questionnaireId, null,
+                role.getCode(), role.getName(), null, null,
                 person.getSchoolName(), person.getGrade());
     }
 
@@ -256,8 +255,7 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.UNAUTHORIZED, "登录已失效，请重新登录");
         }
 
-        // ⚠️ 2026-10-22：原来这里要问 question 拿问卷名（后台改名后学生刷新能立刻看到新名字）。
-        // 该服务那部分代码已移除，现在直接给 null —— 前端原有降级逻辑会显示「问卷 #id」。
+        // 问卷名在 question 服务的库里，auth 拿不到，先给 null（前端降级显示「问卷 #id」）。
         // 会话本身是有效的，不该因为显示不出一个标题就把人踢回登录页。
         String questionnaireName = null;
 
@@ -290,6 +288,44 @@ public class ExamUserServiceImpl implements ExamUserService {
     // ------------------------------------------------------------------
     // 用户端的私有工具
     // ------------------------------------------------------------------
+
+    /**
+     * 把会话写进 Redis。
+     *
+     * <p>格式与后台登录完全一致（key / value / TTL 三件套），
+     * 网关只按 LoginUser 解析一次，不区分是哪种登录。
+     *
+     * <p>登录和「选卷」两处都要写，所以抽出来 —— 只调两次但逻辑一模一样，
+     * 复制两份的话改 TTL 时只改一处，另一处就成了 bug。
+     *
+     * @param token   会话对应的 token（Redis key 由它算出来）
+     * @param session 要存的会话快照
+     */
+    private void writeSession(String token, LoginUser session) {
+        try {
+            redis.opsForValue().set(RedisKeys.token(token),
+                    objectMapper.writeValueAsString(session),
+                    Duration.ofMillis(jwtUtils.getExpireMillis()));
+        } catch (JsonProcessingException e) {
+            log.error("[答卷端] 会话序列化失败 userId={}", session.getUserId(), e);
+            throw new BizException(ResultCode.SERVER_ERROR, "登录失败，请稍后重试");
+        }
+    }
+
+    /**
+     * 取当前会话，并确认它是答卷端身份。
+     *
+     * <p>⚠️ 角色判断一个字都不能省 —— 理由不是「两种角色会重号」，而是端隔离：
+     * 答卷端和后台共用同一套 JWT + 同一个网关，只靠 token 里的 role 区分身份。
+     * 管理员（或任何非答卷 token）打这些接口，不该拿到学生档案。
+     */
+    private LoginUser requireExaminee() {
+        LoginUser current = UserContext.require();
+        if (!Roles.EXAMINEE.equals(current.getRole())) {
+            throw new BizException(ResultCode.FORBIDDEN, "当前登录不是答卷账号");
+        }
+        return current;
+    }
 
     /**
      * 校验密码 —— 懒加密的实现就在这里。

@@ -8,9 +8,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 /**
  * auth 服务的局部配置。
  *
- * <p><b>⚠️ 2026-10-22：原本这里挂着 {@code @EnableFeignClients}（只扫 question 的 client 包），
- * 随「摘除对 question 服务的调用」一并去掉了 —— auth 现在不调任何远程服务，
- * 留着这个注解只会让 Spring 去扫一个已经空掉的包。</b>
+ * <p><b>auth 当前不调任何远程服务，所以这里没有 {@code @EnableFeignClients} ——
+ * 留着它只会让 Spring 去扫一个空包。</b>
  *
  * <p>将来要重新调别的服务：把注解加回来，并<b>只写那一个 client 的包名</b>
  * （如 {@code com.guizhou.survey.xxx.api.client}），不要写 {@code com.guizhou.survey} ——

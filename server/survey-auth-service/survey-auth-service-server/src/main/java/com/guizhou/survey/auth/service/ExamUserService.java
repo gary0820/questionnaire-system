@@ -6,7 +6,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
-import com.guizhou.survey.auth.api.vo.ExamQuestionnaireGroupVO;
+import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 
@@ -20,10 +20,8 @@ import java.util.List;
  *   <li><b>内部调用</b>：给 report 批量补人名（{@code /inner/user/brief}）。</li>
  * </ol>
  *
- * <p>为什么合并：原来拆成 {@code ExamAuthService} / {@code ExamUserService} 两个接口 +
- * 两个实现，名字高度相似，读一处逻辑要在四个文件之间跳；而且两个实现各自注入
- * {@code ExamUserMapper}、{@code ExamRoleMapper}，同一批表被两个类同时持有。
- * 合并后「一个人能做什么、管理员能对他做什么」在一个文件里看得完整。
+ * <p>三块合成一个接口：围绕的都是同一个人，方法挨在一起，
+ * 「一个人能做什么、管理员能对他做什么」在一个文件里看得完整。
  *
  * <p>与后台认证（{@link AdminAuthService}）<b>仍是两套</b>，没有合并 —— 那是
  * {@code sys_user} 的事，校验规则也不同：后台只验账号密码，答卷端还要验
@@ -37,14 +35,41 @@ public interface ExamUserService {
     // ==================================================================
 
     /**
-     * 登录页两级下拉的数据源。<b>免登录</b>。
+     * 登录：账号 + 密码，成功后签发 token 并写 Redis 会话。
      *
-     * @return 一级 = 启用的角色，二级 = 该角色挂了且已发布的问卷；没有可答问卷的角色不出现
+     * <p>登录只负责验明身份，不选卷 —— 选卷是登录后单独的一步
+     * （{@link #listMyQuestionnaires()} + {@link #selectQuestionnaire(String, Integer)}），
+     * 会话里 questionnaireId 此时为 null。
      */
-    List<ExamQuestionnaireGroupVO> groups();
-
-    /** 登录：问卷 + 账号 + 密码，成功后签发 token 并写 Redis 会话 */
     ExamLoginVO login(ExamLoginRequestDTO request);
+
+    /**
+     * 列出「我这一角色能答的问卷」—— 登录后「选择问卷」页的数据源。
+     *
+     * <p>角色从会话里取，前端不用也不能传 —— 传了就能看别的角色挂了哪些卷。
+     *
+     * <p>只给问卷 id 与角色信息，<b>不给问卷名</b>：{@code questionnaire} 表在
+     * {@code survey_question} 库，属 question 服务，auth 的数据源连不到它。
+     * 问卷名由前端从 question 服务的接口拿；在那之前前端降级显示「问卷 #id」。
+     *
+     * @return 该角色可答的问卷列表；没有映射时返回空列表
+     */
+    List<ExamRoleQuestionnaireVO.Item> listMyQuestionnaires();
+
+    /**
+     * 选定本次要答的问卷 —— 「选择问卷」页点「开始答题」时调。
+     *
+     * <p>这一步是<b>身份闸</b>：这套卷在不在你这个角色的清单里。
+     * 少了它，改一下请求里的 questionnaireId 就能用学生账号把教师卷答掉。
+     *
+     * <p>选定的 id 写回 Redis 会话（{@code LoginUser.questionnaireId}），
+     * 之后的答题、交卷都以它为准。
+     *
+     * @param token        当前会话的 token（写回 Redis 要用）
+     * @param questionnaireId 选中的问卷 id
+     * @return 选定的问卷 id（回显用，前端可拿它跳转）
+     */
+    Integer selectQuestionnaire(String token, Integer questionnaireId);
 
     /** 取当前答卷者档案（刷新页面后靠它恢复身份），从网关注入的身份头还原 */
     ExamProfileVO profile();

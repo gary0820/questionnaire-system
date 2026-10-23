@@ -8,7 +8,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
-import com.guizhou.survey.auth.api.vo.ExamQuestionnaireGroupVO;
+import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.service.ExamUserService;
@@ -20,6 +20,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -35,14 +36,12 @@ import java.util.List;
  *   <li><b>内部接口</b>：给 report 按条件筛人 + 批量补人名（{@code /inner/user/**}，服务间专用）。</li>
  * </ol>
  *
- * <p>为什么合成一个类：三块都是围绕 {@code exam_user} 这同一个人。原来拆成
- * {@code ExamAuthController} / {@code ExamUserController} / {@code InnerUserController}
- * 三个类，名字高度相似，找一个接口得在几个文件之间来回跳。
+ * <p>为什么合成一个类：三块都是围绕 {@code exam_user} 这同一个人，
+ * 看这一个文件就知道「答卷者能做什么、管理员能对他做什么、别的服务能查他什么」。
  *
  * <p><b>⚠️ 类上刻意不挂 {@code @RequestMapping}。</b> 三个前缀互不相同
  * （{@code /api/exam}、{@code /api/user}、{@code /inner/user}），而 Spring 的类级前缀
- * 与方法级路径是<b>拼接</b>关系，方法上写绝对路径覆盖不了类前缀。所以每个方法写完整路径 ——
- * <b>URL 与拆分前逐字一致，网关路由、Feign 契约、前端都不用改</b>。
+ * 与方法级路径是<b>拼接</b>关系，方法上写绝对路径覆盖不了类前缀。所以每个方法写完整路径。
  *
  * <p>端隔离由网关的 AuthGlobalFilter 做：examinee token 只能进 {@code /api/exam/**}，
  * admin token 只能进 {@code /api/user/**}；{@code /inner/**} 网关没有配路由，
@@ -63,34 +62,53 @@ public class ExamUserController {
     // ==================================================================================
     //  一、用户端：答卷者自己的操作（/api/exam/**）
     //
-    //  网关这四条路由单独指向 auth 服务（见 nacos 的 survey-gateway-service.yaml，
+    //  网关这五条路由单独指向 auth 服务（见 nacos 的 survey-gateway-service.yaml，
     //  必须排在 /api/exam/** → exam 服务之前；顺序反了登录请求会被转给答题服务，表现 404）。
     //
-    //  四条路径鉴权方式不同，别混：
-    //    /questionnaires —— 免登录（网关白名单）。登录页一打开就要用它填下拉框
-    //    /login          —— 免登录（网关白名单），此时还没有 token
-    //    /me             —— 需登录。身份由网关解出放 X-User-Info，本服务不解析 JWT
-    //    /logout         —— 免登录但幂等，允许"没有 token 也返回成功"
+    //  各路径鉴权方式不同，别混：
+    //    /login               —— 免登录（网关白名单），此时还没有 token
+    //    /my-questionnaires   —— 需登录。角色从会话取
+    //    /questionnaire/{id}  —— 需登录。选定本次作答的卷
+    //    /me                  —— 需登录。身份由网关解出放 X-User-Info，本服务不解析 JWT
+    //    /logout              —— 免登录但幂等，允许"没有 token 也返回成功"
     // ==================================================================================
 
-    /**
-     * 登录页两级下拉：身份 → 该身份可答的问卷。
-     *
-     * <p>返回的是一棵树，不是平铺列表 —— 前端要按角色分组显示，
-     * 平铺成「小学学生 / 小学学生问卷1 / 小学学生问卷2」反而要它自己再归一次组。
-     */
-    @Operation(summary = "登录页两级下拉", description = "免登录。一级 = 启用的角色，二级 = 该角色已发布且可答的问卷；草稿/归档不出现")
-    @SentinelResource(value = "examQuestionnaires", blockHandler = "blockQuestionnaires")
-    @GetMapping("/api/exam/questionnaires")
-    public Result<List<ExamQuestionnaireGroupVO>> questionnaires() {
-        return Result.ok(examUserService.groups());
-    }
-
-    @Operation(summary = "答卷端登录", description = "免登录。账号 + 密码 + 选中的问卷；五道闸：账号存在 → 启用 → 角色启用 → 问卷已发布 → 该卷在角色映射内")
+    @Operation(summary = "答卷端登录", description = "免登录。账号 + 密码；校验四道闸：账号存在 → 密码正确 → 账号启用 → 角色启用")
     @SentinelResource(value = "examLogin", blockHandler = "blockLogin")
     @PostMapping("/api/exam/login")
     public Result<ExamLoginVO> login(@Valid @RequestBody ExamLoginRequestDTO request) {
         return Result.ok(examUserService.login(request));
+    }
+
+    /**
+     * 列出「我这一角色能答的问卷」—— 登录后「选择问卷」页的数据源。
+     *
+     * <p>需登录。角色从会话里取，前端不用也不能传 —— 传了就能看别的角色挂了哪些卷。
+     *
+     * <p>⚠️ 返回的每条只有<b>问卷 id</b>，没有问卷名：{@code questionnaire} 表在
+     * {@code survey_question} 库，属 question 服务，auth 的数据源连不到它。
+     * 问卷名由前端从 question 服务的接口拿；在那之前前端降级显示「问卷 #id」。
+     */
+    @Operation(summary = "我可答的问卷", description = "需登录。返回当前登录者所属角色挂着的问卷 id 列表（角色从会话取，不需传参）")
+    @SentinelResource(value = "examMyQuestionnaires", blockHandler = "blockMyQuestionnaires")
+    @GetMapping("/api/exam/my-questionnaires")
+    public Result<List<ExamRoleQuestionnaireVO.Item>> myQuestionnaires() {
+        return Result.ok(examUserService.listMyQuestionnaires());
+    }
+
+    /**
+     * 选定本次要答的问卷 —— 「选择问卷」页点「开始答题」时调。
+     *
+     * <p>需登录。服务端会校验「这套卷在不在你这个角色的清单里」，
+     * 通过后把选定的 id 写回 Redis 会话，之后的答题、交卷都以它为准。
+     */
+    @Operation(summary = "选定本次作答的问卷", description = "需登录。校验该问卷在当前角色的可答清单里，通过后写回会话")
+    @SentinelResource(value = "examSelectQuestionnaire", blockHandler = "blockSelectQuestionnaire")
+    @PostMapping("/api/exam/questionnaire/{questionnaireId}")
+    public Result<Integer> selectQuestionnaire(
+            @PathVariable("questionnaireId") Integer questionnaireId,
+            @RequestHeader(value = AuthHeaders.AUTHORIZATION, required = false) String authorization) {
+        return Result.ok(examUserService.selectQuestionnaire(extractToken(authorization), questionnaireId));
     }
 
     @Operation(summary = "当前登录者档案", description = "需登录。刷新页面后用 token 换回身份与当前问卷；身份由网关解出注入 X-User-Info，本服务不解析 JWT")
@@ -112,11 +130,15 @@ public class ExamUserController {
     // ----- 用户端的 Sentinel 降级处理 -----
     // 签名必须与被保护方法一致：参数相同 + 末尾多一个 BlockException
 
-    private Result<List<ExamQuestionnaireGroupVO>> blockQuestionnaires(BlockException ex) {
+    private Result<ExamLoginVO> blockLogin(ExamLoginRequestDTO request, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
 
-    private Result<ExamLoginVO> blockLogin(ExamLoginRequestDTO request, BlockException ex) {
+    private Result<List<ExamRoleQuestionnaireVO.Item>> blockMyQuestionnaires(BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<Integer> blockSelectQuestionnaire(Integer questionnaireId, String authorization, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
 
