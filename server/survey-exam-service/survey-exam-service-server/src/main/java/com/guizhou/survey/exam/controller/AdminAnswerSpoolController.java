@@ -20,9 +20,10 @@ import org.springframework.web.bind.annotation.RestController;
  * 交卷补投管理端接口：Redis 暂存队列的监控与人工干预。
  *
  * <p>正常时队列恒为空，这里仅运维兜底；手动补投/转死信按 {@code spoolId} 定位 ZSET 成员。
+ * <p>路径不带 /api/exam 前缀：网关按 exam 路由 StripPrefix=2 转发，外部路径仍是 /api/exam/**。
  */
 @RestController
-@RequestMapping("/api/exam/answer-spool")
+@RequestMapping("/answer-spool")
 @RequiredArgsConstructor
 @Tag(name = "交卷补投管理", description = "交卷消息 Redis 暂存队列的监控与人工干预，仅管理员")
 public class AdminAnswerSpoolController {

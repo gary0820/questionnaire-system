@@ -15,9 +15,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 管理端答题记录查询接口，仅管理员可查询已提交记录。
+ * <p>路径不带 /api/exam 前缀：网关按 exam 路由 StripPrefix=2 转发，外部路径仍是 /api/exam/**。
+ * 控制器若自带前缀，knife4j 网关聚合的调试地址会拼出双重 /api/exam 前缀。
  */
 @RestController
-@RequestMapping("/api/exam/answer")
+@RequestMapping("/answer")
 @RequiredArgsConstructor
 @Tag(name = "答题记录管理", description = "已提交答题记录分页查询，仅管理员")
 public class AdminAnswerController {

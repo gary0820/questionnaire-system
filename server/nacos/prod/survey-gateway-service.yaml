@@ -37,6 +37,10 @@ spring:
               uri: lb://survey-exam-service-server
               predicates:
                 - Path=/api/exam/**
+              # 与 dev 保持一致：剥掉 /api/exam 前缀再转发，
+              # 否则 knife4j 网关聚合调试地址拼出双重前缀（/api/exam/api/exam/...）404。
+              filters:
+                - StripPrefix=2
             - id: report
               uri: lb://survey-report-service-server
               predicates:

@@ -37,6 +37,11 @@ spring:
               uri: lb://survey-exam-service-server
               predicates:
                 - Path=/api/exam/**
+              # knife4j 网关聚合的模式是「contextPath + 文档路径」拼调试地址：
+              # 控制器不带 /api/exam 前缀、网关转发前剥掉，文档路径与外部路径才能对上。
+              # 不剥的话文档路径自带 /api/exam，前端会拼出 /api/exam/api/exam/... 双击前缀 404。
+              filters:
+                - StripPrefix=2
             - id: report
               uri: lb://survey-report-service-server
               predicates:
