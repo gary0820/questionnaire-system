@@ -66,6 +66,6 @@ survey:
 
 springdoc:
   api-docs:
-    # 与网关路由前缀对齐：knife4j 网关聚合按「路由前缀 + /v3/api-docs」推导分组地址，
-    # 服务侧必须真的在该路径提供文档，否则聚合页拉到 404
-    path: /api/exam/v3/api-docs
+    # 网关 exam 路由已 StripPrefix=2，转发前剥掉 /api/exam，文档端点用默认根路径即可。
+    # 切勿再改成带 /api/exam 前缀：剥前缀后会命中不到，聚合页拉文档 404。
+    path: /v3/api-docs
