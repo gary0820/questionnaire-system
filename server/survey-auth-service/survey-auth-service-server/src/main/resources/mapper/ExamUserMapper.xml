@@ -6,8 +6,7 @@
 
   本文件里的分页 SQL 是「手写完整版」：LIMIT 与 COUNT 都在这里，
   不依赖 MP 的 PaginationInnerInterceptor（对应 Mapper 方法也不接收 IPage 参数）。
-  好处是 SQL 一眼看全，坏处是 count 与 list 的条件必须靠 <sql> 片段保证同步 ——
-  千万别在其中一个里另加条件。
+  好处是 SQL 一眼看全。
 -->
 <mapper namespace="com.guizhou.survey.auth.mapper.ExamUserMapper">
 
@@ -33,15 +32,32 @@
     </resultMap>
 
     <!--
-      筛选条件：分页查询与 count 共用这一段。
+      一页数据。
+      LIMIT #{size} OFFSET #{offset}：两个值都是预编译参数（不是拼串），
+      offset 由 Service 用 (page-1)*size 算好，并在那里限制了 size 上限 ——
+      插件删掉之后，那是唯一的防线。
 
-      ⛔ 改这里等于同时改 list 和 count。反过来更要命 ——
-         如果有人只在 <select id="selectPageWithRole"> 里加了个条件，
-         总数就会比实际能翻到的行数大，前端最后一页会莫名其妙是空的。
+      排序固定 u.id DESC（新加的人排最前）。不加第二排序键：
+      id 是自增主键天然唯一，排序结果确定，翻页不会出现同一行跳两页。
 
-      别名必须统一用 u（两个查询都 FROM exam_user u），否则 include 进来会报未知列。
+      下面的筛选条件与 countWithRole 里的必须保持完全一致（没有片段复用了，
+      改了一处忘了另一处，最后一页会莫名其妙空掉）。
     -->
-    <sql id="PageWhere">
+    <select id="selectPageWithRole" resultMap="PageItemMap">
+        SELECT u.id,
+               u.username,
+               u.real_name,
+               u.school_name,
+               u.city,
+               u.county,
+               u.grade,
+               u.role_id,
+               r.code AS role_code,
+               r.name AS role_name,
+               u.status,
+               u.create_time
+        FROM exam_user u
+        LEFT JOIN exam_role r ON r.id = u.role_id
         <where>
             <if test="dto.city != null and dto.city != ''">
                 AND u.city = #{dto.city}
@@ -62,37 +78,6 @@
                      OR u.real_name LIKE CONCAT('%', #{dto.keyword}, '%'))
             </if>
         </where>
-    </sql>
-
-    <!--
-      一页数据。
-
-      ⛔ 不 SELECT u.password：名单页永不需要密码列，
-         把它带进结果集等于给「某天有人手滑加个 getPassword」埋好路。
-
-      LIMIT #{size} OFFSET #{offset}：两个值都是预编译参数（不是拼串），
-      offset 由 Service 用 (page-1)*size 算好，并在那里限制了 size 上限 ——
-      插件删掉之后，那是唯一的防线。
-
-      排序固定 u.id DESC（新加的人排最前）。不加第二排序键：
-      id 是自增主键天然唯一，排序结果确定，翻页不会出现同一行跳两页。
-    -->
-    <select id="selectPageWithRole" resultMap="PageItemMap">
-        SELECT u.id,
-               u.username,
-               u.real_name,
-               u.school_name,
-               u.city,
-               u.county,
-               u.grade,
-               u.role_id,
-               r.code AS role_code,
-               r.name AS role_name,
-               u.status,
-               u.create_time
-        FROM exam_user u
-        LEFT JOIN exam_role r ON r.id = u.role_id
-        <include refid="PageWhere"/>
         ORDER BY u.id DESC
         LIMIT #{size} OFFSET #{offset}
     </select>
@@ -103,11 +88,32 @@
       所以就算 JOIN 了结果也一样，只是白花一次索引查找）。
 
       注意：本查询不带 ORDER BY。count 不需要顺序，带上反而让 MySQL 多做一次排序。
+
+      筛选条件与 selectPageWithRole 里的必须保持完全一致。
     -->
     <select id="countWithRole" resultType="long">
         SELECT COUNT(*)
         FROM exam_user u
-        <include refid="PageWhere"/>
+        <where>
+            <if test="dto.city != null and dto.city != ''">
+                AND u.city = #{dto.city}
+            </if>
+            <if test="dto.county != null and dto.county != ''">
+                AND u.county = #{dto.county}
+            </if>
+            <if test="dto.roleId != null">
+                AND u.role_id = #{dto.roleId}
+            </if>
+            <!--
+              keyword 同时模糊账号与姓名，必须用括号包住 OR，
+              否则 AND 的优先级会把 city/county 条件吃掉一半。
+              这里用 #{} 预编译，不拼字符串，不存在注入。
+            -->
+            <if test="dto.keyword != null and dto.keyword != ''">
+                AND (u.username LIKE CONCAT('%', #{dto.keyword}, '%')
+                     OR u.real_name LIKE CONCAT('%', #{dto.keyword}, '%'))
+            </if>
+        </where>
     </select>
 
 </mapper>

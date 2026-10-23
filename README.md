@@ -400,17 +400,23 @@ cd admin-web   && npm install && npm run serve    # http://localhost:8091
 | GET | `/api/auth/me` | auth | 当前管理员信息 | 管理端 token |
 | POST | `/api/auth/logout` | auth | 管理端登出 | 免登录（幂等） |
 | GET | `/api/user/page` | auth | 答卷者名单分页查询（`city` / `county` / `roleId` 都是筛选条件，不是权限） | 管理端 token |
-| GET | `/api/exam/questionnaires` | auth | **登录页两级选项**：一级 = 角色（`exam_role`），二级 = 该角色挂的已发布问卷 | 免登录 |
-| POST | `/api/exam/login` | auth | 答卷端登录（`questionnaireId` + `username` + `password`） | 免登录 |
+| POST | `/api/exam/login` | auth | 答卷端登录（`username` + `password`） | 免登录 |
+| GET | `/api/exam/my-questionnaires` | auth | **我可答的问卷**（登录后「选择问卷」页用；角色从会话取，XML 两表 JOIN） | 答卷 token |
+| POST | `/api/exam/questionnaire/{id}` | auth | 选定本次作答的问卷（校验在角色清单内，写回会话） | 答卷 token |
 | GET | `/api/exam/me` | auth | 答卷者档案（刷新页面后恢复身份） | 答卷 token |
 | POST | `/api/exam/logout` | auth | 答卷端登出 | 免登录（幂等） |
+
+> 2026-10-23 起答卷端流程改成「登录（只填账号密码）→ 选卷 → 答题」。
+> 原来的 `GET /api/exam/questionnaires`（登录页两级下拉）已删除 ——
+> 它要的问卷名与发布状态在 `survey_question` 库（question 服务的地盘），
+> auth 连不到，那个接口长期返回空列表。详见 `docs/需要question服务提供的接口.md`。
 
 **内部接口**（不经网关，只允许带 `X-Internal-Token` 的服务间调用）：
 
 | 方法 | 路径 | 提供方 | 消费方 |
 |---|---|---|---|
-| GET | `/inner/questionnaires/published` | question | auth（登录页选项、登录校验） |
-| GET | `/inner/questionnaires/{id}` | question | auth（me 接口显示问卷名） |
+| POST | `/inner/questionnaire/names` | question | auth（选卷页显示问卷名，**待提供**） |
+| GET | `/inner/questionnaires/{id}/questions` | exam | exam（交卷二次校验） |
 | GET | `/inner/questionnaires/{id}/questions` | question | exam（交卷二次校验） |
 | GET | `/inner/users/{id}` | auth | exam、report |
 | GET | `/inner/answers/count?questionnaireId=` | exam | report |
