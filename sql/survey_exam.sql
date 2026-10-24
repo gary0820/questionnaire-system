@@ -23,8 +23,8 @@ USE survey_exam;
 -- ① 答题数据（一人一卷可多次提交，每次提交一行，整卷答案存 JSON）
 -- ------------------------------------------------------------
 -- 每次成功提交 = 新的一行；全部保留，不整卷覆盖。
--- 「交没交」= EXISTS；「交了几次」= COUNT 行；「最新一次」= id 最大的那行（自增，id 大 = 提交晚）。
--- 统计默认取每人每卷 id 最大的一行（latest），而非整卷覆盖。
+-- 「交没交」= EXISTS；「交了几次」= COUNT 行；「最新一次」= create_time 最大的那行。
+-- 统计默认取每人每卷 create_time 最大的一行（latest），而非整卷覆盖。
 --
 -- ⚠️ 代价（写在这里，别以后当成 bug）：
 --   1) **统计要展开 JSON**。按题聚合得用 JSON_TABLE 把 answers 摊成行，
@@ -34,7 +34,7 @@ USE survey_exam;
 --      多次提交会让 answer 行数 > 人数，属预期。
 --   3) **表上只有主键、没有二级索引**：写入最简（纯 INSERT 追加），
 --      统计反正全扫用不上索引；幂等靠「前端提交期间禁按钮 + 后端同答案短时间去重」，
---      不用唯一键兜底。误连点真产生重复行时按 create_time / id 取最新即可。
+--      不用唯一键兜底。误连点真产生重复行时按 create_time 取最新即可。
 --
 -- 答案结构（questionId 用 question.id，不是题号 A1）：
 --   [{"questionId": 11, "value": "A"},
@@ -43,7 +43,7 @@ USE survey_exam;
 --   没答的题不在数组里（不做 null 占位）。
 -- ------------------------------------------------------------
 CREATE TABLE answer (
-  id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键（自增，id 大 = 提交晚，取最新一次靠它）',
+  id               BIGINT UNSIGNED NOT NULL COMMENT '主键（应用侧 UuidUtils 生成，随机无序；先后/最新一律看 create_time）',
   user_id          BIGINT UNSIGNED NOT NULL COMMENT '答卷者 exam_user.id（身份域在 survey_auth 库）',
   questionnaire_id INT UNSIGNED NOT NULL COMMENT '问卷类型 questionnaire.id（question 库）',
   answers          JSON NOT NULL COMMENT '整卷答案数组：[{questionId, value}]；多选 value 为数组，未答题不出现',

@@ -1,5 +1,6 @@
 package com.guizhou.survey.exam.mq;
 
+import com.guizhou.survey.common.util.UuidUtils;
 import com.guizhou.survey.exam.config.RabbitMqConfig;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
@@ -60,6 +61,7 @@ public class AnswerSubmitConsumer {
         }
         try {
             Answer answer = new Answer();
+            answer.setId(UuidUtils.nextId());
             answer.setUserId(message.getUserId());
             answer.setQuestionnaireId(message.getQuestionnaireId());
             answer.setAnswers(message.getAnswers());

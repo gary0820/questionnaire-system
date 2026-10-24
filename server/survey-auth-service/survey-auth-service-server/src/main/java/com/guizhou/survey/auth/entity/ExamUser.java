@@ -27,7 +27,8 @@ import java.time.LocalDateTime;
 @TableName("exam_user")
 public class ExamUser {
 
-    @TableId(type = IdType.AUTO)
+    /** 服务端生成（UuidUtils.nextId()），INPUT 由应用侧赋值，库不自增 */
+    @TableId(type = IdType.INPUT)
     private Long id;
 
     /** 登录账号：学号 / 教师编号 / 学校账号，uk_username 唯一 */

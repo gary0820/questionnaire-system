@@ -29,7 +29,7 @@ USE survey_auth;
 -- exam 库中 exam_user.city / county 保留，报表仍能按市/州、区县分组对比。
 -- ------------------------------------------------------------
 CREATE TABLE sys_user (
-  id           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '后台用户ID',
+  id           BIGINT UNSIGNED NOT NULL COMMENT '后台用户ID（应用侧 UuidUtils 生成，非自增）',
   username     VARCHAR(64) NOT NULL COMMENT '后台登录名（全局唯一，带密码）',
   real_name    VARCHAR(64) DEFAULT NULL COMMENT '姓名',
   password     VARCHAR(100) NOT NULL COMMENT 'BCrypt 加密后的密码',
@@ -50,8 +50,9 @@ CREATE TABLE sys_user (
 --       这里写死的哈希无法通过"重新生成再比对"来校验，只能靠登录验证。
 -- 防重靠 WHERE NOT EXISTS（表上没有唯一键，ON DUPLICATE KEY 不适用）。
 -- ------------------------------------------------------------
-INSERT INTO sys_user (username, real_name, password, role, status)
-SELECT 'admin', '系统管理员', '$2a$10$njZaz5Yxjp4kz5u5Otxi4OCybIZyAG8uUvEe.1boe5Oa7DHhwO/6W',
+-- id 显式给 1（列已不自增，INSERT 必须带 id）
+INSERT INTO sys_user (id, username, real_name, password, role, status)
+SELECT 1, 'admin', '系统管理员', '$2a$10$njZaz5Yxjp4kz5u5Otxi4OCybIZyAG8uUvEe.1boe5Oa7DHhwO/6W',
        'admin', 1
 WHERE NOT EXISTS (SELECT 1 FROM sys_user WHERE username = 'admin');
 
@@ -101,7 +102,7 @@ CREATE TABLE exam_role_questionnaire (
 --    27 万行全扫约百毫秒级，真慢了再评估加索引。
 -- ------------------------------------------------------------
 CREATE TABLE exam_user (
-  id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '答卷者ID（answer.user_id 指向这里，answer 在 survey_exam 库）',
+  id            BIGINT UNSIGNED NOT NULL COMMENT '答卷者ID（应用侧 UuidUtils 生成，非自增；answer.user_id 指向这里，answer 在 survey_exam 库）',
   username      VARCHAR(255) NOT NULL COMMENT '登录账号：学号 / 教师编号 / 学校账号（答卷端唯一凭据）',
   password      VARCHAR(255) DEFAULT NULL COMMENT '密码：导入时为明文初始密码，首次登录成功后自动升级为 BCrypt 密文',
   real_name     VARCHAR(64) DEFAULT NULL COMMENT '姓名（仅登录后显示，登录时不校验）',
@@ -171,16 +172,17 @@ WHERE NOT EXISTS (SELECT 1 FROM exam_role_questionnaire rq
 -- grade 只用于统计/展示，不承担"推断学段"的职责 —— 学段写在角色里。
 -- 答卷端是账号 + 密码登录：password 统一初始密码 123456，存明文，
 -- 首次登录成功后服务端自动升级为 BCrypt 密文（懒加密，见 ExamUserServiceImpl）。
-INSERT INTO exam_user (username, password, real_name, school_name, city, county, grade, role_id, status)
-SELECT x.username, x.password, x.real_name, x.school_name, x.city, x.county, x.grade, r.id, x.status
+-- id 显式给值（列已不自增，INSERT 必须带 id）：教师/校长/学校 1-6，学生 7-14
+INSERT INTO exam_user (id, username, password, real_name, school_name, city, county, grade, role_id, status)
+SELECT x.id, x.username, x.password, x.real_name, x.school_name, x.city, x.county, x.grade, r.id, x.status
 FROM (
-            SELECT 'gy001_t01' AS username, '123456' AS password, '赵老师' AS real_name, '贵阳市第一中学' AS school_name, '贵阳市' AS city, '云岩区' AS county, '八年级' AS grade, 'teacher_junior' AS role_code, 1 AS status
-  UNION ALL SELECT 'gy002_t01', '123456', '钱老师', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'teacher_primary',  1
-  UNION ALL SELECT 'zy001_t01', '123456', '孙老师', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', 'teacher_primary',  1
-  UNION ALL SELECT 'gy001_p01', '123456', '李校长', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', 'principal_junior', 1
-  UNION ALL SELECT 'gy002_p01', '123456', '周校长', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'principal_primary', 1
+            SELECT 1 AS id, 'gy001_t01' AS username, '123456' AS password, '赵老师' AS real_name, '贵阳市第一中学' AS school_name, '贵阳市' AS city, '云岩区' AS county, '八年级' AS grade, 'teacher_junior' AS role_code, 1 AS status
+  UNION ALL SELECT 2, 'gy002_t01', '123456', '钱老师', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'teacher_primary',  1
+  UNION ALL SELECT 3, 'zy001_t01', '123456', '孙老师', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', 'teacher_primary',  1
+  UNION ALL SELECT 4, 'gy001_p01', '123456', '李校长', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', 'principal_junior', 1
+  UNION ALL SELECT 5, 'gy002_p01', '123456', '周校长', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'principal_primary', 1
   -- 学校账号：grade 留空（学校本来就不分学段），角色直接是 school_all
-  UNION ALL SELECT 'gy001_sch', '123456', '贵阳市第一中学', '贵阳市第一中学', '贵阳市', '云岩区',   NULL,     'school_all',       1
+  UNION ALL SELECT 6, 'gy001_sch', '123456', '贵阳市第一中学', '贵阳市第一中学', '贵阳市', '云岩区',   NULL,     'school_all',       1
 ) x
 JOIN exam_role r ON r.code = x.role_code
 WHERE NOT EXISTS (SELECT 1 FROM exam_user u WHERE u.username = x.username);
@@ -194,17 +196,17 @@ WHERE NOT EXISTS (SELECT 1 FROM exam_user u WHERE u.username = x.username);
 --   遵义市 3 人（红花岗区 2 + 播州区 1）
 --   毕节市 1 人（七星关区 1）
 -- role_id 用子查询取，避免写死自增 id（换机器 id 可能不一样）。
-INSERT INTO exam_user (username, password, real_name, school_name, city, county, grade, role_id, status)
-SELECT x.username, x.password, x.real_name, x.school_name, x.city, x.county, x.grade, r.id, x.status
+INSERT INTO exam_user (id, username, password, real_name, school_name, city, county, grade, role_id, status)
+SELECT x.id, x.username, x.password, x.real_name, x.school_name, x.city, x.county, x.grade, r.id, x.status
 FROM (
-            SELECT 'gy001_s01' AS username, '123456' AS password, '张伟' AS real_name, '贵阳市第一中学' AS school_name, '贵阳市' AS city, '云岩区' AS county, '八年级' AS grade, 'student_junior' AS role_code, 1 AS status
-  UNION ALL SELECT 'gy001_s02', '123456', '李静', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', 'student_junior',  1
-  UNION ALL SELECT 'gy002_s01', '123456', '王芳', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'student_primary', 1
-  UNION ALL SELECT 'gy002_s02', '123456', '刘洋', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'student_primary', 1
-  UNION ALL SELECT 'zy001_s01', '123456', '陈晨', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', 'student_primary', 1
-  UNION ALL SELECT 'zy001_s02', '123456', '杨光', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', 'student_primary', 1
-  UNION ALL SELECT 'zy002_s01', '123456', '周涛', '遵义市播州区第二中学',   '遵义市', '播州区',   '八年级', 'student_junior',  1
-  UNION ALL SELECT 'bj001_s01', '123456', '吴敏', '毕节市七星关区第一小学', '毕节市', '七星关区', '四年级', 'student_primary', 1
+            SELECT 7  AS id, 'gy001_s01' AS username, '123456' AS password, '张伟' AS real_name, '贵阳市第一中学' AS school_name, '贵阳市' AS city, '云岩区' AS county, '八年级' AS grade, 'student_junior' AS role_code, 1 AS status
+  UNION ALL SELECT 8,  'gy001_s02', '123456', '李静', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', 'student_junior',  1
+  UNION ALL SELECT 9,  'gy002_s01', '123456', '王芳', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'student_primary', 1
+  UNION ALL SELECT 10, 'gy002_s02', '123456', '刘洋', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'student_primary', 1
+  UNION ALL SELECT 11, 'zy001_s01', '123456', '陈晨', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', 'student_primary', 1
+  UNION ALL SELECT 12, 'zy001_s02', '123456', '杨光', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', 'student_primary', 1
+  UNION ALL SELECT 13, 'zy002_s01', '123456', '周涛', '遵义市播州区第二中学',   '遵义市', '播州区',   '八年级', 'student_junior',  1
+  UNION ALL SELECT 14, 'bj001_s01', '123456', '吴敏', '毕节市七星关区第一小学', '毕节市', '七星关区', '四年级', 'student_primary', 1
 ) x
 JOIN exam_role r ON r.code = x.role_code
 WHERE NOT EXISTS (SELECT 1 FROM exam_user u WHERE u.username = x.username);

@@ -25,6 +25,7 @@ import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.RedisKeys;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
+import com.guizhou.survey.common.util.UuidUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -444,8 +445,9 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.BIZ_ERROR, "所选角色不存在，请刷新页面重试");
         }
 
-        // 3. 落库。密码存明文（懒加密会处理），status 固定 1
+        // 3. 落库。id 服务端生成（UuidUtils），密码存明文（懒加密会处理），status 固定 1
         ExamUser user = new ExamUser();
+        user.setId(UuidUtils.nextId());
         user.setUsername(dto.getUsername().trim());
         user.setPassword(StringUtils.hasText(dto.getPassword()) ? dto.getPassword() : DEFAULT_PASSWORD);
         user.setRealName(dto.getRealName());
@@ -455,7 +457,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         user.setGrade(dto.getGrade());
         user.setRoleId(dto.getRoleId());
         user.setStatus(1);
-        examUserMapper.insert(user);   // MP 会把自增 id 回填到 user.id
+        examUserMapper.insert(user);
         return user.getId();
     }
 

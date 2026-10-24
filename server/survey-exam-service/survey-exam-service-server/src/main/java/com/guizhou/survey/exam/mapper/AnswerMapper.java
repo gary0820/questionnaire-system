@@ -19,7 +19,8 @@ public interface AnswerMapper extends BaseMapper<Answer> {
 
     /**
      * 批量计算指定答卷是同一用户对同一问卷的第几次提交。
-     * create_time 相同时以自增 id 作为稳定的先后顺序。
+     * 先后顺序只看 create_time；同秒并列时 id 仅作稳定兜底（id 已改为随机生成，
+     * 不再代表时间），同一秒内谁前谁后无实际意义，但计数结果仍确定。
      */
     @Select("""
             <script>

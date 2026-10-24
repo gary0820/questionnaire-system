@@ -28,8 +28,8 @@ import java.time.LocalDateTime;
 @TableName("sys_user")
 public class SysUser {
 
-    /** 自增主键。若将来全库改 UUID，这里连同 exam_user.id 是全库唯一要动的地方 */
-    @TableId(type = IdType.AUTO)
+    /** 服务端生成（UuidUtils.nextId()），INPUT 由应用侧赋值，库不自增 */
+    @TableId(type = IdType.INPUT)
     private Long id;
 
     /** 后台登录名，uk_username 唯一 */
