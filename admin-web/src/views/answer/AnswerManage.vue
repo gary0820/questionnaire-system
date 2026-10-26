@@ -53,16 +53,25 @@
       <el-table-column label="问卷" width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ display(row.questionnaireName) }}</template>
       </el-table-column>
-      <el-table-column label="提交次数" width="90">
-        <template #default="{ row }">{{ display(row.submitCount) }}</template>
-      </el-table-column>
-      <el-table-column label="已答题数" width="90">
-        <template #default="{ row }">{{ display(row.answeredCount) }}</template>
-      </el-table-column>
       <el-table-column label="提交时间" width="165">
         <template #default="{ row }">{{ display(row.createTime) }}</template>
       </el-table-column>
+      <el-table-column label="操作" width="100" align="center">
+        <template #default="{ row }">
+          <el-button type="text" size="mini" @click="openDetail(row)">查看答卷</el-button>
+        </template>
+      </el-table-column>
     </pro-table>
+
+    <!-- 答卷详情：整卷答案的明细接口待接入，先占位 -->
+    <el-drawer
+      :visible.sync="detailVisible"
+      :title="detailTitle"
+      size="720px"
+      destroy-on-close
+    >
+      <el-empty description="答卷明细接口待接入，暂无法展示作答内容" />
+    </el-drawer>
   </div>
 </template>
 
@@ -74,7 +83,8 @@
  * 表格的一行 = answer 表一次提交，同一个人多次提交会出现多行，
  * 提交先后以 answer.id 大小判断（id 大 = 提交晚）。
  *
- * 当前仅加载服务端分页数据；详情和导出入口暂不开放。
+ * 当前仅加载服务端分页数据；「查看答卷」入口已恢复，
+ * 但分页接口不返回整卷答案，明细内容待后端接口接入后展示。
  */
 import PageHeader from '@/components/base/PageHeader.vue'
 import QueryBar from '@/components/base/QueryBar.vue'
@@ -101,7 +111,17 @@ export default {
 
       query: { questionnaireId: '', realName: '', city: '', county: '' },
 
-      areas: []
+      areas: [],
+
+      detailVisible: false,
+      detailRow: null
+    }
+  },
+
+  computed: {
+    detailTitle () {
+      if (!this.detailRow) return '答卷详情'
+      return this.display(this.detailRow.name) + ' · ' + this.display(this.detailRow.questionnaireName)
     }
   },
 
@@ -164,6 +184,11 @@ export default {
       this.appliedCity = ''
       this.appliedCounty = ''
       this.loadPage()
+    },
+
+    openDetail (row) {
+      this.detailRow = row
+      this.detailVisible = true
     }
   },
 

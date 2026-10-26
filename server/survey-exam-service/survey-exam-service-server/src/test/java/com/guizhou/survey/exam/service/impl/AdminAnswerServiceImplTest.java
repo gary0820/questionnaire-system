@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
@@ -18,7 +17,6 @@ import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
-import com.guizhou.survey.exam.mapper.model.AnswerSubmitCountRow;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -48,7 +46,7 @@ class AdminAnswerServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new AdminAnswerServiceImpl(mapper, auth, new ObjectMapper());
+        service = new AdminAnswerServiceImpl(mapper, auth);
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
 
@@ -59,13 +57,9 @@ class AdminAnswerServiceImplTest {
 
     @Test
     void enrichesUsersInOneBatchAndKeepsRowsWithMissingProfiles() {
-        stubPage(List.of(answer(1, 10, "[]"), answer(2, 10, "[]"), answer(3, 20, "[]")), 3);
+        stubPage(List.of(answer(1, 10), answer(2, 10), answer(3, 20)), 3);
         when(auth.listByIds(List.of(10L, 20L))).thenReturn(Result.ok(List.of(
                 new UserBriefVO(10L, "account", "姓名", "学校", "市", "县"))));
-        AnswerSubmitCountRow count = new AnswerSubmitCountRow();
-        count.setAnswerId(2L);
-        count.setSubmitCount(2L);
-        when(mapper.selectSubmitCounts(List.of(1L, 2L, 3L))).thenReturn(List.of(count));
 
         AnswerPageVO result = service.page(new AnswerPageRequestDTO());
 
@@ -74,29 +68,9 @@ class AdminAnswerServiceImplTest {
         assertEquals("姓名", result.getRows().get(0).getName());
         assertEquals("学校", result.getRows().get(0).getSchoolName());
         assertEquals("市 / 县", result.getRows().get(0).getRegionName());
-        assertEquals(2, result.getRows().get(1).getSubmitCount());
         assertNull(result.getRows().get(2).getName());
         assertNull(result.getRows().get(2).getRegionName());
         verify(auth).listByIds(List.of(10L, 20L));
-    }
-
-    @Test
-    void countsDistinctAnsweredQuestionsAndHandlesInvalidAnswers() {
-        stubPage(List.of(answer(1, 10, null), answer(2, 10, ""),
-                answer(3, 10, "[{\"questionId\":1,\"value\":\"A\"},{\"questionId\":1,\"value\":\"B\"},"
-                        + "{\"questionId\":2,\"value\":\"  \"},{\"questionId\":3,\"value\":null},"
-                        + "{\"questionId\":4,\"value\":[]},{\"questionId\":5,\"value\":[\"\",\"x\"]},"
-                        + "{\"questionId\":6,\"value\":false}]"),
-                answer(4, 10, "invalid"), answer(5, 10, "{}")), 5);
-        when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of()));
-        when(mapper.selectSubmitCounts(anyList())).thenReturn(List.of());
-
-        List<AnswerPageVO.Item> rows = service.page(new AnswerPageRequestDTO()).getRows();
-        assertEquals(0, rows.get(0).getAnsweredCount());
-        assertEquals(0, rows.get(1).getAnsweredCount());
-        assertEquals(3, rows.get(2).getAnsweredCount());
-        assertNull(rows.get(3).getAnsweredCount());
-        assertNull(rows.get(4).getAnsweredCount());
     }
 
     @Test
@@ -147,7 +121,6 @@ class AdminAnswerServiceImplTest {
         assertEquals(12, result.getTotal());
         assertTrue(result.getRows().isEmpty());
         verifyNoInteractions(auth);
-        verify(mapper, never()).selectSubmitCounts(anyList());
     }
 
     @Test
@@ -165,12 +138,11 @@ class AdminAnswerServiceImplTest {
         when(mapper.selectPage(any(Page.class), any())).thenReturn(result);
     }
 
-    private static Answer answer(long id, long userId, String answers) {
+    private static Answer answer(long id, long userId) {
         Answer answer = new Answer();
         answer.setId(id);
         answer.setUserId(userId);
         answer.setQuestionnaireId(7);
-        answer.setAnswers(answers);
         return answer;
     }
 }

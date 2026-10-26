@@ -57,12 +57,6 @@ public class AnswerPageVO {
         @Schema(description = "问卷名称")
         private String questionnaireName;
 
-        @Schema(description = "第几次提交")
-        private Integer submitCount;
-
-        @Schema(description = "已答题数")
-        private Integer answeredCount;
-
         public Item(Long id, Long userId,
                     Integer questionnaireId,
                     LocalDateTime createTime) {
