@@ -44,17 +44,17 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
 
         // answer 表只有 userId，姓名/地区存在 auth 库。按这两条筛选时先经 auth 算出
         // 命中的用户 ID 集合，再回头分页 answer —— 不在本服务里 JOIN 别人的表（微服务硬约束）。
+        // auth 侧对空白条件按「不限」处理，所以这里只需去掉首尾空格，不用 blank 转 null。
         List<Long> matchedUserIds = null;
         if (StringUtils.hasText(query.getRealName()) || StringUtils.hasText(query.getCity())
                 || StringUtils.hasText(query.getCounty())) {
             ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
-            userQuery.setRealName(StringUtils.hasText(query.getRealName()) ? query.getRealName().trim() : null);
-            userQuery.setCity(StringUtils.hasText(query.getCity()) ? query.getCity().trim() : null);
-            userQuery.setCounty(StringUtils.hasText(query.getCounty()) ? query.getCounty().trim() : null);
+            userQuery.setRealName(StringUtils.trimWhitespace(query.getRealName()));
+            userQuery.setCity(StringUtils.trimWhitespace(query.getCity()));
+            userQuery.setCounty(StringUtils.trimWhitespace(query.getCounty()));
             matchedUserIds = authUserClient.listIdsByCondition(userQuery).orThrow();
-            // 命中 0 人 = 任何答卷都不可能匹配，直接短路返回，
-            // 跳过 answer 查询和后面的批量补摘要
-            if (matchedUserIds == null || matchedUserIds.isEmpty()) {
+            // 命中 0 人 = 任何答卷都不可能匹配，直接短路返回
+            if (matchedUserIds.isEmpty()) {
                 return new AnswerPageVO(0, List.of());
             }
         }
@@ -77,7 +77,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         // 用户可能在 auth 侧被删除，取不到就保留该行、字段留空，属于正常数据而非异常。
         List<Long> userIds = records.stream().map(Answer::getUserId).distinct().toList();
         List<UserBriefVO> userBriefs = authUserClient.listByIds(userIds).orThrow();
-        Map<Long, UserBriefVO> userById = userBriefs == null ? Map.of() : userBriefs.stream()
+        Map<Long, UserBriefVO> userById = userBriefs.stream()
                 .collect(Collectors.toMap(UserBriefVO::getId, Function.identity(), (left, right) -> left));
 
         List<AnswerPageVO.Item> rows = records.stream().map(answer -> {
