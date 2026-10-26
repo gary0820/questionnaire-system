@@ -58,11 +58,14 @@ public class SurveyServletAutoConfiguration {
      * 拦截范围：
      * <ul>
      *   <li>{@code /inner/**} —— 只认内部凭据，排在最前</li>
-     *   <li>{@code /api/**} —— 还原网关下发的身份（没带就说明是直连，交给接口自己判）</li>
+     *   <li>{@code /**} —— 还原网关下发的身份（没带就说明是直连，交给接口自己判）。
+     *       不能只写 {@code /api/**}：exam 路由带 StripPrefix=2，剥掉 /api/exam 后
+     *       服务内路径是 /answer/** 这种，写 /api/** 等于永远拦不到，UserContext 必空</li>
      * </ul>
      *
      * <p>登录、登出这些免登录路径<b>不需要排除</b>：本拦截器不抛异常，
-     * 它只负责"有身份就填进上下文"。
+     * 它只负责"有身份就填进上下文"。{@code /inner/**} 不带 USER_INFO 头，同样直接放行，
+     * 内部凭据的校验由 order 更靠前的 InnerAuthInterceptor 负责。
      */
     @Bean
     public WebMvcConfigurer surveyInterceptorRegistrar(UserContextInterceptor userContextInterceptor,
@@ -71,7 +74,7 @@ public class SurveyServletAutoConfiguration {
             @Override
             public void addInterceptors(InterceptorRegistry registry) {
                 registry.addInterceptor(innerAuthInterceptor).addPathPatterns("/inner/**").order(0);
-                registry.addInterceptor(userContextInterceptor).addPathPatterns("/api/**").order(1);
+                registry.addInterceptor(userContextInterceptor).addPathPatterns("/**").order(1);
             }
         };
     }
