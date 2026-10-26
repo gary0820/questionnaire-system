@@ -54,9 +54,6 @@ public class AnswerPageVO {
         @Schema(description = "地区")
         private String regionName;
 
-        @Schema(description = "问卷名称")
-        private String questionnaireName;
-
         public Item(Long id, Long userId,
                     Integer questionnaireId,
                     LocalDateTime createTime) {

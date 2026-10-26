@@ -1,9 +1,6 @@
 <template>
   <div class="query-page">
-    <page-header
-      title="答卷管理"
-      desc="answer 表：一行 = 一次提交。按问卷 ID、地区或姓名筛选提交记录。"
-    />
+    <page-header title="答卷管理" />
 
     <query-bar :loading="loading" :collapsible="true" @search="search" @reset="reset">
       <el-form-item label="问卷 ID">
@@ -49,9 +46,6 @@
       </el-table-column>
       <el-table-column label="地区" width="150">
         <template #default="{ row }">{{ display(row.regionName) }}</template>
-      </el-table-column>
-      <el-table-column label="问卷" width="160" show-overflow-tooltip>
-        <template #default="{ row }">{{ display(row.questionnaireName) }}</template>
       </el-table-column>
       <el-table-column label="提交时间" width="165">
         <template #default="{ row }">{{ display(row.createTime) }}</template>
@@ -121,7 +115,7 @@ export default {
   computed: {
     detailTitle () {
       if (!this.detailRow) return '答卷详情'
-      return this.display(this.detailRow.name) + ' · ' + this.display(this.detailRow.questionnaireName)
+      return this.display(this.detailRow.name)
     }
   },
 
