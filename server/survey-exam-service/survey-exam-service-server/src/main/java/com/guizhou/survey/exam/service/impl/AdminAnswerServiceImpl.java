@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * 姓名和地区先通过 auth 筛出用户 ID，再对答卷做数据库分页；分页后批量补用户摘要。
@@ -60,6 +61,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         }
 
         LambdaQueryWrapper<Answer> wrapper = new LambdaQueryWrapper<>();
+        // 只取列表需要的四列，不整行取出 answers 大字段
         wrapper.select(Answer::getId, Answer::getUserId, Answer::getQuestionnaireId, Answer::getCreateTime)
                 .eq(query.getUserId() != null, Answer::getUserId, query.getUserId())
                 .eq(query.getQuestionnaireId() != null, Answer::getQuestionnaireId, query.getQuestionnaireId())
@@ -78,7 +80,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         List<Long> userIds = records.stream().map(Answer::getUserId).distinct().toList();
         List<UserBriefVO> userBriefs = authUserClient.listByIds(userIds).orThrow();
         Map<Long, UserBriefVO> userById = userBriefs.stream()
-                .collect(Collectors.toMap(UserBriefVO::getId, Function.identity(), (left, right) -> left));
+                .collect(Collectors.toMap(UserBriefVO::getId, Function.identity()));
 
         List<AnswerPageVO.Item> rows = records.stream().map(answer -> {
             AnswerPageVO.Item item = new AnswerPageVO.Item(
@@ -89,11 +91,10 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
                 item.setName(brief.getRealName());
                 item.setSchoolName(brief.getSchoolName());
                 // 市/县各自可能为空，逐段兜底拼出展示名
-                boolean hasCity = StringUtils.hasText(brief.getCity());
-                boolean hasCounty = StringUtils.hasText(brief.getCounty());
-                item.setRegionName(hasCity && hasCounty ? brief.getCity() + " / " + brief.getCounty()
-                        : hasCity ? brief.getCity()
-                        : hasCounty ? brief.getCounty() : null);
+                String regionName = Stream.of(brief.getCity(), brief.getCounty())
+                        .filter(StringUtils::hasText)
+                        .collect(Collectors.joining(" / "));
+                item.setRegionName(StringUtils.hasText(regionName) ? regionName : null);
             }
             return item;
         }).toList();
