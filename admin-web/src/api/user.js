@@ -3,9 +3,8 @@ import request from '@/utils/request'
 /**
  * 答卷者名单（auth 服务 /api/user/**）
  *
- * ⚠️ 后端当前只实现了 page / create 两个。
- * updateStatus / update / import / syncCache 是照 RosterManage.vue 里既定的接口契约先写好的，
- * 后端做出来以后前端改一行就能用（现在调会 404，页面上的按钮也还没接）。
+ * 后端已实现：page / create / import。
+ * updateStatus / update / syncCache 还没做 —— 对应按钮只弹提示，不假装成功。
  *
  * 响应拦截器已经拆过 Result 外壳，这里拿到的就是 data。
  */
@@ -47,11 +46,25 @@ export function updateUserStatus (id, status) {
   return request.put(`/user/${id}/status`, null, { params: { status } })
 }
 
-/** 批量导入（后端待做：POST /api/user/import，multipart） */
-export function importUsers (formData) {
-  return request.post('/user/import', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-    timeout: 60000
+/**
+ * 批量导入（POST /api/user/import，**收 JSON 行数组**）。
+ *
+ * 为什么不是 multipart 传文件：27 万人由浏览器流式读完、按 ≤2000 行一批上送，
+ * 服务端不用接文件、不用写 Excel 解析，内存只压在一批上。
+ *
+ * @param {Array} rows 一批行：lineNo / username / password / realName / roleCode /
+ *                     schoolName / grade / city / county
+ * @param {{skipExisting?: boolean}} [options]
+ *        skipExisting 只给断点续传重试用：库内已存在的账号直接跳过、一个字段都不动，
+ *        防止"上一批服务端已提交、但响应丢了"时又覆盖一遍
+ * @returns {Promise<{imported:number, updated:number, skipped:number, failed:number,
+ *                    errors:Array<{lineNo:number, username:string, reason:string}>}>}
+ */
+export function importRows (rows, options = {}) {
+  return request.post('/user/import', rows, {
+    // 一批 2000 行要写库，默认 15s 不够（与网关/nginx 的 120s 对齐）
+    timeout: 120000,
+    params: options.skipExisting ? { skipExisting: true } : undefined
   })
 }
 

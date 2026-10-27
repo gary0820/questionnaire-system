@@ -7,6 +7,10 @@ import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
+import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
+import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
@@ -34,6 +38,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -76,6 +84,9 @@ public class ExamUserServiceImpl implements ExamUserService {
     /** 新增时的默认初始密码。明文入库，首次登录成功后由登录逻辑升级为 BCrypt */
     private static final String DEFAULT_PASSWORD = "123456";
 
+    /** 单批导入行数上限：与前端 MAX_BATCH 同口径。不信任客户端，一次塞 27 万行进内存会 OOM */
+    private static final int MAX_IMPORT_BATCH = 2000;
+
     /** 批量回显档案时单次 IN 的上限。几万 id 一次拼进去 SQL 文本过长、执行计划膨胀 */
     private static final int BRIEF_BATCH_SIZE = 1000;
 
@@ -108,6 +119,9 @@ public class ExamUserServiceImpl implements ExamUserService {
     private final JwtUtils jwtUtils;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
+
+    /** 逐行 Bean Validation：@Valid 是整批 fail-fast，我们要"逐行报错"，所以手动调它 */
+    private final Validator validator;
 
     // ==================================================================================
     //  一、用户端：答卷者自己的操作
@@ -459,6 +473,140 @@ public class ExamUserServiceImpl implements ExamUserService {
         user.setStatus(1);
         examUserMapper.insert(user);
         return user.getId();
+    }
+
+    // ------------------------------------------------------------------
+    // 批量导入名单
+    //
+    // 前端已经把 CSV 解析成行、按 ≤2000 行切好，这里只做"校验 + 落库"。
+    // 逐行独立：一行不合格只记它自己，其余照进，不整批回滚。
+    // ------------------------------------------------------------------
+
+    @Override
+    public ExamUserImportResultVO importUsers(List<ExamUserImportRowDTO> rows, boolean skipExisting) {
+        ExamUserImportResultVO result = new ExamUserImportResultVO();
+        if (rows == null || rows.isEmpty()) {
+            return result;
+        }
+        if (rows.size() > MAX_IMPORT_BATCH) {
+            throw new BizException(ResultCode.BIZ_ERROR, "单批最多 " + MAX_IMPORT_BATCH + " 行，请分批提交");
+        }
+        // ① 角色字典 code -> id，只取启用角色（停用的角色不让人往里导）
+        Map<String, Integer> roleIdByCode = new HashMap<>();
+        examRoleMapper.selectList(new LambdaQueryWrapper<ExamRole>()
+                        .eq(ExamRole::getStatus, STATUS_ENABLED))
+                .forEach(role -> roleIdByCode.put(role.getCode(), role.getId()));
+
+        // ② 逐行校验 + 批内去重
+        Map<String, ExamUserImportRowDTO> pending = new LinkedHashMap<>();
+        for (ExamUserImportRowDTO row : rows) {
+            Set<ConstraintViolation<ExamUserImportRowDTO>> violations = validator.validate(row);
+            if (!violations.isEmpty()) {
+                result.addError(row.getLineNo(), row.getUsername(),
+                        violations.iterator().next().getMessage());
+                continue;
+            }
+            if (!roleIdByCode.containsKey(row.getRoleCode())) {
+                result.addError(row.getLineNo(), row.getUsername(),
+                        "角色码不存在或已停用：" + row.getRoleCode());
+                continue;
+            }
+            // 同一批里账号重复：后者覆盖前者，只留一条日志（不算失败）
+            if (pending.put(row.getUsername().trim(), row) != null) {
+                log.warn("[名单导入] 批内账号重复，后一行生效：username={}, line={}",
+                        row.getUsername(), row.getLineNo());
+            }
+        }
+        if (pending.isEmpty()) {
+            return result;
+        }
+
+        // ③ 一次查出这批里已存在的账号 —— 2000 行逐条查就是 2000 次往返，这里只查 1 次
+        Map<String, ExamUser> existingByUsername = new HashMap<>();
+        examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
+                        .in(ExamUser::getUsername, pending.keySet()))
+                .forEach(user -> existingByUsername.put(user.getUsername(), user));
+
+        // ④ 分流：不存在的插入；存在的按需覆盖
+        List<ExamUser> toInsert = new ArrayList<>();
+        List<ExamUser> toUpdate = new ArrayList<>();
+        for (ExamUserImportRowDTO row : pending.values()) {
+            Integer roleId = roleIdByCode.get(row.getRoleCode());
+            ExamUser exists = existingByUsername.get(row.getUsername().trim());
+
+            if (exists == null) {
+                ExamUser user = new ExamUser();
+                user.setId(UuidUtils.nextId());
+                user.setUsername(row.getUsername().trim());
+                // 密码只对新建行生效：留空用默认 123456，首次登录成功后升级 BCrypt
+                user.setPassword(StringUtils.hasText(row.getPassword()) ? row.getPassword() : DEFAULT_PASSWORD);
+                user.setRealName(trimToNull(row.getRealName()));
+                user.setSchoolName(trimToNull(row.getSchoolName()));
+                user.setCity(trimToNull(row.getCity()));
+                user.setCounty(trimToNull(row.getCounty()));
+                user.setGrade(trimToNull(row.getGrade()));
+                user.setRoleId(roleId);
+                user.setStatus(STATUS_ENABLED);
+                toInsert.add(user);
+            } else if (skipExisting) {
+                // 续传重试：库内已存在就一个字段都不动
+                result.setSkipped(result.getSkipped() + 1);
+            } else {
+                // 覆盖：只写名单带来的字段，空白一律 null —— 空单元格不能把库里已有值清空。
+                // ⛔ 不带 password（可能已升级成 BCrypt）、⛔ 不带 status（管理员手动停用的开关）、
+                // ⛔ 不带 username（改账号等于换人，answer.user_id 会对不上历史答卷）
+                ExamUser patch = new ExamUser();
+                patch.setId(exists.getId());
+                patch.setRealName(trimToNull(row.getRealName()));
+                patch.setSchoolName(trimToNull(row.getSchoolName()));
+                patch.setCity(trimToNull(row.getCity()));
+                patch.setCounty(trimToNull(row.getCounty()));
+                patch.setGrade(trimToNull(row.getGrade()));
+                patch.setRoleId(roleId);
+                toUpdate.add(patch);
+            }
+        }
+
+        // ⑤ 落库：逐条 try/catch —— 一条写失败不连累整批，失败原因进 errors
+        //    本类没有 @Transactional，每条 insert/update 各自提交，
+        //    所以必须逐条兜住：否则第 N 条炸了，前 N-1 条已经落库、接口却报整批失败。
+        //    只 catch Exception：Throwable 会连 OOM 一起吞掉，服务带病继续跑更糟。
+        int inserted = 0;
+        for (ExamUser user : toInsert) {
+            try {
+                examUserMapper.insert(user);
+                inserted++;
+            } catch (Exception e) {
+                log.error("[名单导入] 插入失败：username={}", user.getUsername(), e);
+                result.addError(null, user.getUsername(), "写入失败：" + e.getMessage());
+            }
+        }
+        int updated = 0;
+        for (ExamUser patch : toUpdate) {
+            try {
+                examUserMapper.updateById(patch);
+                updated++;
+            } catch (Exception e) {
+                log.error("[名单导入] 覆盖失败：id={}", patch.getId(), e);
+                result.addError(null, String.valueOf(patch.getId()), "覆盖失败：" + e.getMessage());
+            }
+        }
+
+        // ⑥ 计数一律用"实际成功数"：toInsert.size() 是打算插多少，不等于插成了多少
+        result.setImported(inserted);
+        result.setUpdated(updated);
+        log.info("[名单导入] 本批 {} 行 → 新增 {}、覆盖 {}、跳过 {}、失败 {}",
+                rows.size(), inserted, updated, result.getSkipped(), result.getFailed());
+        return result;
+    }
+
+
+    /** 导入用：去首尾空白，空串/纯空白一律转 null（空单元格不覆盖库里已有值） */
+    private static String trimToNull(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        return value.trim();
     }
 
     // ==================================================================================

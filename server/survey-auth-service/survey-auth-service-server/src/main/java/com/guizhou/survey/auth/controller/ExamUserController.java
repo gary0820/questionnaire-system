@@ -5,7 +5,9 @@ import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
+import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
+import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -185,6 +188,25 @@ public class ExamUserController {
     public Result<Long> create(@Valid @RequestBody ExamUserSaveDTO dto) {
         return Result.ok(examUserService.create(dto));
     }
+    /**
+     * 批量导入名单（一次请求 = 一批，前端把 CSV 解析好、按 ≤2000 行切好再发）。
+     *
+     * <p>为什么收 JSON 数组而不是 multipart 文件：27 万人的名单由浏览器流式读取、
+     * 边读边分批上送，服务端内存只压在一批上，不用接文件、不用写 Excel 解析。
+     *
+     * <p>逐行独立：一行不合格只记进 errors，其余照进，不整批回滚。
+     * 返回 imported / updated / skipped / errors，前端按批累加后展示。
+     */
+    @Operation(summary = "批量导入名单",
+            description = "前端按 ≤2000 行一批提交；已存在账号按账号覆盖（不覆盖密码/状态）；"
+                    + "skipExisting=true 时已存在账号直接跳过，仅断点续传重试用")
+    @SentinelResource(value = "userImport", blockHandler = "blockImport")
+    @PostMapping("/api/user/import")
+    public Result<ExamUserImportResultVO> importUsers(
+            @RequestBody List<ExamUserImportRowDTO> rows,
+            @RequestParam(value = "skipExisting", required = false, defaultValue = "false") boolean skipExisting) {
+        return Result.ok(examUserService.importUsers(rows, skipExisting));
+    }
 
     // ----- 管理员端的 Sentinel 降级处理 -----
 
@@ -195,7 +217,10 @@ public class ExamUserController {
     private Result<Long> blockCreate(ExamUserSaveDTO dto, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
-
+    private Result<ExamUserImportResultVO> blockImport(List<ExamUserImportRowDTO> rows, boolean skipExisting,
+                                                       BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
     // ==================================================================================
     //  三、内部接口：服务间调用专用（/inner/user/**）
     //

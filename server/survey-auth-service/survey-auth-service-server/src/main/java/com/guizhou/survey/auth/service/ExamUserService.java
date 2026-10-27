@@ -9,7 +9,8 @@ import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
-
+import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
+import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import java.util.List;
 
 /**
@@ -125,5 +126,16 @@ public interface ExamUserService {
      * @return 命中的档案摘要，按 id 升序（可能比入参少，不会多）
      */
     List<UserBriefVO> listBriefByIds(List<Long> ids);
+    /**
+     * 批量导入名单（一次请求 = 一批，前端按 ≤2000 行切好再发）。
+     *
+     * <p>三种结局分开计数：新建 / 覆盖 / 跳过（skipExisting）+ 失败明细。
+     * 逐行独立，一行失败不影响其它行 —— 不整批回滚。
+     *
+     * @param rows         一批待导入的行
+     * @param skipExisting true 时已存在的账号直接跳过（只给"断点续传重试"用，
+     *                     防止上一批"服务端已提交但响应丢了"时把数据又覆盖一遍）
+     */
+    ExamUserImportResultVO importUsers(List<ExamUserImportRowDTO> rows, boolean skipExisting);
 
 }

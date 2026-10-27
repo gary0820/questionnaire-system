@@ -111,13 +111,15 @@
       <user-form :value.sync="form" :roles="roles" :areas="areas" :is-edit="isEdit" />
     </form-dialog>
 
-    <!-- 批量导入 -->
+    <!-- 批量导入：浏览器流式读 CSV、分批 POST 行数组，不把文件传给后端 -->
     <import-dialog
       ref="importDlg"
       :visible.sync="importOpen"
       title="导入名单"
-      template-url="#"
-      hint="账号为唯一键，重复导入会覆盖同账号记录"
+      accept=".csv"
+      :max-size="50"
+      template-url="/roster-import-template.csv"
+      hint="账号为唯一键，重复导入覆盖同账号（不动密码与启停状态）"
       :loading="importing"
       @upload="doImport"
     />
@@ -128,8 +130,8 @@
 /**
  * 名单管理
  *
- * 后端已实现：GET /api/user/page、POST /api/user
- * 后端待做：PUT /api/user/{id}、PUT /api/user/{id}/status、POST /api/user/import、POST /api/user/sync-redis
+ * 后端已实现：GET /api/user/page、POST /api/user、POST /api/user/import
+ * 后端待做：PUT /api/user/{id}、PUT /api/user/{id}/status、POST /api/user/sync-redis
  *   → 对应按钮目前只弹「接口还没做」，不假装成功，避免误以为已落库
  *
  * ⛔ 没有「删除」按钮，也永远不要加：answer.user_id 会变孤儿，统计漏人。
@@ -151,7 +153,8 @@ import UserForm from '@/components/biz/UserForm.vue'
 import RoleSelect from '@/components/biz/RoleSelect.vue'
 import SyncRedisPanel from '@/components/biz/SyncRedisPanel.vue'
 
-import { pageUser, createUser } from '@/api/user'
+import { pageUser, createUser, importRows } from '@/api/user'
+import { readExamineeCsv, parseExamineeImportLine } from '@/utils/examineeImport'
 
 export default {
   name: 'RosterManageView',
@@ -372,8 +375,91 @@ export default {
       this.$message.warning('批量停用接口还没实现（下一步做）')
     },
 
-    doImport (file) {
-      this.$message.warning('批量导入接口还没实现（后面做）')
+    /**
+     * 批量导入：浏览器流式读 CSV → 每 2000 行一批 POST（文件不传给后端）。
+     *
+     * 为什么分批：27 万行塞进一个请求必然超时；分批后内存只压在一批上，
+     * 某批失败时前面成功的批次也不用重来。
+     *
+     * 两类失败分开记，都汇总到弹窗里：
+     *   · 格式错（列数不对、引号没闭合）→ 前端当场判掉，不发后端，直接记 errors；
+     *   · 业务错（角色码不存在、字段超长）→ 后端逐行返回 errors，带行号。
+     *
+     * 为什么不需要"跳过已存在"的重试开关：后端是"先查已存在、再决定插入还是覆盖"，
+     * 重导同一份文件只会覆盖，不会插重复行，天然幂等。
+     */
+    async doImport (file) {
+      this.importing = true
+      const MAX_BATCH = 2000
+      const stat = { total: 0, imported: 0, updated: 0, skipped: 0, failed: 0 }
+      const errors = []
+      let batch = []
+      let lastLine = 0
+
+      // 发一批，把计数累加进 stat；请求异常直接抛给外层 catch
+      const flush = async () => {
+        if (!batch.length) return
+        const rows = batch
+        batch = []
+        const res = await importRows(rows)
+        stat.imported += res.imported || 0
+        stat.updated += res.updated || 0
+        stat.skipped += res.skipped || 0
+        if (res.errors && res.errors.length) {
+          stat.failed += res.errors.length
+          errors.push(...res.errors)
+        }
+      }
+
+      try {
+        await readExamineeCsv(file, async (line, lineNo) => {
+          lastLine = lineNo
+          let row
+          try {
+            row = parseExamineeImportLine(line, lineNo)
+          } catch (e) {
+            // 格式错的行不进 batch，直接记失败（行号从读取侧拿，报错能指到具体行）
+            stat.failed += 1
+            errors.push({ lineNo, username: '', reason: e.message })
+            return
+          }
+          if (!row) return // 空行 / 表头
+          stat.total += 1
+          batch.push(row)
+          if (batch.length >= MAX_BATCH) await flush()
+        })
+        await flush()
+
+        const summary = `共 ${stat.total} 行：新增 ${stat.imported}、覆盖 ${stat.updated}`
+          + (stat.skipped ? `、跳过 ${stat.skipped}` : '')
+          + (stat.failed ? `、失败 ${stat.failed}` : '')
+        const detail = errors.slice(0, 5)
+          .map(e => `第 ${e.lineNo || '?'} 行${e.username ? `（${e.username}）` : ''}：${e.reason}`)
+          .join('；')
+
+        this.$refs.importDlg.setResult({
+          total: stat.total,
+          success: stat.imported + stat.updated,
+          failed: stat.failed,
+          message: errors.length
+            ? `${summary}。${errors.length > 5 ? '前 5 条失败：' : ''}${detail}`
+            : summary
+        })
+
+        if (stat.imported + stat.updated > 0) this.loadData()
+      } catch (e) {
+        // 某一批请求失败：前面批次已经落库，这里如实说明，别让人以为全没进去
+        this.$refs.importDlg.setResult({
+          total: stat.total,
+          success: stat.imported + stat.updated,
+          failed: stat.failed,
+          message: `读到第 ${lastLine} 行时中断：${e.message}。`
+            + `已写入的 ${stat.imported + stat.updated} 行不会回滚；`
+            + '修好问题后重新导入同一份文件即可 —— 已存在的账号只会被覆盖，不会重复。'
+        })
+      } finally {
+        this.importing = false
+      }
     },
 
     doSync () {
