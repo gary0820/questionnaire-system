@@ -24,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -188,6 +189,34 @@ public class ExamUserController {
     public Result<Long> create(@Valid @RequestBody ExamUserSaveDTO dto) {
         return Result.ok(examUserService.create(dto));
     }
+
+    /**
+     * 编辑答卷者。账号不可改 —— 改了等于换人，历史答卷的 user_id 会对不上。
+     *
+     * <p>只改资料字段；空白会真的清空（编辑是显式修改，与导入的"空白不覆盖"相反）。
+     */
+    @Operation(summary = "编辑答卷者",
+            description = "账号不可改；只改姓名/角色/学校/市/区县/年级；空白字段会被真正清空。"
+                    + "密码与状态不在此接口（分别走重置密码、启停接口）")
+    @SentinelResource(value = "userUpdate", blockHandler = "blockUpdate")
+    @PutMapping("/api/user/{id}")
+    public Result<Void> update(@PathVariable("id") Long id, @Valid @RequestBody ExamUserSaveDTO dto) {
+        examUserService.update(id, dto);
+        return Result.ok();
+    }
+
+    /**
+     * 启用 / 停用。停用 = 软删：不能登录，但已提交的答卷全部保留。
+     */
+    @Operation(summary = "启用 / 停用答卷者",
+            description = "status=1 启用 / 0 停用。停用后不能登录，已提交答卷保留（软删，不做物理删除）")
+    @SentinelResource(value = "userUpdateStatus", blockHandler = "blockUpdateStatus")
+    @PutMapping("/api/user/{id}/status")
+    public Result<Void> updateStatus(@PathVariable("id") Long id,
+                                     @RequestParam("status") Integer status) {
+        examUserService.updateStatus(id, status);
+        return Result.ok();
+    }
     /**
      * 批量导入名单（一次请求 = 一批，前端把 CSV 解析好、按 ≤2000 行切好再发）。
      *
@@ -215,6 +244,14 @@ public class ExamUserController {
     }
 
     private Result<Long> blockCreate(ExamUserSaveDTO dto, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<Void> blockUpdate(Long id, ExamUserSaveDTO dto, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<Void> blockUpdateStatus(Long id, Integer status, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
     private Result<ExamUserImportResultVO> blockImport(List<ExamUserImportRowDTO> rows, boolean skipExisting,

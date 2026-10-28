@@ -169,20 +169,23 @@ WHERE NOT EXISTS (SELECT 1 FROM exam_role_questionnaire rq
 -- 测试数据：教师 / 校长 / 学校账号（6 个）—— 幂等可重复执行
 -- ============================================================
 -- 职能用 role_id（不写 audience + quiz_code 两列）；
--- grade 只用于统计/展示，不承担"推断学段"的职责 —— 学段写在角色里。
+-- ⚠️ 教师 / 校长 / 学校账号**一律不带年级**：年级是「学生读几年级」这个属性，
+--    非学生身份的学段已经写在角色码里（teacher_junior / principal_primary / school_all），
+--    再挂个「二年级」既无统计意义，还会让人误以为教师卷按年级分发。
+--    应用层有校验兜底（ExamUserServiceImpl.gradeMismatchReason），只能填也只会填 NULL。
 -- 答卷端是账号 + 密码登录：password 统一初始密码 123456，存明文，
 -- 首次登录成功后服务端自动升级为 BCrypt 密文（懒加密，见 ExamUserServiceImpl）。
 -- id 显式给值（列已不自增，INSERT 必须带 id）：教师/校长/学校 1-6，学生 7-14
 INSERT INTO exam_user (id, username, password, real_name, school_name, city, county, grade, role_id, status)
 SELECT x.id, x.username, x.password, x.real_name, x.school_name, x.city, x.county, x.grade, r.id, x.status
 FROM (
-            SELECT 1 AS id, 'gy001_t01' AS username, '123456' AS password, '赵老师' AS real_name, '贵阳市第一中学' AS school_name, '贵阳市' AS city, '云岩区' AS county, '八年级' AS grade, 'teacher_junior' AS role_code, 1 AS status
-  UNION ALL SELECT 2, 'gy002_t01', '123456', '钱老师', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'teacher_primary',  1
-  UNION ALL SELECT 3, 'zy001_t01', '123456', '孙老师', '遵义市红花岗区第一小学', '遵义市', '红花岗区', '六年级', 'teacher_primary',  1
-  UNION ALL SELECT 4, 'gy001_p01', '123456', '李校长', '贵阳市第一中学',         '贵阳市', '云岩区',   '八年级', 'principal_junior', 1
-  UNION ALL SELECT 5, 'gy002_p01', '123456', '周校长', '贵阳市南明区实验小学',   '贵阳市', '南明区',   '五年级', 'principal_primary', 1
-  -- 学校账号：grade 留空（学校本来就不分学段），角色直接是 school_all
-  UNION ALL SELECT 6, 'gy001_sch', '123456', '贵阳市第一中学', '贵阳市第一中学', '贵阳市', '云岩区',   NULL,     'school_all',       1
+            SELECT 1 AS id, 'gy001_t01' AS username, '123456' AS password, '赵老师' AS real_name, '贵阳市第一中学' AS school_name, '贵阳市' AS city, '云岩区' AS county, NULL AS grade, 'teacher_junior' AS role_code, 1 AS status
+  UNION ALL SELECT 2, 'gy002_t01', '123456', '钱老师', '贵阳市南明区实验小学',   '贵阳市', '南明区',   NULL, 'teacher_primary',  1
+  UNION ALL SELECT 3, 'zy001_t01', '123456', '孙老师', '遵义市红花岗区第一小学', '遵义市', '红花岗区', NULL, 'teacher_primary',  1
+  UNION ALL SELECT 4, 'gy001_p01', '123456', '李校长', '贵阳市第一中学',         '贵阳市', '云岩区',   NULL, 'principal_junior', 1
+  UNION ALL SELECT 5, 'gy002_p01', '123456', '周校长', '贵阳市南明区实验小学',   '贵阳市', '南明区',   NULL, 'principal_primary', 1
+  -- 学校账号：同样不带年级，角色直接是 school_all
+  UNION ALL SELECT 6, 'gy001_sch', '123456', '贵阳市第一中学', '贵阳市第一中学', '贵阳市', '云岩区',   NULL, 'school_all',       1
 ) x
 JOIN exam_role r ON r.code = x.role_code
 WHERE NOT EXISTS (SELECT 1 FROM exam_user u WHERE u.username = x.username);

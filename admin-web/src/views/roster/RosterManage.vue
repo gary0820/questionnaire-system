@@ -108,7 +108,10 @@
       width="600px"
       @submit="save"
     >
-      <user-form :value.sync="form" :roles="roles" :areas="areas" :is-edit="isEdit" />
+      <!-- 必须用 @input 接：UserForm 是 v-model 风格（$emit('input', 新对象)），
+           写成 :value.sync 等于在等 update:value 事件，form 永远收不到输入，
+           受控的 el-input 会把每个字符立刻回滚 —— 表现就是"啥都改不了" -->
+      <user-form :value="form" :roles="roles" :areas="areas" :is-edit="isEdit" @input="form = $event" />
     </form-dialog>
 
     <!-- 批量导入：浏览器流式读 CSV、分批 POST 行数组，不把文件传给后端 -->
@@ -153,8 +156,29 @@ import UserForm from '@/components/biz/UserForm.vue'
 import RoleSelect from '@/components/biz/RoleSelect.vue'
 import SyncRedisPanel from '@/components/biz/SyncRedisPanel.vue'
 
-import { pageUser, createUser, importRows } from '@/api/user'
+import { pageUser, createUser, importRows, updateUser, updateUserStatus } from '@/api/user'
 import { readExamineeCsv, parseExamineeImportLine } from '@/utils/examineeImport'
+
+/**
+ * 贵州省 9 个市州 + 县级区划。
+ *
+ * ⚠️ 这是**临时硬编码**，正解是后端出一份行政区划字典（列表接口）。
+ * 之所以必须写全：级联框的选项就是这份数据，少一个区县，
+ * 编辑那条记录时框里会显示空白（值还在，但选不中），新增时也选不出来。
+ *
+ * checkStrictly 允许只选到市（校级账号可能只填到市一级）。
+ */
+const CITY_COUNTIES = [
+  ['贵阳市', ['南明区', '云岩区', '花溪区', '乌当区', '白云区', '观山湖区', '开阳县', '息烽县', '修文县', '清镇市']],
+  ['遵义市', ['红花岗区', '汇川区', '播州区', '桐梓县', '绥阳县', '正安县', '道真县', '务川县', '凤冈县', '湄潭县', '余庆县', '习水县', '赤水市', '仁怀市']],
+  ['六盘水市', ['钟山区', '六枝特区', '水城区', '盘州市']],
+  ['安顺市', ['西秀区', '平坝区', '普定县', '镇宁县', '关岭县', '紫云县']],
+  ['毕节市', ['七星关区', '大方县', '金沙县', '织金县', '纳雍县', '威宁县', '赫章县', '黔西市']],
+  ['铜仁市', ['碧江区', '万山区', '江口县', '玉屏县', '石阡县', '思南县', '印江县', '德江县', '沿河县', '松桃县']],
+  ['黔东南州', ['凯里市', '黄平县', '施秉县', '三穗县', '镇远县', '岑巩县', '天柱县', '锦屏县', '剑河县', '台江县', '黎平县', '榕江县', '从江县', '雷山县', '麻江县', '丹寨县']],
+  ['黔南州', ['都匀市', '福泉市', '荔波县', '贵定县', '瓮安县', '独山县', '平塘县', '罗甸县', '长顺县', '龙里县', '惠水县', '三都县']],
+  ['黔西南州', ['兴义市', '兴仁市', '普安县', '晴隆县', '贞丰县', '望谟县', '册亨县', '安龙县']]
+]
 
 export default {
   name: 'RosterManageView',
@@ -196,28 +220,12 @@ export default {
         { id: 7, code: 'school_all', name: '学校', status: 1 }
       ],
 
-      // TODO 接行政区划接口（或从后端字典取），不要在前端硬编码编码
-      areas: [
-        {
-          value: '贵阳市', label: '贵阳市',
-          children: [
-            { value: '南明区', label: '南明区' },
-            { value: '云岩区', label: '云岩区' },
-            { value: '花溪区', label: '花溪区' }
-          ]
-        },
-        {
-          value: '遵义市', label: '遵义市',
-          children: [
-            { value: '红花岗区', label: '红花岗区' },
-            { value: '汇川区', label: '汇川区' }
-          ]
-        },
-        {
-          value: '黔东南州', label: '黔东南州',
-          children: [{ value: '凯里市', label: '凯里市' }]
-        }
-      ],
+      // TODO 接行政区划接口（或从后端字典取），见文件顶部 CITY_COUNTIES 的说明
+      areas: CITY_COUNTIES.map(([city, counties]) => ({
+        value: city,
+        label: city,
+        children: counties.map(c => ({ value: c, label: c }))
+      })),
 
       /** 当前页数据（服务端分页，不再是本地假数据） */
       rows: [],
@@ -250,6 +258,8 @@ export default {
   methods: {
     emptyForm () {
       return {
+        // id 只在编辑时有值：新增走 POST，编辑走 PUT /api/user/{id}
+        id: null,
         username: '',
         realName: '',
         schoolName: '',
@@ -324,55 +334,104 @@ export default {
       this.formOpen = true
     },
 
+    /** 打开编辑：把这一行回填进表单。账号在表单里是禁用的，改不了 */
     openEdit (row) {
-      // 编辑接口还没做，先明确告诉用户，避免填完表单发现存不进去
-      this.$message.warning('编辑接口还没实现（下一步做），先看新增')
+      this.isEdit = true
+      this.form = {
+        id: row.id,
+        username: row.username,
+        realName: row.realName || '',
+        schoolName: row.schoolName || '',
+        city: row.city || '',
+        county: row.county || '',
+        grade: row.grade || '',
+        roleId: row.roleId,
+        status: row.status,
+        password: ''
+      }
+      this.formOpen = true
     },
 
     /**
-     * 新增（真调 POST /api/user）。
+     * 保存：新增走 POST /api/user，编辑走 PUT /api/user/{id}。
      *
      * 只挑后端 DTO 认识的字段提交：表单里的 id / status / createTime 不属于入参，
      * 多传虽然会被 Jackson 忽略，但隐式依赖"忽略未知字段"不如显式挑干净。
+     *
+     * ⚠️ 编辑是"整体覆盖"：后端把没传的字段当成"要清空"，
+     * 所以这里必须把资料字段**全带上**（不能只传改动项），否则会把没填的字段清空。
+     * password 只在新增时传；编辑时后端会忽略它。
      */
     async save () {
-      if (this.isEdit) {
-        this.$message.warning('编辑接口还没实现（下一步做）')
-        return
-      }
       this.saving = true
       try {
-        await createUser({
+        const payload = {
           username: this.form.username,
           realName: this.form.realName,
           schoolName: this.form.schoolName,
           city: this.form.city,
           county: this.form.county,
           grade: this.form.grade,
-          roleId: this.form.roleId,
-          password: this.form.password
-        })
-        this.formOpen = false
-        this.$message.success('已新增：' + this.form.username)
-        // 列表按 id 倒序，新记录在第 1 页第一条
-        if (this.page === 1) {
+          roleId: this.form.roleId
+        }
+        if (this.isEdit) {
+          await updateUser(this.form.id, payload)
+          this.formOpen = false
+          this.$message.success('已保存修改')
           this.loadData()
         } else {
-          this.page = 1
+          await createUser({ ...payload, password: this.form.password })
+          this.formOpen = false
+          this.$message.success('已新增：' + this.form.username)
+          // 列表按 id 倒序，新记录在第 1 页第一条
+          if (this.page === 1) {
+            this.loadData()
+          } else {
+            this.page = 1
+          }
         }
       } catch (e) {
-        // 错误提示由 request.js 统一弹（如「账号已存在」）
+        // 错误提示由 request.js 统一弹（如「账号已存在」「所选角色不存在」）
       } finally {
         this.saving = false
       }
     },
 
-    toggleStatus (row) {
-      this.$message.warning('启停接口还没实现（下一步做）')
+    /** 单个启用 / 停用。停用是软删：不能登录，但答卷全部保留 */
+    async toggleStatus (row) {
+      const next = row.status === 1 ? 0 : 1
+      try {
+        await updateUserStatus(row.id, next)
+        this.$message.success(next === 1 ? '已启用' : '已停用')
+        this.loadData()
+      } catch (e) {
+        // 错误提示由 request.js 统一弹
+      }
     },
 
-    batchDisable () {
-      this.$message.warning('批量停用接口还没实现（下一步做）')
+    /**
+     * 批量停用：逐个调 status 接口（后端没有批量口）。
+     *
+     * 已停用的先过滤掉，避免发一堆无意义的请求；
+     * 单条失败不打断循环，最后统一报成功条数。
+     */
+    async batchDisable () {
+      const targets = this.selectedRows.filter(row => row.status === 1)
+      if (!targets.length) {
+        this.$message.info('选中的账号都已经是停用状态')
+        return
+      }
+      let done = 0
+      for (const row of targets) {
+        try {
+          await updateUserStatus(row.id, 0)
+          done += 1
+        } catch (e) {
+          // 单条失败继续下一条
+        }
+      }
+      this.$message.success(`已停用 ${done} 个账号`)
+      this.loadData()
     },
 
     /**

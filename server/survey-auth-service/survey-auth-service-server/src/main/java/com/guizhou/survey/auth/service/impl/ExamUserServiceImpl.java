@@ -1,6 +1,7 @@
 package com.guizhou.survey.auth.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
@@ -83,6 +84,22 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     /** 新增时的默认初始密码。明文入库，首次登录成功后由登录逻辑升级为 BCrypt */
     private static final String DEFAULT_PASSWORD = "123456";
+
+    /**
+     * 小学学段合法年级（只对 {@code student_*_primary} 生效）。
+     *
+     * <p>为什么年级要和角色绑死：grade 是统计口径的维度之一，
+     * 「初中学生 + 二年级」这种组合一旦入库，按年级汇总时会凭空多出一个不该存在的分组，
+     * 而且它看起来是合法数据、事后极难发现。
+     *
+     * <p>⚠️ 教师/校长/学校<b>不带年级</b>：年级是「学生读几年级」，
+     * 非学生身份的学段已经写在角色码里，再挂年级既无统计意义，还会让人误以为教师卷按年级分发。
+     */
+    private static final Set<String> PRIMARY_GRADES = Set.of(
+            "一年级", "二年级", "三年级", "四年级", "五年级", "六年级");
+
+    /** 初中学段合法年级（只对 {@code student_*_junior} 生效） */
+    private static final Set<String> JUNIOR_GRADES = Set.of("七年级", "八年级", "九年级");
 
     /** 单批导入行数上限：与前端 MAX_BATCH 同口径。不信任客户端，一次塞 27 万行进内存会 OOM */
     private static final int MAX_IMPORT_BATCH = 2000;
@@ -455,11 +472,17 @@ public class ExamUserServiceImpl implements ExamUserService {
         }
 
         // 2. 角色必须存在：role_id 没有物理外键，写错也能插，但登录时会"该账号没有角色"
-        if (examRoleMapper.selectById(dto.getRoleId()) == null) {
+        ExamRole role = examRoleMapper.selectById(dto.getRoleId());
+        if (role == null) {
             throw new BizException(ResultCode.BIZ_ERROR, "所选角色不存在，请刷新页面重试");
         }
+        // 3. 年级必须落在角色对应学段：初中学生填"二年级"会让年级维度的统计凭空多一组
+        String gradeReason = gradeMismatchReason(role.getCode(), dto.getGrade());
+        if (gradeReason != null) {
+            throw new BizException(ResultCode.BIZ_ERROR, gradeReason);
+        }
 
-        // 3. 落库。id 服务端生成（UuidUtils），密码存明文（懒加密会处理），status 固定 1
+        // 4. 落库。id 服务端生成（UuidUtils），密码存明文（懒加密会处理），status 固定 1
         ExamUser user = new ExamUser();
         user.setId(UuidUtils.nextId());
         user.setUsername(dto.getUsername().trim());
@@ -473,6 +496,55 @@ public class ExamUserServiceImpl implements ExamUserService {
         user.setStatus(1);
         examUserMapper.insert(user);
         return user.getId();
+    }
+
+    @Override
+    public void update(Long id, ExamUserSaveDTO dto) {
+        requireUser(id);
+        ExamRole role = examRoleMapper.selectById(dto.getRoleId());
+        if (role == null) {
+            throw new BizException(ResultCode.BIZ_ERROR, "所选角色不存在，请刷新页面重试");
+        }
+        // 年级必须落在角色对应学段（改角色忘了改年级 = 初中生挂个"二年级"）
+        String gradeReason = gradeMismatchReason(role.getCode(), dto.getGrade());
+        if (gradeReason != null) {
+            throw new BizException(ResultCode.BIZ_ERROR, gradeReason);
+        }
+        // 用 LambdaUpdateWrapper 显式 set，而不是 updateById 传实体：
+        // 实体走 NOT_NULL 策略，null 字段会被跳过 —— 那"把姓名删空"这种操作就永远不生效。
+        // 这里空白转 null 后照样写进去，才能真正清空。
+        // ⛔ 不 set username（改账号等于换人）、不 set password（可能是已升级的 BCrypt）、
+        //    不 set status（状态走 updateStatus，一个入口只干一件事）
+        examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
+                .eq(ExamUser::getId, id)
+                .set(ExamUser::getRealName, trimToNull(dto.getRealName()))
+                .set(ExamUser::getSchoolName, trimToNull(dto.getSchoolName()))
+                .set(ExamUser::getCity, trimToNull(dto.getCity()))
+                .set(ExamUser::getCounty, trimToNull(dto.getCounty()))
+                .set(ExamUser::getGrade, trimToNull(dto.getGrade()))
+                .set(ExamUser::getRoleId, dto.getRoleId()));
+        log.info("[名单编辑] id={} roleId={}", id, dto.getRoleId());
+    }
+
+    @Override
+    public void updateStatus(Long id, Integer status) {
+        if (status == null || (status != 0 && status != 1)) {
+            throw new BizException(ResultCode.BIZ_ERROR, "状态只能是 1（启用）或 0（停用）");
+        }
+        requireUser(id);
+        examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
+                .eq(ExamUser::getId, id)
+                .set(ExamUser::getStatus, status));
+        log.info("[名单启停] id={} status={}", id, status);
+    }
+
+    /** 按 id 取人，取不到就抛业务异常（编辑 / 启停共用）。 */
+    private ExamUser requireUser(Long id) {
+        ExamUser user = (id == null) ? null : examUserMapper.selectById(id);
+        if (user == null) {
+            throw new BizException(ResultCode.BIZ_ERROR, "账号不存在，可能已被删除");
+        }
+        return user;
     }
 
     // ------------------------------------------------------------------
@@ -509,6 +581,12 @@ public class ExamUserServiceImpl implements ExamUserService {
             if (!roleIdByCode.containsKey(row.getRoleCode())) {
                 result.addError(row.getLineNo(), row.getUsername(),
                         "角色码不存在或已停用：" + row.getRoleCode());
+                continue;
+            }
+            // 年级要落在角色对应学段：CSV 是最容易塞进"初中学生 + 二年级"的入口
+            String gradeReason = gradeMismatchReason(row.getRoleCode(), row.getGrade());
+            if (gradeReason != null) {
+                result.addError(row.getLineNo(), row.getUsername(), gradeReason);
                 continue;
             }
             // 同一批里账号重复：后者覆盖前者，只留一条日志（不算失败）
@@ -607,6 +685,37 @@ public class ExamUserServiceImpl implements ExamUserService {
             return null;
         }
         return value.trim();
+    }
+
+    /**
+     * 年级与角色不匹配时返回原因，匹配返回 null。
+     *
+     * <p>规则来自角色 code 的后缀，不额外加字典字段：
+     * <ul>
+     *   <li><b>只有 {@code student_*} 才有年级</b>：教师/校长/学校不带年级 ——
+     *       年级是「学生读几年级」，老师的身份已经由角色表达的学段说清了，
+     *       再挂个「二年级」既没有统计意义，还会让人误以为教师卷按年级分发</li>
+     *   <li>{@code student_*_primary} → 一~六年级；{@code student_*_junior} → 七~九年级</li>
+     *   <li>学生的年级为空放行（允许只填到学段），将来若有高中角色也不会被卡住</li>
+     * </ul>
+     *
+     * <p>前端已按角色过滤下拉，这里是最后一道防线：直接打接口、改包都绕不过去。
+     */
+    private static String gradeMismatchReason(String roleCode, String grade) {
+        String normalized = trimToNull(grade);
+        String code = roleCode == null ? "" : roleCode;
+        if (!code.startsWith("student_")) {
+            return normalized == null ? null : "该角色不填写年级，请清空：" + normalized;
+        }
+        if (code.endsWith("_primary")) {
+            return normalized == null || PRIMARY_GRADES.contains(normalized)
+                    ? null : "小学学段的年级只能是一~六年级，不能填：" + normalized;
+        }
+        if (code.endsWith("_junior")) {
+            return normalized == null || JUNIOR_GRADES.contains(normalized)
+                    ? null : "初中学段的年级只能是七~九年级，不能填：" + normalized;
+        }
+        return null;
     }
 
     // ==================================================================================

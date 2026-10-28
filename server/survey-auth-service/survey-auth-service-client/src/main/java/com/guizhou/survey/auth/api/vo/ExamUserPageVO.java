@@ -1,6 +1,8 @@
 package com.guizhou.survey.auth.api.vo;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -46,7 +48,12 @@ public class ExamUserPageVO {
     @Schema(description = "名单行：一个答卷者的档案")
     public static class Item {
 
-        @Schema(description = "答卷者 id")
+        /**
+         * ⚠️ 序列化成字符串下发：id 是 63 位随机 long，超过 JS 的 Number.MAX_SAFE_INTEGER（2^53-1），
+         * 以数字下发会被前端 JSON.parse 抹掉末几位，编辑/启停按 id 回写时直接查不到记录。
+         */
+        @Schema(description = "答卷者 id（字符串形式，避免前端精度丢失）")
+        @JsonSerialize(using = ToStringSerializer.class)
         private Long id;
 
         @Schema(description = "登录账号（学号/教师编号/学校账号）")

@@ -1,5 +1,7 @@
 package com.guizhou.survey.auth.api.vo;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -20,7 +22,9 @@ import lombok.Data;
 @Schema(description = "答卷者档案（不含 token）；字段与 ExamLoginVO 去 token 后完全一致")
 public class ExamProfileVO {
 
-    @Schema(description = "exam_user.id")
+    /** ⚠️ 序列化成字符串下发：63 位随机 long 超过 JS 安全整数上限，以数字下发会被抹掉末几位 */
+    @Schema(description = "exam_user.id（字符串形式，避免前端精度丢失）")
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long userId;
 
     /** 登录账号（学号 / 教师编号 / 学校账号） */

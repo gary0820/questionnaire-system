@@ -97,6 +97,28 @@ public interface ExamUserService {
      */
     Long create(ExamUserSaveDTO dto);
 
+    /**
+     * 编辑一个答卷者。<b>账号不可改。</b>
+     *
+     * <p>只改资料：姓名 / 角色 / 学校 / 市 / 区县 / 年级。
+     * 密码与状态各有自己的通道（重置密码、启停接口），这里一律不碰 ——
+     * 尤其不能碰密码：库里可能已是升级过的 BCrypt，被一个空密码覆盖就废了。
+     *
+     * <p>空白字段会<b>真的写成空</b>，不是"忽略"：编辑是显式修改，
+     * 管理员把姓名删空就是要清空它。
+     *
+     * @param id  答卷者 id
+     * @param dto 资料（username / password 字段被忽略）
+     */
+    void update(Long id, ExamUserSaveDTO dto);
+
+    /**
+     * 启用 / 停用（软删）。停用后该账号不能登录，已提交的答卷全部保留。
+     * @param id     答卷者 id
+     * @param status 1 启用 / 0 停用
+     */
+    void updateStatus(Long id, Integer status);
+
     // ==================================================================
     //  三、内部调用：不对外暴露，只服务其它服务
     //

@@ -1,5 +1,7 @@
 package com.guizhou.survey.auth.api.vo;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -22,7 +24,9 @@ import lombok.NoArgsConstructor;
 @Schema(description = "当前登录者信息（刷新页面后前端用它把 Vuex 补回来）；不含 token")
 public class AdminProfileVO {
 
-    @Schema(description = "sys_user.id")
+    /** ⚠️ 序列化成字符串下发：63 位随机 long 超过 JS 安全整数上限，以数字下发会被抹掉末几位 */
+    @Schema(description = "sys_user.id（字符串形式，避免前端精度丢失）")
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long userId;
 
     @Schema(description = "后台登录名")

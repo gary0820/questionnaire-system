@@ -45,6 +45,15 @@
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-annotations</artifactId>
     </dependency>
+    <!-- 出参里的 id / userId 要用 @JsonSerialize(ToStringSerializer.class) 输出成字符串：
+         主键是 63 位随机 long，超过 JS 的 Number.MAX_SAFE_INTEGER（2^53-1），
+         前端 JSON.parse 会抹掉末几位、导致按 id 回写时查不到记录。
+         scope=provided：只在编译期需要，运行期由依赖 client 的 server 模块提供（Web 应用必有） -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <scope>provided</scope>
+    </dependency>
 
     <dependency>
       <groupId>org.projectlombok</groupId>

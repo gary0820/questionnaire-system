@@ -1,5 +1,7 @@
 package com.guizhou.survey.auth.api.vo;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -27,8 +29,12 @@ public class LoginVO {
     @Schema(description = "JWT，前端存 localStorage，每次请求带 Authorization: Bearer")
     private String token;
 
-    /** sys_user.id 或 exam_user.id —— 两张表会重号，用前必须先看 role */
-    @Schema(description = "sys_user.id 或 exam_user.id（两张表会重号，用前先看 role）")
+    /**
+     * sys_user.id 或 exam_user.id —— 两张表会重号，用前必须先看 role。
+     * ⚠️ 序列化成字符串下发：63 位随机 long 超过 JS 安全整数上限，以数字下发会被抹掉末几位。
+     */
+    @Schema(description = "sys_user.id 或 exam_user.id（字符串形式，避免前端精度丢失）")
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long userId;
 
     @Schema(description = "登录名")
