@@ -3,11 +3,6 @@
 # 路由在这里改，发布后触发 RefreshRoutesEvent，不用重新打包
 
 spring:
-  data:
-    redis:
-      database: 0
-      timeout: 3s
-
   cloud:
     sentinel:
       scg:

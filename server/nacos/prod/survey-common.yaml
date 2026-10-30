@@ -7,12 +7,22 @@ spring:
     time-zone: Asia/Shanghai
     default-property-inclusion: non_null
 
-  # 只有网关和 auth 引了 redis starter，其余服务读到也不生效
+  # 网关、auth、exam 引了 redis starter，其余服务读到也不生效
+  # 线上是阿里云 Redis 集群版（4 分片、读写分离、代理模式）：代理对外只暴露一个地址，
+  # 客户端按单机方式连接即可，不配 cluster.nodes。代理模式下多 key 命令/脚本仍要求同槽，
+  # 写代码时多 key 必须共用 hash tag（见 AnswerSubmitSpool）。
   data:
     redis:
-      host: ${REDIS_HOST:redis}
+      host: ${REDIS_HOST}
       port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
+      # Redis 6+ ACL 用户名；阿里云实例默认账号即实例 ID，留空 = default 用户（只校验密码）
+      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD}
+      # 集群版只有 db0
+      database: 0
+      connect-timeout: 1s
+      # 命令超时：不配默认 60s，Redis 停顿时请求线程被挂满 60s；1s 快速失败
+      timeout: ${REDIS_TIMEOUT_MS:1000}
 
   cloud:
     loadbalancer:

@@ -13,6 +13,8 @@ import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -33,6 +35,9 @@ import java.util.concurrent.TimeoutException;
  * {@value #MAX_RETRY} 次后转死信 ZSET 并 error 日志告警。多实例部署用 ZREM 原子认领，
  * 同一条只会被一个实例投出。
  *
+ * <p>线上 Redis 是集群版（4 分片、读写分离）：普通读（ZRANGE 系列）可能落到尚未同步的只读副本，
+ * 读出的只当候选；认领与搬迁一律以主节点上 ZREM 的返回值为准，不按副本读到的结果直接动数据。
+ *
  * <p>管理端接口（列表/手动补投/转死信）也在这里：ZSET 无法按字段查，条目规模天然小
  * （非零即告警），全量读出后按 {@code spoolId} 过滤定位即可。
  */
@@ -41,8 +46,24 @@ import java.util.concurrent.TimeoutException;
 @RequiredArgsConstructor
 public class AnswerSubmitSpool {
 
-    public static final String SPOOL_KEY = "exam:mq:spool:answer-submit";
-    public static final String DEAD_KEY = "exam:mq:dead:answer-submit";
+    /**
+     * 两把键共用 {@code {answer-submit}} hash tag，保证落在同一个槽：转死信脚本同时操作两把键，
+     * 集群上不同槽的多 key 脚本会被整段拒绝（CROSSSLOT）。
+     */
+    public static final String SPOOL_KEY = "exam:mq:spool:{answer-submit}";
+    public static final String DEAD_KEY = "exam:mq:dead:{answer-submit}";
+
+    /**
+     * 待补投 → 死信的原子搬迁：主节点上 ZREM 成功才 ZADD，两步之间不会被插队或崩溃留下双份。
+     * KEYS = {spool, dead}，ARGV = {成员 JSON, 转入时间戳}；返回 1 = 已搬迁，0 = 条目已不在待补投队列
+     */
+    private static final RedisScript<Boolean> MOVE_TO_DEAD_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('ZREM', KEYS[1], ARGV[1]) == 1 then
+              redis.call('ZADD', KEYS[2], ARGV[2], ARGV[1])
+              return 1
+            end
+            return 0
+            """, Boolean.class);
 
     private static final long SCAN_INTERVAL_MILLIS = 3_000L;
     private static final long BASE_BACKOFF_MILLIS = 5_000L;
@@ -130,7 +151,10 @@ public class AnswerSubmitSpool {
         if (location == null) {
             return false;
         }
-        redisTemplate.opsForZSet().remove(location.key(), location.json());
+        // locate 的读可能来自只读副本：主节点 ZREM 返回 0 说明已被别的实例或定时扫描领走，不能再投一份
+        if (redisTemplate.opsForZSet().remove(location.key(), location.json()) == 0) {
+            return false;
+        }
         location.entry().setFailCount(0);
         if (resend(location.entry())) {
             return true;
@@ -145,9 +169,8 @@ public class AnswerSubmitSpool {
         if (location == null || DEAD_KEY.equals(location.key())) {
             return false;
         }
-        redisTemplate.opsForZSet().remove(SPOOL_KEY, location.json());
-        redisTemplate.opsForZSet().add(DEAD_KEY, location.json(), System.currentTimeMillis());
-        return true;
+        return Boolean.TRUE.equals(redisTemplate.execute(MOVE_TO_DEAD_SCRIPT, List.of(SPOOL_KEY, DEAD_KEY),
+                location.json(), String.valueOf(System.currentTimeMillis())));
     }
 
     /** 同步等 confirm 的补投：worker / 管理端是后台线程，不怕阻塞 */
