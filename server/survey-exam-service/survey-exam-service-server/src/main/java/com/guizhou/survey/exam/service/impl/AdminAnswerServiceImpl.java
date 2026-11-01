@@ -11,7 +11,9 @@ import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
+import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
+import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.service.AdminAnswerService;
@@ -99,5 +101,42 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             return item;
         }).toList();
         return new AnswerPageVO(page.getTotal(), rows);
+    }
+
+    @Override
+    public UnsubmittedPageVO pageUnsubmitted(UnsubmittedPageRequestDTO query) {
+        // 网关允许答卷者进入 /api/exam/**，管理端查询必须在访问数据库前再校验角色。
+        LoginUser user = UserContext.require();
+        if (!Roles.ADMIN.equals(user.getRole())) {
+            throw new BizException(ResultCode.FORBIDDEN, "仅管理员可查询未答卷人员");
+        }
+
+        // TODO 待 auth 接口到位后实现，步骤如下：
+        //
+        // 1. 取应答名单：调 authUserClient.listIdsByCondition，入参带上
+        //    questionnaireId / city / county / realName（去首尾空格）。
+        //    依赖 auth 扩展 ExamUserIdQueryDTO.questionnaireId：传了它时只返回 status = 1、
+        //    且角色经 exam_role_questionnaire 映射到这套卷的人。
+        //    命中超过 5000 人 auth 会报错，原样抛给前端（提示补充区县或姓名），不要降级成空结果。
+        //    命中 0 人直接返回 new UnsubmittedPageVO(0, List.of())。
+        //
+        // 2. 取已交名单：在本服务 answer 表里查 questionnaire_id = ? 且 user_id IN (应答名单) 的
+        //    去重 user_id，只 select user_id 一列，不取 answers 大字段。
+        //    单表查询，用 LambdaQueryWrapper 即可，不需要写 XML。
+        //
+        // 3. 求差集：应答名单 − 已交名单 = 未答卷人员 id。
+        //    按 id 升序排列，保证翻页顺序稳定；total = 差集大小。
+        //
+        // 4. 内存分页：按 page / size 从差集中截取当前页的 id。
+        //    差集上限 5000 人（受第 1 步限制），内存分页可以接受；截取结果为空时返回空 rows。
+        //
+        // 5. 补摘要：只对当前页的 id 调 authUserClient.listByIds，拼成 UnsubmittedPageVO.Item：
+        //    account = username，name = realName，schoolName 原样，
+        //    regionName = 市 / 区县（各自为空时跳过，与 page() 里的拼法一致），
+        //    roleName 依赖 auth 给 UserBriefVO 补 roleName 字段；auth 不补的话这一列留空。
+        //    auth 侧查不到的 id（已被删除）保留该行、字段留空。
+        //
+        // 6. 返回 new UnsubmittedPageVO(差集大小, 当前页 rows)。
+        return new UnsubmittedPageVO(0, List.of());
     }
 }

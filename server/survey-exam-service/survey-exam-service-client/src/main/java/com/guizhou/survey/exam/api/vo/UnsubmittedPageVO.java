@@ -1,0 +1,50 @@
+package com.guizhou.survey.exam.api.vo;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.util.List;
+
+/**
+ * 管理端未答卷人员分页结果。
+ */
+@Data
+@AllArgsConstructor
+@Schema(description = "管理端未答卷人员分页结果")
+public class UnsubmittedPageVO {
+
+    @Schema(description = "未答卷总人数")
+    private long total;
+
+    @Schema(description = "当前页人员，无数据时为空列表")
+    private List<Item> rows;
+
+    /**
+     * 一名应答但尚未交过该卷的答卷者。
+     */
+    @Data
+    @NoArgsConstructor
+    @Schema(description = "未答卷人员：一行代表一个人")
+    public static class Item {
+
+        @Schema(description = "答卷者 ID（exam_user.id）")
+        private Long userId;
+
+        @Schema(description = "账号")
+        private String account;
+
+        @Schema(description = "姓名")
+        private String name;
+
+        @Schema(description = "角色名称；依赖 auth 的 UserBriefVO 补充 roleName")
+        private String roleName;
+
+        @Schema(description = "学校")
+        private String schoolName;
+
+        @Schema(description = "地区，市 / 区县")
+        private String regionName;
+    }
+}

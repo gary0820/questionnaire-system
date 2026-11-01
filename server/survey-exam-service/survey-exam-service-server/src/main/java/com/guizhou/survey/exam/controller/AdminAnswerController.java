@@ -2,7 +2,9 @@ package com.guizhou.survey.exam.controller;
 
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
+import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
+import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.service.AdminAnswerService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -37,5 +39,18 @@ public class AdminAnswerController {
             description = "仅 admin；保留全部提交，按提交时间倒序、记录 ID 倒序排列，不返回整卷答案")
     public Result<AnswerPageVO> page(@Valid @ParameterObject AnswerPageRequestDTO query) {
         return Result.ok(adminAnswerService.page(query));
+    }
+
+    /**
+     * 某套问卷的未答卷人员：应答名单（启用中、角色映射到该卷）减去已交过该卷的人。
+     *
+     * @param query 分页参数、问卷与地区（必填）、可选姓名
+     * @return 统一包装的分页结果
+     */
+    @GetMapping("/unsubmitted")
+    @Operation(summary = "未答卷人员分页查询",
+            description = "仅 admin；问卷和市必填，依赖 auth 按问卷筛应答名单，待 auth 接口到位后实现")
+    public Result<UnsubmittedPageVO> unsubmitted(@Valid @ParameterObject UnsubmittedPageRequestDTO query) {
+        return Result.ok(adminAnswerService.pageUnsubmitted(query));
     }
 }

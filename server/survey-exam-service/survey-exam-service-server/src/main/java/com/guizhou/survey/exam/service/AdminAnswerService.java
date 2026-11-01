@@ -1,7 +1,9 @@
 package com.guizhou.survey.exam.service;
 
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
+import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
+import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 
 /**
  * 管理端已提交答题记录查询。
@@ -15,4 +17,12 @@ public interface AdminAnswerService {
      * @return 总条数与当前页基础信息，无数据时 rows 为空列表
      */
     AnswerPageVO page(AnswerPageRequestDTO query);
+
+    /**
+     * 校验管理员身份后分页查询某套问卷的未答卷人员（应答名单 − 已交过该卷的人）。
+     *
+     * @param query 已在接口入口校验的分页参数；问卷与市必填，区县、姓名可选
+     * @return 未答卷总人数与当前页人员，无数据时 rows 为空列表
+     */
+    UnsubmittedPageVO pageUnsubmitted(UnsubmittedPageRequestDTO query);
 }
