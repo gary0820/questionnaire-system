@@ -158,27 +158,7 @@ import SyncRedisPanel from '@/components/biz/SyncRedisPanel.vue'
 
 import { pageUser, createUser, importRows, updateUser, updateUserStatus } from '@/api/user'
 import { readExamineeCsv, parseExamineeImportLine } from '@/utils/examineeImport'
-
-/**
- * 贵州省 9 个市州 + 县级区划。
- *
- * ⚠️ 这是**临时硬编码**，正解是后端出一份行政区划字典（列表接口）。
- * 之所以必须写全：级联框的选项就是这份数据，少一个区县，
- * 编辑那条记录时框里会显示空白（值还在，但选不中），新增时也选不出来。
- *
- * checkStrictly 允许只选到市（校级账号可能只填到市一级）。
- */
-const CITY_COUNTIES = [
-  ['贵阳市', ['南明区', '云岩区', '花溪区', '乌当区', '白云区', '观山湖区', '开阳县', '息烽县', '修文县', '清镇市']],
-  ['遵义市', ['红花岗区', '汇川区', '播州区', '桐梓县', '绥阳县', '正安县', '道真县', '务川县', '凤冈县', '湄潭县', '余庆县', '习水县', '赤水市', '仁怀市']],
-  ['六盘水市', ['钟山区', '六枝特区', '水城区', '盘州市']],
-  ['安顺市', ['西秀区', '平坝区', '普定县', '镇宁县', '关岭县', '紫云县']],
-  ['毕节市', ['七星关区', '大方县', '金沙县', '织金县', '纳雍县', '威宁县', '赫章县', '黔西市']],
-  ['铜仁市', ['碧江区', '万山区', '江口县', '玉屏县', '石阡县', '思南县', '印江县', '德江县', '沿河县', '松桃县']],
-  ['黔东南州', ['凯里市', '黄平县', '施秉县', '三穗县', '镇远县', '岑巩县', '天柱县', '锦屏县', '剑河县', '台江县', '黎平县', '榕江县', '从江县', '雷山县', '麻江县', '丹寨县']],
-  ['黔南州', ['都匀市', '福泉市', '荔波县', '贵定县', '瓮安县', '独山县', '平塘县', '罗甸县', '长顺县', '龙里县', '惠水县', '三都县']],
-  ['黔西南州', ['兴义市', '兴仁市', '普安县', '晴隆县', '贞丰县', '望谟县', '册亨县', '安龙县']]
-]
+import { AREA_OPTIONS } from '@/utils/areas'
 
 export default {
   name: 'RosterManageView',
@@ -220,12 +200,8 @@ export default {
         { id: 7, code: 'school_all', name: '学校', status: 1 }
       ],
 
-      // TODO 接行政区划接口（或从后端字典取），见文件顶部 CITY_COUNTIES 的说明
-      areas: CITY_COUNTIES.map(([city, counties]) => ({
-        value: city,
-        label: city,
-        children: counties.map(c => ({ value: c, label: c }))
-      })),
+      // TODO 接行政区划接口（或从后端字典取），见 utils/areas.js 的说明
+      areas: AREA_OPTIONS,
 
       /** 当前页数据（服务端分页，不再是本地假数据） */
       rows: [],

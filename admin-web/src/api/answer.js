@@ -7,3 +7,12 @@ import request from '@/utils/request'
 export function getAnswerPage (params) {
     return request.get('/exam/answer/page', { params })
 }
+
+/**
+ * 查询某套问卷的未答卷人员（应答名单 − 已交答卷，后端待做）
+ * @param {{page:number,size:number,questionnaireId:number,city:string,county?:string,realName?:string}} params
+ * @returns {Promise<{total:number,rows:Array}>}
+ */
+export function getUnsubmittedPage (params) {
+    return request.get('/exam/answer/unsubmitted', { params })
+}
