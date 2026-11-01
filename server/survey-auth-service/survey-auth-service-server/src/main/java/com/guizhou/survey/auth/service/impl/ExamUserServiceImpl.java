@@ -108,16 +108,6 @@ public class ExamUserServiceImpl implements ExamUserService {
     private static final int BRIEF_BATCH_SIZE = 1000;
 
     /**
-     * 按姓名/地区筛 id 时单次返回的条数上限。
-     *
-     * <p>只传「市」一个条件就能命中大半个库 —— 这种结果调用方拿去也没法用
-     * （浏览器渲染几千行、report 再拼成 IN 也超包）。所以超限直接报错，
-     * 让人补一个更细的条件（区县 / 姓名），比悄悄截断前 5000 条要好：
-     * 截断的结果看起来是"筛完了"，实际少了人，报表会因此算错。
-     */
-    private static final int MAX_ID_LIST_SIZE = 5000;
-
-    /**
      * 名单页每页条数上限。
      *
      * <p>分页改成手写 SQL 之后，MP 那个 {@code pagination.setMaxLimit(500)} 就管不到这里了，
@@ -729,36 +719,54 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public List<Long> listIdsByCondition(ExamUserIdQueryDTO dto) {
-        // 1. 三个条件全空一律拒。不带条件的"筛选"等于全表 —— 那这个接口就没意义了，
-        //    而且必然撞上下面那个上限
+        // 1. 四个条件全空一律拒。不带条件的"筛选"等于全表，这个接口就没意义了。
+        //    ⚠️ questionnaireId 必须算进"至少一个"：report 算整卷应签名单时只传问卷 id、
+        //    不带姓名/市/区县，漏了这条新用法会被直接拒掉。
+        boolean hasQuestionnaire = dto.getQuestionnaireId() != null;
         boolean hasRealName = StringUtils.hasText(dto.getRealName());
         boolean hasCity = StringUtils.hasText(dto.getCity());
         boolean hasCounty = StringUtils.hasText(dto.getCounty());
-        if (!hasRealName && !hasCity && !hasCounty) {
-            throw new BizException(ResultCode.BIZ_ERROR, "请至少填写姓名、市、区县中的一个条件");
-        }
-
-        // 2. 姓名 like、市/区县 eq：
-        //    姓名是手输的（可能只记得一半），市/区县是下拉选的固定值 —— 对固定值做模糊
-        //    只会把「云岩」错配到「云岩区XX校」，筛出来的人不对，报表就跟着错。
-        //    boolean 重载的 false = 这一条不拼，正好实现"没传就不限"。
-        List<ExamUser> rows = examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
-                // 只取主键一列。要摘要请另调 /inner/user/brief，password 连查都不查
-                .select(ExamUser::getId)
-                .like(hasRealName, ExamUser::getRealName, dto.getRealName())
-                .eq(hasCity, ExamUser::getCity, dto.getCity())
-                .eq(hasCounty, ExamUser::getCounty, dto.getCounty())
-                .orderByAsc(ExamUser::getId)
-                // 多取一条，用来判断"是否超限"，省掉一次 count 查询。
-                // 拼进去的是编译期 int 常量，不是入参，没有注入面
-                .last("LIMIT " + (MAX_ID_LIST_SIZE + 1)));
-
-        if (rows.size() > MAX_ID_LIST_SIZE) {
+        if (!hasQuestionnaire && !hasRealName && !hasCity && !hasCounty) {
             throw new BizException(ResultCode.BIZ_ERROR,
-                    "命中人数超过 " + MAX_ID_LIST_SIZE + "，请补充区县或姓名后再筛");
+                    "请至少填写问卷、姓名、市、区县中的一个条件");
         }
 
-        return rows.stream().map(ExamUser::getId).toList();
+        // 2. 持久层分流（项目规约：单表走 MP，出 JOIN 才写 XML）：
+        //    · 带 questionnaireId → 要 JOIN exam_role_questionnaire 反查角色，走 XML；
+        //    · 不带 → 纯单表筛选，走 LambdaQueryWrapper，与改造前逐字一致。
+        //    这不是「同一条 SQL 的两种条件」，而是两件事（「按卷找应签」vs「按人找 id」），
+        //    所以各写各的、各自演进 —— 也就不存在"两处条件必须一致"的漂移问题。
+        //
+        //    ⚠️ 两条都不设条数上限：调用方是 report（内部 /inner/**，Feign 直连不过网关），
+        //    要的是整卷应签全量。截断或超限报错都会让「未提交名单」静默算错，
+        //    而这类错在报表上只表现为"人数少了"，极难发现。
+        //    代价是失去防呆，所以留一条命中条数的日志：报表慢了一眼就能看出是条件太宽。
+        List<Long> ids = dto.getQuestionnaireId() != null
+                ? examUserMapper.selectIdsByQuestionnaire(dto)
+                : selectIdsByProfile(dto);
+        log.info("[内部筛id] questionnaireId={} realName={} city={} county={} → 命中 {} 人",
+                dto.getQuestionnaireId(), dto.getRealName(), dto.getCity(), dto.getCounty(), ids.size());
+        return ids;
+    }
+
+    /**
+     * 按姓名 / 市 / 区县筛 id —— 纯单表，走 MyBatis-Plus。
+     *
+     * <p>规约要求单表不用 XML，所以这一支留在 MP；与改造前的老逻辑逐字一致
+     * （不过滤 status、不 JOIN），保证答卷记录页那批调用零影响。
+     *
+     * <p>与 {@code selectIdsByQuestionnaire} 是两件不同的事：一个是「按人筛」，
+     * 一个是「按卷找应签」，所以不刻意合并成一条 SQL。
+     */
+    private List<Long> selectIdsByProfile(ExamUserIdQueryDTO dto) {
+        return examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
+                        // 只取主键一列：要摘要请另调 /inner/user/brief，password 连查都不查
+                        .select(ExamUser::getId)
+                        .like(StringUtils.hasText(dto.getRealName()), ExamUser::getRealName, dto.getRealName())
+                        .eq(StringUtils.hasText(dto.getCity()), ExamUser::getCity, dto.getCity())
+                        .eq(StringUtils.hasText(dto.getCounty()), ExamUser::getCounty, dto.getCounty())
+                        .orderByAsc(ExamUser::getId))
+                .stream().map(ExamUser::getId).toList();
     }
 
     @Override

@@ -1,6 +1,7 @@
 package com.guizhou.survey.auth.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.entity.ExamUser;
@@ -53,4 +54,20 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
      * 这个方法必须同步补 JOIN，否则 count 与 list 会对不上。
      */
     long countWithRole(@Param("dto") ExamUserPageDTO dto);
+
+    /**
+     * 按问卷筛「应签名单」的答卷者 id —— 只出主键，给 report 算未提交名单用。
+     *
+     * <p>为什么手写 XML：要 JOIN {@code exam_role_questionnaire}（按问卷反查角色），
+     * 单表 Wrapper 表达不了。<b>只在传了 questionnaireId 时调用</b>；
+     * 不带问卷的纯单表筛选走 Service 里的 MyBatis-Plus 分支
+     * —— 项目规约：单表走 MP，出 JOIN 才写 XML。
+     *
+     * <p>⚠️ 不设条数上限：调用方是服务间的 {@code /inner/**}，
+     * 要的是整卷应签全量；截断或超限报错都会让「未提交名单」静默算错。
+     *
+     * @param dto 必须带 questionnaireId（由 Service 保证），其余条件可选
+     * @return id 列表，按 id 升序
+     */
+    List<Long> selectIdsByQuestionnaire(@Param("dto") ExamUserIdQueryDTO dto);
 }
