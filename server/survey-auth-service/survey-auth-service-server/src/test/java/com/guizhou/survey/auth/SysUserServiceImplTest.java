@@ -1,0 +1,147 @@
+package com.guizhou.survey.auth;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
+import com.guizhou.survey.auth.entity.SysUser;
+import com.guizhou.survey.auth.mapper.SysUserMapper;
+import com.guizhou.survey.auth.service.SessionRevoker;
+import com.guizhou.survey.auth.service.impl.SysUserServiceImpl;
+import com.guizhou.survey.common.api.BizException;
+import com.guizhou.survey.common.auth.LoginUser;
+import com.guizhou.survey.common.auth.Roles;
+import com.guizhou.survey.common.auth.UserContext;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * 后台账号的提权防护、密码加密与「停用不许停自己」。
+ *
+ * @author auth @since 2026-11-02
+ */
+@ExtendWith(MockitoExtension.class)
+class SysUserServiceImplTest {
+
+    @Mock
+    private SysUserMapper sysUserMapper;
+    @Mock
+    private PasswordEncoder passwordEncoder;
+    @Mock
+    private SessionRevoker sessionRevoker;
+
+    @InjectMocks
+    private SysUserServiceImpl service;
+
+    @BeforeAll
+    static void initTableInfo() {
+        TableInfoHelper.initTableInfo(
+                new MapperBuilderAssistant(new MybatisConfiguration(), ""), SysUser.class);
+    }
+
+    @BeforeEach
+    void loginAsAdmin() {
+        UserContext.set(LoginUser.builder().userId(1L).username("admin").role(Roles.ADMIN).build());
+    }
+
+    @AfterEach
+    void clearContext() {
+        UserContext.clear();
+    }
+
+    private static SysUserCreateRequestDTO createDto() {
+        SysUserCreateRequestDTO dto = new SysUserCreateRequestDTO();
+        dto.setUsername("viewer01");
+        dto.setPassword("plain123");
+        dto.setRealName("李督导");
+        dto.setRole(Roles.VIEWER);
+        return dto;
+    }
+
+    @Test
+    void create_rejectsNonAdmin() {
+        // viewer 若能建账号，等于可以给自己造一个 admin —— 提权不需要任何漏洞利用
+        UserContext.set(LoginUser.builder().userId(2L).role(Roles.VIEWER).build());
+
+        BizException ex = assertThrows(BizException.class, () -> service.create(createDto()));
+
+        assertTrue(ex.getMessage().contains("只读账号"));
+        verify(sysUserMapper, never()).insert(any(SysUser.class));
+    }
+
+    @Test
+    void create_rejectsDuplicateUsername() {
+        when(sysUserMapper.selectCount(any())).thenReturn(1L);
+
+        BizException ex = assertThrows(BizException.class, () -> service.create(createDto()));
+
+        assertTrue(ex.getMessage().contains("登录名已存在"));
+        verify(sysUserMapper, never()).insert(any(SysUser.class));
+    }
+
+    @Test
+    void create_encryptsPasswordBeforeInsert() {
+        // sys_user 的密码列是 BCrypt 密文，与 exam_user 的懒加密不同，必须入库前加密
+        when(sysUserMapper.selectCount(any())).thenReturn(0L);
+        when(passwordEncoder.encode("plain123")).thenReturn("$2a$10$fakehashfakehashfakehashfakehashfakehashfakehashfak");
+
+        service.create(createDto());
+
+        ArgumentCaptor<SysUser> captor = ArgumentCaptor.forClass(SysUser.class);
+        verify(sysUserMapper).insert(captor.capture());
+        SysUser saved = captor.getValue();
+        assertNotEquals("plain123", saved.getPassword());
+        assertTrue(saved.getPassword().startsWith("$2a$"));
+        assertEquals(Roles.VIEWER, saved.getRole());
+        // 新账号默认启用
+        assertEquals(1, saved.getStatus());
+    }
+
+    @Test
+    void updateStatus_rejectsDeactivatingSelf() {
+        // 把自己的账号停掉等于把自己锁在门外，只能进库改回来
+        when(sysUserMapper.selectById(1L)).thenReturn(new SysUser());
+
+        BizException ex = assertThrows(BizException.class, () -> service.updateStatus(1L, 0));
+
+        assertTrue(ex.getMessage().contains("不能停用当前登录的账号"));
+        verify(sysUserMapper, never()).update(isNull(), any());
+    }
+
+    @Test
+    void updateStatus_rejectsIllegalStatus() {
+        BizException ex = assertThrows(BizException.class, () -> service.updateStatus(2L, 5));
+
+        assertTrue(ex.getMessage().contains("状态只能是"));
+        verify(sysUserMapper, never()).update(isNull(), any());
+    }
+
+    @Test
+    void updateStatus_revokesSessionsWhenDisabled() {
+        // 网关只读 Redis 不查库：不删会话，旧 token 在过期前照样能进管理端
+        when(sysUserMapper.selectById(2L)).thenReturn(new SysUser());
+
+        service.updateStatus(2L, 0);
+
+        verify(sysUserMapper).update(isNull(), any());
+        verify(sessionRevoker).revokeAdminSessions(2L);
+    }
+}

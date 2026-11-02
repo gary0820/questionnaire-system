@@ -5,6 +5,7 @@ import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
+import com.guizhou.survey.auth.service.AdminOnly;
 import com.guizhou.survey.auth.service.ExamRoleQuestionnaireService;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -37,6 +38,7 @@ public class ExamRoleQuestionnaireServiceImpl implements ExamRoleQuestionnaireSe
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void save(Integer roleId, List<Integer> questionnaireIds) {
+        AdminOnly.check();
         requireRole(roleId);
 
         // 1. 先删干净。全量替换语义：勾选框就是「这个角色能答哪些卷」的完整快照

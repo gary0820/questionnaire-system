@@ -4,6 +4,8 @@ import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
+import com.guizhou.survey.auth.api.vo.CityUserCountVO;
+import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
@@ -119,6 +121,21 @@ public interface ExamUserService {
      */
     void updateStatus(Long id, Integer status);
 
+    /**
+     * 重置密码（管理员操作，<b>不需要旧密码</b>）。
+     *
+     * <p>明文入库，与新增时一致 —— 登录成功那一刻由登录逻辑升级成 BCrypt。
+     * 监测场景是统一发号，管理员手上没有考生的旧密码，也不该有。
+     *
+     * <p>⚠️ 改密码<b>不会吊销已有会话</b>：库里只按 token 存了 Redis 会话，
+     * 没有 userId → token 的反查索引，找不到"这个人还开着哪些 token"。
+     * 要立即失效只能配合"停用"。
+     *
+     * @param id          答卷者 id
+     * @param rawPassword 新密码明文（长度由 DTO 的 Bean Validation 卡住）
+     */
+    void resetPassword(Long id, String rawPassword);
+
     // ==================================================================
     //  三、内部调用：不对外暴露，只服务其它服务
     //
@@ -130,14 +147,34 @@ public interface ExamUserService {
     // ==================================================================
 
     /**
-     * 按姓名/地区筛出答卷者 id 列表。
-     * <p>三个条件至少填一个（全空抛 {@code BIZ_ERROR}）；姓名模糊、市/区县精确。
-     * <p>命中条数有上限（见实现里的 {@code MAX_ID_LIST_SIZE}），超了抛错让人补条件 ——
-     * 不带条件的全表 id 列表调用方也用不上。
-     * @param dto 姓名 / 市 / 区县
+     * 按姓名/地区/问卷筛出答卷者 id 列表。
+     * <p>四个条件至少填一个（全空抛 {@code BIZ_ERROR}）；姓名模糊、市/区县精确。
+     * <p>传了 {@code questionnaireId} 时是「该卷应签名单」，只出 status=1 且角色挂到这套卷的人，
+     * 且<b>不设条数上限</b>（整卷应签本来就可能几万人，截断或报错都会让报表静默少人）。
+     * @param dto 问卷 / 姓名 / 市 / 区县
      * @return 命中的答卷者 id，按 id 升序；一个都没命中返回空列表
      */
     List<Long> listIdsByCondition(ExamUserIdQueryDTO dto);
+
+    /**
+     * 按市/州统计某套卷的应签人数 —— report「各市州提交进度」的分母。
+     *
+     * <p>口径与 {@link #listIdsByCondition} 传 questionnaireId 时完全一致
+     * （status=1 且角色挂到这套卷），只是这条<b>在库里就分好组</b>：
+     * 几万个应签人只返回几十行，不用把 id 拉回来再逐个查地区。
+     *
+     * @param questionnaireId 问卷 id
+     * @return 每个市/州一行，按 city 升序（city 可能为 null，表示未填写地区）；
+     *         该卷没有任何应签人时返回空列表
+     */
+    List<CityUserCountVO> countByCity(Integer questionnaireId);
+
+    /**
+     * 按市/州 + 区县统计应签人数 —— 「市州明细」展开各区县时的分母。
+     *
+     * <p>口径与 {@link #countByCity} 一致，同一市州的区县之和等于该市州汇总值。
+     */
+    List<CityCountyCountVO> countByCounty(Integer questionnaireId);
 
     /**
      * 按 id 批量取档案摘要 —— 给 report 把 answer 行补成人名/学校用。

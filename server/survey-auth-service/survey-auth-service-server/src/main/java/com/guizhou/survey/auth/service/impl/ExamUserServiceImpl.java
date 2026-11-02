@@ -12,6 +12,8 @@ import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
 import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
+import com.guizhou.survey.auth.api.vo.CityUserCountVO;
+import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
@@ -22,7 +24,9 @@ import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
+import com.guizhou.survey.auth.service.AdminOnly;
 import com.guizhou.survey.auth.service.ExamUserService;
+import com.guizhou.survey.auth.service.SessionRevoker;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.JwtUtils;
@@ -123,6 +127,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     private final ExamRoleMapper examRoleMapper;
     private final ExamRoleQuestionnaireMapper roleQuizMapper;
     private final PasswordEncoder passwordEncoder;
+    private final SessionRevoker sessionRevoker;
     private final JwtUtils jwtUtils;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
@@ -454,6 +459,8 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public Long create(ExamUserSaveDTO dto) {
+        AdminOnly.check();
+
         // 1. 账号查重：exam_user 上没有唯一索引（8 张表只留主键），只能应用层挡
         Long same = examUserMapper.selectCount(new LambdaQueryWrapper<ExamUser>()
                 .eq(ExamUser::getUsername, dto.getUsername()));
@@ -490,6 +497,7 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public void update(Long id, ExamUserSaveDTO dto) {
+        AdminOnly.check();
         requireUser(id);
         ExamRole role = examRoleMapper.selectById(dto.getRoleId());
         if (role == null) {
@@ -518,6 +526,7 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public void updateStatus(Long id, Integer status) {
+        AdminOnly.check();
         if (status == null || (status != 0 && status != 1)) {
             throw new BizException(ResultCode.BIZ_ERROR, "状态只能是 1（启用）或 0（停用）");
         }
@@ -525,10 +534,32 @@ public class ExamUserServiceImpl implements ExamUserService {
         examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
                 .eq(ExamUser::getId, id)
                 .set(ExamUser::getStatus, status));
+        // 停用必须踢掉在线会话：网关只读 Redis、不查库，不删的话这个人
+        // 还能拿着旧 token 继续答题，一直到 token 自然过期为止
+        if (status == 0) {
+            sessionRevoker.revokeExamineeSessions(id);
+        }
         log.info("[名单启停] id={} status={}", id, status);
     }
 
-    /** 按 id 取人，取不到就抛业务异常（编辑 / 启停共用）。 */
+    @Override
+    public void resetPassword(Long id, String rawPassword) {
+        AdminOnly.check();
+        requireUser(id);
+        // 只 set password：不碰 status（那是 updateStatus 的事）、不碰资料。
+        // 明文写入是有意的 —— 懒加密在登录成功时才升级成 BCrypt，
+        // 所以这里绝不能先算一次哈希，否则和 create 的语义就不一致了。
+        examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
+                .eq(ExamUser::getId, id)
+                .set(ExamUser::getPassword, rawPassword));
+        // 密码变了，旧会话就不该继续有效 —— 否则知道旧密码的人
+        // 只要手上还有一个没过期的 token，改密码就等于没改
+        sessionRevoker.revokeExamineeSessions(id);
+        // 只记 id，不记密码：日志会被收集、转发、长期留存
+        log.info("[重置密码] id={}", id);
+    }
+
+    /** 按 id 取人，取不到就抛业务异常（编辑 / 启停 / 重置密码共用）。 */
     private ExamUser requireUser(Long id) {
         ExamUser user = (id == null) ? null : examUserMapper.selectById(id);
         if (user == null) {
@@ -546,6 +577,7 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public ExamUserImportResultVO importUsers(List<ExamUserImportRowDTO> rows, boolean skipExisting) {
+        AdminOnly.check();
         ExamUserImportResultVO result = new ExamUserImportResultVO();
         if (rows == null || rows.isEmpty()) {
             return result;
@@ -747,6 +779,25 @@ public class ExamUserServiceImpl implements ExamUserService {
         log.info("[内部筛id] questionnaireId={} realName={} city={} county={} → 命中 {} 人",
                 dto.getQuestionnaireId(), dto.getRealName(), dto.getCity(), dto.getCounty(), ids.size());
         return ids;
+    }
+
+    @Override
+    public List<CityUserCountVO> countByCity(Integer questionnaireId) {
+        // 口径必须与 listIdsByCondition 传问卷时严格一致（status=1 且角色挂到这套卷），
+        // 否则「各市州人数之和」会和「应签总数」对不上，报表的分子分母自相矛盾。
+        // 分组在库里做：几万个应签人只返回几十行，不把 id 搬回 Java 再逐个查地区。
+        List<CityUserCountVO> rows = examUserMapper.countByCity(questionnaireId);
+        log.info("[内部按市州统计] questionnaireId={} → {} 个市州", questionnaireId, rows.size());
+        return rows;
+    }
+
+    @Override
+    public List<CityCountyCountVO> countByCounty(Integer questionnaireId) {
+        // 与 countByCity 同一条 JOIN、同一个 WHERE，只多分一层区县：
+        // 口径一漂移，市州行和区县行就对不上账，而报表上它们是并排显示的。
+        List<CityCountyCountVO> rows = examUserMapper.countByCounty(questionnaireId);
+        log.info("[内部按区县统计] questionnaireId={} → {} 个区县", questionnaireId, rows.size());
+        return rows;
     }
 
     /**

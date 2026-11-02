@@ -6,7 +6,7 @@ import lombok.Data;
 /**
  * 答卷者名单分页查询入参。
  *
- * <p>五个筛选全是可选的（空 = 不限），所以一个校验注解都不加 ——
+ * <p>七个筛选全是可选的（空 = 不限），所以一个校验注解都不加 ——
  * 这和 {@code ExamLoginRequestDTO}（登录三件套全必填）正好相反：
  * 分页查询没有"必填"概念，加 @NotBlank 反而是给前端找麻烦。
  */
@@ -31,4 +31,10 @@ public class ExamUserPageDTO {
 
     @Schema(description = "账号或姓名模糊搜索", example = "赵")
     private String keyword;
+
+    @Schema(description = "学校名称模糊搜索，空 = 不限（校名没下拉可选，只能手输）", example = "贵阳市第一中学")
+    private String schoolName;
+
+    @Schema(description = "状态筛选：1 启用 / 0 停用，空 = 不限", example = "1")
+    private Integer status;
 }

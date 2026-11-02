@@ -3,6 +3,8 @@ package com.guizhou.survey.auth.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
+import com.guizhou.survey.auth.api.vo.CityUserCountVO;
+import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.entity.ExamUser;
 import org.apache.ibatis.annotations.Mapper;
@@ -70,4 +72,34 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
      * @return id 列表，按 id 升序
      */
     List<Long> selectIdsByQuestionnaire(@Param("dto") ExamUserIdQueryDTO dto);
+
+    /**
+     * 按市/州统计某套卷的应签人数 —— report 做「各市州提交进度」的分母。
+     *
+     * <p>为什么不能拿 {@link #selectIdsByQuestionnaire} 的结果在 Java 里分组：
+     * 那样要先把几万个 id 拉回来，再逐个人去查地区（N 次查询或一次超大 IN），
+     * 等于把本该由数据库做的分组搬到服务里做。这条聚合在 SQL 里一次算完。
+     *
+     * <p>⚠️ 用 {@code COUNT(DISTINCT u.id)} 而不是 {@code COUNT(*)}：
+     * 映射表没有 (role_id, questionnaire_id) 唯一索引，重复挂卷会让 JOIN 放大行数，
+     * COUNT(*) 算出来的应签人数会虚高（实测挂 2 条时 6 人变 12）。
+     *
+     * <p>city 为 null 的分组照实返回（导入时地区列可留空）—— 过滤掉会让
+     * 「各市州人数之和」小于应签总数，报表分母对不上更难查。
+     *
+     * @param questionnaireId 问卷 id
+     * @return 每个市/州一行，按 city 升序；该卷没有任何应签人时返回空列表
+     */
+    List<CityUserCountVO> countByCity(@Param("questionnaireId") Integer questionnaireId);
+
+    /**
+     * 按市/州 + 区县统计某套卷的应签人数 —— report「市州明细」下拉看各区县时用的分母。
+     *
+     * <p>口径与 {@link #countByCity} 完全一致（status=1 且角色挂到这套卷），
+     * 只是多分一层组：所以同一个市州的区县之和 = 该市州的汇总值。
+     *
+     * <p>一次查全省（88 个区县，几百行），不做「按市分批」：
+     * 调用方拿到后本地按 city 分组，展开任意市州都不再发请求。
+     */
+    List<CityCountyCountVO> countByCounty(@Param("questionnaireId") Integer questionnaireId);
 }

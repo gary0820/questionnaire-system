@@ -77,6 +77,14 @@
                 AND (u.username LIKE CONCAT('%', #{dto.keyword}, '%')
                      OR u.real_name LIKE CONCAT('%', #{dto.keyword}, '%'))
             </if>
+            <!-- 校名没有字典表也没有下拉，只能手输，所以是模糊匹配 -->
+            <if test="dto.schoolName != null and dto.schoolName != ''">
+                AND u.school_name LIKE CONCAT('%', #{dto.schoolName}, '%')
+            </if>
+            <!-- status 是下拉的固定值（1 启用 / 0 停用），必须精确匹配 -->
+            <if test="dto.status != null">
+                AND u.status = #{dto.status}
+            </if>
         </where>
         ORDER BY u.id DESC
         LIMIT #{size} OFFSET #{offset}
@@ -112,6 +120,14 @@
             <if test="dto.keyword != null and dto.keyword != ''">
                 AND (u.username LIKE CONCAT('%', #{dto.keyword}, '%')
                      OR u.real_name LIKE CONCAT('%', #{dto.keyword}, '%'))
+            </if>
+            <!-- 校名没有字典表也没有下拉，只能手输，所以是模糊匹配 -->
+            <if test="dto.schoolName != null and dto.schoolName != ''">
+                AND u.school_name LIKE CONCAT('%', #{dto.schoolName}, '%')
+            </if>
+            <!-- status 是下拉的固定值（1 启用 / 0 停用），必须精确匹配 -->
+            <if test="dto.status != null">
+                AND u.status = #{dto.status}
             </if>
         </where>
     </select>
@@ -164,6 +180,58 @@
             </if>
         </where>
         ORDER BY u.id
+    </select>
+
+    <!--
+      按市/州统计某套卷的应签人数 —— report「各市州提交进度」的分母。
+
+      与 selectIdsByQuestionnaire 同一套口径（status=1 + 角色挂到这套卷），
+      区别只在于：那条返回 id 明细，这条在库里就分好组，几万人只返回几十行。
+      分组不能搬到 Java 做 —— 那得先把几万个 id 拉回来再逐个查地区。
+
+      ⚠️ COUNT(DISTINCT u.id) 不能退化成 COUNT(*)：
+      exam_role_questionnaire 没有 (role_id, questionnaire_id) 唯一索引，
+      后台重复挂一次卷就多一行，JOIN 会把同一个人的 id 放大成多份，
+      人数随之虚高（实测挂 2 条时 6 人变 12）。
+
+      city 为 NULL 的分组照实返回：导入时地区可以留空，
+      过滤掉会让各市州人数之和小于应签总数，报表分母对不上更难排查。
+    -->
+    <resultMap id="CityCountMap" type="com.guizhou.survey.auth.api.vo.CityUserCountVO">
+        <result column="city" property="city"/>
+        <result column="cnt" property="count"/>
+    </resultMap>
+
+    <!-- 同 countByCity 的口径，多分一层区县；各行之和必须等于对应市州的汇总值 -->
+    <resultMap id="CountyCountMap" type="com.guizhou.survey.auth.api.vo.CityCountyCountVO">
+        <result column="city" property="city"/>
+        <result column="county" property="county"/>
+        <result column="cnt" property="count"/>
+    </resultMap>
+
+    <select id="countByCounty" resultMap="CountyCountMap">
+        SELECT u.city AS city,
+               u.county AS county,
+               COUNT(DISTINCT u.id) AS cnt
+        FROM exam_user AS u
+        JOIN exam_role_questionnaire AS m
+          ON m.role_id = u.role_id
+         AND m.questionnaire_id = #{questionnaireId}
+        WHERE u.status = 1
+        GROUP BY u.city, u.county
+        ORDER BY u.city, u.county
+    </select>
+
+    <select id="countByCity" resultMap="CityCountMap">
+        SELECT u.city AS city,
+               COUNT(DISTINCT u.id) AS cnt
+        FROM exam_user AS u
+        JOIN exam_role_questionnaire AS m
+          ON m.role_id = u.role_id
+         AND m.questionnaire_id = #{questionnaireId}
+        WHERE u.status = 1
+        GROUP BY u.city
+        ORDER BY u.city
     </select>
 
 </mapper>

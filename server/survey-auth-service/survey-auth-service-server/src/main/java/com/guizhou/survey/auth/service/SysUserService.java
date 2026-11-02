@@ -1,0 +1,70 @@
+package com.guizhou.survey.auth.service;
+
+import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
+import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
+import com.guizhou.survey.auth.api.vo.SysUserVO;
+
+import java.util.List;
+
+/**
+ * 后台账号（{@code sys_user}）维护。
+ *
+ * <p>与 {@link ExamUserService} 是两件事，别看错表：
+ * 这张表是<b>能进管理端的人</b>（教育局 / 督导室，admin 或 viewer），
+ * 那张表是<b>登录答卷端答题的人</b>（学生 / 教师 / 校长 / 学校）。
+ *
+ * <p>和登录（{@code /api/auth/**}）分开：登录是"认证入口"，这里是"账号维护"。
+ * 认证前缀是全站共用、免登录可访问的，把管理接口塞进同一个前缀会破坏它的语义，
+ * 也会让网关的白名单规则变得难写。
+ */
+public interface SysUserService {
+
+    /**
+     * 全部后台账号，按 id 升序。
+     *
+     * <p>为什么不分页：这张表是"谁能进管理端"，正常就几个人到几十个人。
+     * 分页只会让前端多写一套分页状态，收益为零。
+     *
+     * @return 账号列表（不含密码），空表时返回空列表
+     */
+    List<SysUserVO> list();
+
+    /**
+     * 新增后台账号。密码在入库前 BCrypt 加密。
+     *
+     * <p>登录名唯一性只能应用层挡 —— 库里的 {@code uk_username} 是规划，实际只有主键。
+     *
+     * @param dto 登录名 / 初始密码 / 姓名 / 角色
+     * @return 新账号的 id
+     */
+    Long create(SysUserCreateRequestDTO dto);
+
+    /**
+     * 编辑后台账号：只改姓名与角色。登录名与密码各有自己的通道。
+     *
+     * @param id  账号 id
+     * @param dto 姓名 / 角色
+     */
+    void update(Long id, SysUserUpdateRequestDTO dto);
+
+    /**
+     * 启用 / 停用。
+     *
+     * <p>停用会<b>顺带吊销该账号的所有 Redis 会话</b> —— 网关只认 Redis 里的会话、
+     * 不查库，不删会话的话旧 token 在过期前照样能用，"停用"等于没停。
+     *
+     * <p>不允许停用自己：管理员一失手就把自己锁在门外，只能进库改回来。
+     *
+     * @param id     账号 id
+     * @param status 1 启用 / 0 停用
+     */
+    void updateStatus(Long id, Integer status);
+
+    /**
+     * 重置密码。sys_user 的密码列是 BCrypt 密文，写入前必须加密。
+     *
+     * @param id          账号 id
+     * @param rawPassword 新密码明文（长度由 DTO 的 Bean Validation 卡住）
+     */
+    void resetPassword(Long id, String rawPassword);
+}

@@ -5,6 +5,9 @@ import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
+import com.guizhou.survey.auth.api.dto.ExamUserPasswordRequestDTO;
+import com.guizhou.survey.auth.api.vo.CityUserCountVO;
+import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
@@ -217,6 +220,23 @@ public class ExamUserController {
         examUserService.updateStatus(id, status);
         return Result.ok();
     }
+
+    /**
+     * 重置密码。考生忘了密码由管理员在名单页设一个新的，**不需要旧密码**。
+     *
+     * <p>为什么不放在编辑接口里：编辑用的 {@code ExamUserSaveDTO} 一律不碰 password ——
+     * 库里可能已是升级过的 BCrypt 密文，被一个空值覆盖就废了。两者分开，
+     * 各自只有一个入口，不会互相误伤。
+     */
+    @Operation(summary = "重置答卷者密码",
+            description = "管理员直接设新密码，不需要旧密码；明文入库，该账号首次登录成功后自动升级为 BCrypt")
+    @SentinelResource(value = "userResetPassword", blockHandler = "blockResetPassword")
+    @PutMapping("/api/user/{id}/password")
+    public Result<Void> resetPassword(@PathVariable("id") Long id,
+                                      @Valid @RequestBody ExamUserPasswordRequestDTO dto) {
+        examUserService.resetPassword(id, dto.getPassword());
+        return Result.ok();
+    }
     /**
      * 批量导入名单（一次请求 = 一批，前端把 CSV 解析好、按 ≤2000 行切好再发）。
      *
@@ -252,6 +272,10 @@ public class ExamUserController {
     }
 
     private Result<Void> blockUpdateStatus(Long id, Integer status, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<Void> blockResetPassword(Long id, ExamUserPasswordRequestDTO dto, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
     private Result<ExamUserImportResultVO> blockImport(List<ExamUserImportRowDTO> rows, boolean skipExisting,
@@ -320,9 +344,57 @@ public class ExamUserController {
     }
 
     /**
+     * 按市/州统计某套卷的应签人数 —— report「各市州提交进度」的<b>分母</b>。
+     *
+     * <p>为什么不复用 {@code /inner/user/ids} 拿全量 id 让调用方自己分组：
+     * 那要跨服务搬几万个 id 过去，再为每个人查一次地区（N 次查询或一个超大 IN）。
+     * 这条在库里直接 GROUP BY，无论应签几万人，返回的都只有几十行。
+     *
+     * <p>口径与 {@code /inner/user/ids} 传 questionnaireId 时严格一致
+     * （status=1 且角色挂到这套卷），所以「各市州人数之和」恒等于该卷应签总数，
+     * 报表的分子分母不会自相矛盾。
+     */
+    @Operation(summary = "按市州统计应签人数", tags = "答卷者档案（内部接口）",
+            description = "入参为问卷 id；返回每个市/州一行 {city, count}，按 city 升序；"
+                    + "city 可能为 null（该批人未填写地区）；该卷无应签人时返回空列表")
+    @SentinelResource(value = "innerUserCountByCity", blockHandler = "blockCountByCity")
+    @GetMapping("/inner/user/count-by-city")
+    public Result<List<CityUserCountVO>> countByCity(
+            @RequestParam("questionnaireId") Integer questionnaireId) {
+        return Result.ok(examUserService.countByCity(questionnaireId));
+    }
+
+    /**
+     * 按市/州 + 区县统计某套卷的应签人数 —— report「市州明细」下拉看各区县的<b>分母</b>。
+     *
+     * <p>与 {@code /inner/user/count-by-city} 同一套口径，只是多分一层：
+     * 所以同一市州的区县之和，恒等于该市州那一行的人数。
+     *
+     * <p>一次返回全省所有区县（几百行），不做「按市请求」—— 前端本地分组，
+     * 展开任意市州都不再发请求。
+     */
+    @Operation(summary = "按市州+区县统计应签人数", tags = "答卷者档案（内部接口）",
+            description = "入参为问卷 id；返回每个区县一行 {city, county, count}，"
+                    + "按 city、county 升序；city / county 可能为 null（未填写）")
+    @SentinelResource(value = "innerUserCountByCounty", blockHandler = "blockCountByCounty")
+    @GetMapping("/inner/user/count-by-county")
+    public Result<List<CityCountyCountVO>> countByCounty(
+            @RequestParam("questionnaireId") Integer questionnaireId) {
+        return Result.ok(examUserService.countByCounty(questionnaireId));
+    }
+
+    /**
      * Sentinel 降级处理：签名必须和被保护的方法一致（参数相同 + 末尾多一个 BlockException）。
      */
     private Result<List<UserBriefVO>> blockListBrief(List<Long> ids, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<List<CityUserCountVO>> blockCountByCity(Integer questionnaireId, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<List<CityCountyCountVO>> blockCountByCounty(Integer questionnaireId, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
 }

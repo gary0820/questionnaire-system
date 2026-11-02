@@ -5,6 +5,7 @@ import com.guizhou.survey.auth.api.dto.ExamRoleSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamRoleVO;
 import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
+import com.guizhou.survey.auth.service.AdminOnly;
 import com.guizhou.survey.auth.service.ExamRoleService;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -37,6 +38,7 @@ public class ExamRoleServiceImpl implements ExamRoleService {
 
     @Override
     public Integer create(ExamRoleSaveDTO dto) {
+        AdminOnly.check();
         String code = dto.getCode().trim();
         // code 唯一性只能在这一层挡：exam_role 的 DDL 只有主键，没有 uk_code
         // （实体注释里写的"uk_code 唯一"是规划，库里并没有建）。
@@ -59,6 +61,7 @@ public class ExamRoleServiceImpl implements ExamRoleService {
 
     @Override
     public void update(Integer id, ExamRoleSaveDTO dto) {
+        AdminOnly.check();
         ExamRole exist = examRoleMapper.selectById(id);
         if (exist == null) {
             throw new BizException(ResultCode.BIZ_ERROR, "角色不存在，请刷新页面重试");
