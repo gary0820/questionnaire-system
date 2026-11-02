@@ -1,0 +1,25 @@
+package com.guizhou.survey.report.service;
+
+import com.guizhou.survey.report.vo.OverviewVO;
+import com.guizhou.survey.report.vo.RegionStatVO;
+import com.guizhou.survey.report.vo.TrendPointVO;
+
+import java.util.List;
+
+/**
+ * 首页总览的统计：只做「取数 + 拼装 + 算比例」，不碰任何数据库。
+ *
+ * <p>每个方法背后最多一个下游：分子来自 exam，分母来自 auth。
+ * 单题分析已确认不做，所以这里没有题目维度的查询。
+ */
+public interface ReportStatService {
+
+    /** 四项指标：已交（exam）+ 应签（auth），完成率在这里算。 */
+    OverviewVO overview(Integer questionnaireId);
+
+    /** 各市州进度：分子（exam）+ 分母（auth），按市州并集补齐。 */
+    List<RegionStatVO> region(Integer questionnaireId);
+
+    /** 提交趋势：直接透传，只改字段名。 */
+    List<TrendPointVO> trend(Integer questionnaireId, String from, String to, String bucket);
+}

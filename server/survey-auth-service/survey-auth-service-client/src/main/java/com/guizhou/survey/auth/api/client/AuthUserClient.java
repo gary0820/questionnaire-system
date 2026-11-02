@@ -1,11 +1,15 @@
 package com.guizhou.survey.auth.api.client;
 
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
+import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
+import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.Result;
 import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.util.List;
 
@@ -64,4 +68,32 @@ public interface AuthUserClient {
      */
     @PostMapping("/brief")
     Result<List<UserBriefVO>> listByIds(@RequestBody List<Long> ids);
+
+    /**
+     * 按市/州统计某套卷的应签人数 —— report「各市州提交进度」的<b>分母</b>。
+     *
+     * <p>为什么不复用 {@link #listIds} 拿全量 id 让调用方自己分组：那要跨服务搬几万个 id，
+     * 再为每个人查一次地区。这条在库里直接 GROUP BY，无论应签几万人，返回都只有几十行。
+     *
+     * <p>口径与 {@link #listIds} 传 {@code questionnaireId} 时严格一致
+     * （status=1 且角色挂到这套卷），所以各市州人数之和恒等于该卷应签总数，
+     * 报表的分子分母不会自相矛盾。
+     *
+     * <p>返回的 {@code city} 可能是 null（名单里存在未填地区的人），调用方照实展示即可，
+     * 不要在提供方过滤掉 —— 过滤会让分母对不上。
+     */
+    @GetMapping("/count-by-city")
+    Result<List<CityUserCountVO>> countByCity(@RequestParam("questionnaireId") Integer questionnaireId);
+
+    /**
+     * 按市/州 + 区县统计应签人数 —— 「市州明细」展开各区县时的分母。
+     *
+     * <p>与 {@link #countByCity} 同一套口径，只是多分一层组，所以同一市州的区县之和
+     * 恒等于该市州的汇总值；报表上两处并排显示，对不上就是 bug。
+     *
+     * <p>一次返回全省所有区县（几百行），调用方本地按 {@code city} 分组即可，
+     * 不要按市分批调用。
+     */
+    @GetMapping("/count-by-county")
+    Result<List<CityCountyCountVO>> countByCounty(@RequestParam("questionnaireId") Integer questionnaireId);
 }

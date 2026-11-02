@@ -37,10 +37,8 @@
       <groupId>com.guizhou</groupId>
       <artifactId>survey-auth-service-client</artifactId>
     </dependency>
-    <dependency>
-      <groupId>com.guizhou</groupId>
-      <artifactId>survey-question-service-client</artifactId>
-    </dependency>
+    <!-- exam-client 暂时只有 DTO/VO，等 exam 交付 ExamReportClient 后直接用；
+         不再依赖 survey-question-service-client：单题分析已确认不做。 -->
     <dependency>
       <groupId>com.guizhou</groupId>
       <artifactId>survey-exam-service-client</artifactId>
@@ -49,6 +47,13 @@
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <!-- 参数校验：@Positive / @NotBlank 这类注解在 Controller 参数上生效的前提。
+         少了它，jakarta.validation 的注解照样能编译（client 里有传递依赖）但静默不校验，
+         表现就是 questionnaireId=0 也能查 —— 这种漏校验不报错，只会给出错误数据。 -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-validation</artifactId>
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
