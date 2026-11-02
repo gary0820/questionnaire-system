@@ -24,9 +24,9 @@ import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
-import com.guizhou.survey.auth.service.AdminOnly;
+import com.guizhou.survey.auth.support.AdminOnly;
 import com.guizhou.survey.auth.service.ExamUserService;
-import com.guizhou.survey.auth.service.SessionRevoker;
+import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.JwtUtils;
@@ -35,6 +35,8 @@ import com.guizhou.survey.common.auth.RedisKeys;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.common.util.UuidUtils;
+import com.guizhou.survey.question.api.client.QuestionClient;
+import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -126,6 +128,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     private final ExamUserMapper examUserMapper;
     private final ExamRoleMapper examRoleMapper;
     private final ExamRoleQuestionnaireMapper roleQuizMapper;
+    private final QuestionClient questionClient;
     private final PasswordEncoder passwordEncoder;
     private final SessionRevoker sessionRevoker;
     private final JwtUtils jwtUtils;
@@ -167,7 +170,39 @@ public class ExamUserServiceImpl implements ExamUserService {
 
         // 走 XML 的多表查询：exam_role_questionnaire JOIN exam_role，
         // 一次把「角色 + 卷」取回来，省掉「先查角色再查映射再在内存里分组」三步。
-        return roleQuizMapper.selectByRoleId(role.getId());
+        List<ExamRoleQuestionnaireVO.Item> items = roleQuizMapper.selectByRoleId(role.getId());
+        fillQuestionnaireNames(items);
+        return items;
+    }
+
+    /**
+     * 用 question 的批量换名接口把问卷中文名拼进每一条。
+     *
+     * <p>question 不可用 / 超时时整批留空而不是抛错：选卷页的核心功能是
+     * 「选出 id 开始答题」，名字只是显示辅助 —— 为一个名字把选卷整个搞挂，
+     * 比显示「问卷 #id」糟糕得多。前端对 null 名字已有 id 兜底。
+     */
+    private void fillQuestionnaireNames(List<ExamRoleQuestionnaireVO.Item> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        List<Integer> ids = items.stream()
+                .map(ExamRoleQuestionnaireVO.Item::getQuestionnaireId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return;
+        }
+        try {
+            Map<Integer, String> idToName = new HashMap<>();
+            for (QuestionnaireBriefDTO brief : questionClient.names(ids).orThrow()) {
+                idToName.put(brief.getId(), brief.getName());
+            }
+            items.forEach(item -> item.setQuestionnaireName(idToName.get(item.getQuestionnaireId())));
+        } catch (Exception e) {
+            log.warn("问卷批量换名失败，选卷页降级显示问卷 id：{}", e.getMessage());
+        }
     }
 
     @Override

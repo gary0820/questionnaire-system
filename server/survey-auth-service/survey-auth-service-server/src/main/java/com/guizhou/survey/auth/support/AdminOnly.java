@@ -1,4 +1,4 @@
-package com.guizhou.survey.auth.service;
+package com.guizhou.survey.auth.support;
 
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;

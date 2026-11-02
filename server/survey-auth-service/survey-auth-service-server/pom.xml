@@ -48,6 +48,13 @@
       <artifactId>survey-auth-service-client</artifactId>
     </dependency>
 
+    <!-- 跨服务数据走对方的 client 契约（与 exam/report 同款用法）：
+         选卷页要显示问卷名，调 question 的 /inner/questionnaire/names 批量换名 -->
+    <dependency>
+      <groupId>com.guizhou</groupId>
+      <artifactId>survey-question-service-client</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-web</artifactId>

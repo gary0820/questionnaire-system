@@ -89,14 +89,12 @@ export default {
     /**
      * 问卷的显示名。
      *
-     * ⚠️ 目前只有 id，没有名字 —— 问卷名在 survey_question 库（question 服务的地盘），
-     * auth 连不到。等 question 服务提供接口后，这里改成用拿到的中文名。
-     *
-     * 现在的降级是「问卷 #1」而不是留空：留空的话这一行看着像加载失败，
-     * 加上 id 至少能让人知道自己要选的是哪一套（跟学校通知里说的对得上）。
+     * auth 的 /exam/my-questionnaires 已接 question 的批量换名接口，
+     * 正常情况返回中文名（questionnaireName）。question 服务不可用时该字段为 null，
+     * 降级显示「问卷 #id」—— 和后端的降级口径一致：宁可显示 id，也不整页打不开。
      */
     itemTitle (item) {
-      return '问卷 #' + item.questionnaireId
+      return item.questionnaireName || ('问卷 #' + item.questionnaireId)
     },
 
     async start () {

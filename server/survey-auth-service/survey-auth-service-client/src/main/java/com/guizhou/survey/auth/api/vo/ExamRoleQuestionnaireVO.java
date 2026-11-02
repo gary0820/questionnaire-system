@@ -3,6 +3,7 @@ package com.guizhou.survey.auth.api.vo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 /**
  * 「选择问卷」页要显示的一条：某角色 + 该角色可答的一套卷。
@@ -26,8 +27,14 @@ public class ExamRoleQuestionnaireVO {
 
     /**
      * 一条「角色 + 问卷」的组合。
+     *
+     * <p>⚠️ 必须有无参构造：{@code selectByRoleId} 的显式 resultMap 走
+     * 「无参构造 + setter」路径。只有 {@code @AllArgsConstructor} 时 MyBatis
+     * 找不到无参构造会改按构造器参数位取列值，加一个 {@code questionnaireName}
+     * 就变成 5 参构造 vs 4 列 —— 启动不报错、一查询就 IndexOutOfBoundsException。
      */
     @Data
+    @NoArgsConstructor
     @AllArgsConstructor
     @Schema(description = "角色可答的一套问卷")
     public static class Item {
@@ -54,5 +61,15 @@ public class ExamRoleQuestionnaireVO {
         /** 角色中文名（{@code exam_role.name}），如「小学学生」 */
         @Schema(description = "角色中文名（exam_role.name），如「小学学生」")
         private String roleName;
+
+        /**
+         * 问卷中文名 —— auth 调 question 的 {@code /inner/questionnaire/names} 实时换来的。
+         *
+         * <p>question 服务不可用时此处为 {@code null}，前端按
+         * {@code questionnaireName || ('问卷 #' + questionnaireId)} 兜底：
+         * 选卷页宁可退回显示 id，也不能整页打不开。
+         */
+        @Schema(description = "问卷中文名（question 服务实时换名；不可用时为 null，前端用 id 兜底显示）", example = "小学教师问卷")
+        private String questionnaireName;
     }
 }

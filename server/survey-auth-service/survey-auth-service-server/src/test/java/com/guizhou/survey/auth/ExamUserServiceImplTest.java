@@ -11,13 +11,14 @@ import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
-import com.guizhou.survey.auth.service.SessionRevoker;
+import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.auth.service.impl.ExamUserServiceImpl;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.auth.JwtUtils;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
+import com.guizhou.survey.question.api.client.QuestionClient;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -57,6 +58,8 @@ class ExamUserServiceImplTest {
     private ExamRoleMapper examRoleMapper;
     @Mock
     private ExamRoleQuestionnaireMapper examRoleQuestionnaireMapper;
+    @Mock
+    private QuestionClient questionClient;
     @Mock
     private JwtUtils jwtUtils;
     @Mock
