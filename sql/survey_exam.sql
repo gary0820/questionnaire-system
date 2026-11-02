@@ -32,9 +32,12 @@ USE survey_exam;
 --      判据没变：单条查询 >1 秒就加预聚合。
 --   2) **默认只统计每人最新一次提交**，研究历次差异时再对全表展开。
 --      多次提交会让 answer 行数 > 人数，属预期。
---   3) **表上只有主键、没有二级索引**：写入最简（纯 INSERT 追加），
---      统计反正全扫用不上索引；幂等靠「前端提交期间禁按钮 + 后端同答案短时间去重」，
---      不用唯一键兜底。误连点真产生重复行时按 create_time 取最新即可。
+--   3) **表上保留 4 个查询索引**：全局时间用于全部答卷倒序分页，
+--      问卷+用户用于参与情况和已答卷用户分页，问卷+时间用于提交趋势，
+--      用户+问卷+时间+id 用于按用户筛选和导出。
+--      写入仍以纯 INSERT 追加为主，构建索引会增加写开销，不建议继续无依据堆索引。
+--      幂等靠「前端提交期间禁按钮 + 后端同答案短时间去重」，不用唯一键兜底；
+--      误连点真产生重复行时按 create_time 取最新即可。
 --
 -- 答案结构（questionId 用 question.id，不是题号 A1）：
 --   [{"questionId": 11, "value": "A"},
@@ -50,6 +53,7 @@ CREATE TABLE answer (
   create_time      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '本次提交的时刻（= 这次作答完成时间）',
   update_time      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后修改时间（本行被改时刷新；正常不被改）',
   PRIMARY KEY (id),
+  KEY idx_create_time_id (create_time, id),
   KEY idx_questionnaire_user (questionnaire_id, user_id),
   KEY idx_questionnaire_time (questionnaire_id, create_time),
   KEY idx_user_questionnaire_time (user_id, questionnaire_id, create_time, id)

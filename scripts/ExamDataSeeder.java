@@ -420,6 +420,9 @@ public final class ExamDataSeeder {
     }
 
     private static void ensureAnswerIndexes(Connection connection) throws SQLException {
+        addIndexIfMissing(connection, "survey_exam", "answer", "idx_create_time_id",
+                "ALTER TABLE survey_exam.answer"
+                        + " ADD INDEX idx_create_time_id (create_time, id)");
         addIndexIfMissing(connection, "survey_exam", "answer", "idx_questionnaire_user",
                 "ALTER TABLE survey_exam.answer"
                         + " ADD INDEX idx_questionnaire_user (questionnaire_id, user_id)");
@@ -430,13 +433,6 @@ public final class ExamDataSeeder {
                 "ALTER TABLE survey_exam.answer"
                         + " ADD INDEX idx_user_questionnaire_time"
                         + " (user_id, questionnaire_id, create_time, id)");
-        addIndexIfMissing(connection, "survey_exam", "answer", "idx_questionnaire_user_time",
-                "ALTER TABLE survey_exam.answer"
-                        + " ADD INDEX idx_questionnaire_user_time"
-                        + " (questionnaire_id, user_id, create_time)");
-        addIndexIfMissing(connection, "survey_exam", "answer", "idx_questionnaire_time",
-                "ALTER TABLE survey_exam.answer"
-                        + " ADD INDEX idx_questionnaire_time (questionnaire_id, create_time)");
     }
 
     private static void ensureUsernameUniqueIndex(Connection connection) throws SQLException {

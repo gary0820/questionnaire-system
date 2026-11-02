@@ -3,7 +3,6 @@ package com.guizhou.survey.exam.service.impl;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
@@ -32,6 +31,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 
 import java.util.List;
 
@@ -44,6 +45,8 @@ class AdminAnswerServiceImplTest {
     @Mock private AnswerMapper mapper;
     @Mock private AuthUserClient auth;
     @Mock private QuestionClient questionClient;
+    @Mock private StringRedisTemplate redis;
+    @Mock private ValueOperations<String, String> valueOperations;
     private AdminAnswerServiceImpl service;
 
     @BeforeAll
@@ -53,9 +56,11 @@ class AdminAnswerServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(redis.opsForValue()).thenReturn(valueOperations);
+        lenient().when(valueOperations.get(anyString())).thenReturn(null);
         service = new AdminAnswerServiceImpl(mapper,
                 new AdminAnswerQuerySupport(mapper, auth, questionClient),
-                questionClient, new ObjectMapper());
+                questionClient, new ObjectMapper(), redis);
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
 
@@ -85,7 +90,7 @@ class AdminAnswerServiceImplTest {
     @Test
     void combinesNameAndQuestionnaireFilters() {
         when(auth.listIdsByCondition(any())).thenReturn(Result.ok(List.of(10L, 20L)));
-        stubPage(List.of(), 0);
+        stubPage(List.of(), 12);
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setRealName("  张  ");
         query.setQuestionnaireId(7);
@@ -99,14 +104,11 @@ class AdminAnswerServiceImplTest {
         assertEquals("张", userQuery.getValue().getRealName());
         @SuppressWarnings("unchecked")
         ArgumentCaptor<LambdaQueryWrapper<Answer>> wrapper = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<Page<Answer>> page = ArgumentCaptor.forClass(Page.class);
-        verify(mapper).selectPage(page.capture(), wrapper.capture());
-        assertEquals(2, page.getValue().getCurrent());
-        assertEquals(5, page.getValue().getSize());
+        verify(mapper).selectList(wrapper.capture());
         String sql = wrapper.getValue().getSqlSegment();
         assertTrue(sql.contains("questionnaire_id ="));
         assertTrue(sql.contains("user_id IN"));
+        assertTrue(sql.contains("LIMIT 5 OFFSET 5"));
         assertTrue(wrapper.getValue().getParamNameValuePairs().containsValue(7));
         assertTrue(wrapper.getValue().getParamNameValuePairs().values().containsAll(List.of(10L, 20L)));
     }
@@ -130,6 +132,35 @@ class AdminAnswerServiceImplTest {
         assertEquals(12, result.getTotal());
         assertTrue(result.getRows().isEmpty());
         verifyNoInteractions(auth);
+    }
+
+    @Test
+    void deepPageReadsAscendingAndRestoresDescendingOrder() {
+        stubPage(List.of(answer(1, 10), answer(2, 10)), 30);
+        when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of()));
+        AnswerPageRequestDTO query = new AnswerPageRequestDTO();
+        query.setPage(3);
+        query.setSize(10);
+
+        AnswerPageVO result = service.page(query);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<LambdaQueryWrapper<Answer>> wrapper =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(mapper).selectList(wrapper.capture());
+        assertTrue(wrapper.getValue().getSqlSegment().contains("ORDER BY create_time ASC,id ASC"));
+        assertEquals(2L, result.getRows().getFirst().getId());
+        assertEquals(1L, result.getRows().getLast().getId());
+    }
+
+    @Test
+    void scheduledWarmupRefreshesAllAnswerTotal() {
+        when(mapper.selectCount(any())).thenReturn(50_000_010L);
+
+        service.refreshAnswerTotalCache();
+
+        verify(mapper).selectCount(any());
+        verify(valueOperations).set(eq("survey:exam:answer:total"), eq("50000010"), any());
     }
 
     @Test
@@ -164,10 +195,10 @@ class AdminAnswerServiceImplTest {
     }
 
     private void stubPage(List<Answer> records, long total) {
-        Page<Answer> result = new Page<>();
-        result.setRecords(records);
-        result.setTotal(total);
-        when(mapper.selectPage(any(Page.class), any())).thenReturn(result);
+        when(mapper.selectCount(any())).thenReturn(total);
+        if (total > 0) {
+            when(mapper.selectList(any())).thenReturn(records);
+        }
     }
 
     private static Answer answer(long id, long userId) {

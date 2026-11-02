@@ -8,7 +8,8 @@
 -- 说明：DDL 故意不写 DROP —— 重复执行会因"表已存在"报错，这是有意为之，
 --       避免误删数据；数据部分幂等（WHERE NOT EXISTS 防重），DDL 不报错即可整体重跑。
 --       开发期想重来：DROP DATABASE survey_auth; 再执行本脚本。
--- ⚠️ 默认只留主键；exam_user 额外建立登录唯一索引及市/区县/角色覆盖索引。
+-- ⚠️ sys_user / exam_role 只保留主键；exam_user 建立登录唯一索引及姓名、学校、
+--    市/区县、角色+状态等查询覆盖索引；exam_role_questionnaire 建立角色+问卷唯一索引。
 --    其余角色码、后台账号等唯一性仍由应用层（导入去重、登录校验）保证。
 -- ------------------------------------------------------------
 -- ⚠️ 分库后本库只引用问卷 id（exam_role_questionnaire.questionnaire_id），

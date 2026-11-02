@@ -122,6 +122,9 @@ public class ExamUserServiceImpl implements ExamUserService {
      */
     private static final int MAX_PAGE_SIZE = 200;
 
+    /** 账号前缀命中较少时，先走唯一索引再按主键排序，避免反向扫描整张表。 */
+    private static final int SMALL_USER_RESULT_COUNT = 10_000;
+
     /** 没传 / 传了非法值时的默认每页条数，与前端 ProTable 的默认值一致 */
     private static final int DEFAULT_PAGE_SIZE = 20;
 
@@ -483,12 +486,26 @@ public class ExamUserServiceImpl implements ExamUserService {
                 ? DEFAULT_PAGE_SIZE
                 : Math.min(dto.getSize(), MAX_PAGE_SIZE);
         long offset = (long) (pageNo - 1) * pageSize;
+        String usernameUpper = null;
+        if (StringUtils.hasText(dto.getUsername())) {
+            int lastIndex = dto.getUsername().offsetByCodePoints(dto.getUsername().length(), -1);
+            int lastCodePoint = dto.getUsername().codePointAt(lastIndex);
+            if (lastCodePoint != Character.MAX_CODE_POINT) {
+                usernameUpper = dto.getUsername().substring(0, lastIndex)
+                        + new String(Character.toChars(lastCodePoint + 1));
+            }
+        }
 
         // 2. 先数总数。总数为 0 就直接返回空页，省掉一次注定查不到数据的查询
-        long total = userTotal(dto);
-        List<ExamUserPageVO.Item> rows = total == 0
-                ? List.of()
-                : examUserMapper.selectPageWithRole(dto, offset, pageSize);
+        long total = userTotal(dto, usernameUpper);
+        List<ExamUserPageVO.Item> rows = List.of();
+        if (total > offset) {
+            int limit = (int) Math.min(pageSize, total - offset);
+            boolean reverse = offset > total / 2;
+            long queryOffset = reverse ? total - offset - limit : offset;
+            String pageUpper = total <= SMALL_USER_RESULT_COUNT ? usernameUpper : null;
+            rows = examUserMapper.selectPageWithRole(dto, queryOffset, limit, reverse, pageUpper);
+        }
 
         ExamUserPageVO vo = new ExamUserPageVO();
         vo.setTotal(total);
@@ -885,9 +902,9 @@ public class ExamUserServiceImpl implements ExamUserService {
      * 无筛选总数缓存：名单页首次仍走精确 COUNT，后续 5 分钟直接读 Redis。
      * 带任一筛选条件时不能复用全量总数，仍执行数据库精确统计。
      */
-    private long userTotal(ExamUserPageDTO dto) {
+    private long userTotal(ExamUserPageDTO dto, String usernameUpper) {
         if (hasPageFilter(dto)) {
-            return examUserMapper.countWithRole(dto);
+            return examUserMapper.countWithRole(dto, usernameUpper);
         }
         try {
             String cached = redis.opsForValue().get(USER_TOTAL_CACHE_KEY);
@@ -899,7 +916,7 @@ public class ExamUserServiceImpl implements ExamUserService {
             log.warn("[名单总数] 读取缓存失败，降级查库", e);
         }
 
-        long total = examUserMapper.countWithRole(dto);
+        long total = examUserMapper.countWithRole(dto, usernameUpper);
         try {
             redis.opsForValue().set(USER_TOTAL_CACHE_KEY, String.valueOf(total),
                     USER_TOTAL_CACHE_TTL);

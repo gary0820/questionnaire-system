@@ -31,6 +31,35 @@
         <result column="create_time" property="createTime"/>
     </resultMap>
 
+    <sql id="pageFilter">
+        <if test="dto.city != null and dto.city != ''">
+            AND u.city = #{dto.city}
+        </if>
+        <if test="dto.county != null and dto.county != ''">
+            AND u.county = #{dto.county}
+        </if>
+        <if test="dto.roleId != null">
+            AND u.role_id = #{dto.roleId}
+        </if>
+        <if test="dto.username != null and dto.username != '' and usernameUpper == null">
+            AND u.username LIKE CONCAT(#{dto.username}, '%')
+        </if>
+        <if test="usernameUpper != null">
+            AND u.username LIKE CONCAT(#{dto.username}, '%')
+            AND u.username &gt;= #{dto.username}
+            AND u.username &lt; #{usernameUpper}
+        </if>
+        <if test="dto.realName != null and dto.realName != ''">
+            AND u.real_name LIKE CONCAT(#{dto.realName}, '%')
+        </if>
+        <if test="dto.schoolName != null and dto.schoolName != ''">
+            AND u.school_name LIKE CONCAT(#{dto.schoolName}, '%')
+        </if>
+        <if test="dto.status != null">
+            AND u.status = #{dto.status}
+        </if>
+    </sql>
+
     <!--
       一页数据。
       LIMIT #{size} OFFSET #{offset}：两个值都是预编译参数（不是拼串），
@@ -74,21 +103,7 @@
                    u.create_time
             FROM exam_user u
             <where>
-                <if test="dto.city != null and dto.city != ''">
-                    AND u.city = #{dto.city}
-                </if>
-                <if test="dto.county != null and dto.county != ''">
-                    AND u.county = #{dto.county}
-                </if>
-                <if test="dto.roleId != null">
-                    AND u.role_id = #{dto.roleId}
-                </if>
-                <if test="dto.username != null and dto.username != ''">
-                    AND u.username LIKE CONCAT(#{dto.username}, '%')
-                </if>
-                <if test="dto.realName != null and dto.realName != ''">
-                    AND u.real_name LIKE CONCAT(#{dto.realName}, '%')
-                </if>
+                <include refid="pageFilter"/>
                 <!--
                   keyword 保留给旧调用方，同时前缀匹配账号与姓名。
                   新前端分别传 username / realName，避免 OR 阻止索引定位。
@@ -97,15 +112,16 @@
                     AND (u.username LIKE CONCAT(#{dto.keyword}, '%')
                          OR u.real_name LIKE CONCAT(#{dto.keyword}, '%'))
                 </if>
-                <if test="dto.schoolName != null and dto.schoolName != ''">
-                    AND u.school_name LIKE CONCAT(#{dto.schoolName}, '%')
-                </if>
-                <if test="dto.status != null">
-                    AND u.status = #{dto.status}
-                </if>
             </where>
-            ORDER BY u.id DESC
-            LIMIT #{size} OFFSET #{offset}
+            <choose>
+                <when test="reverse">
+                    ORDER BY u.id ASC
+                </when>
+                <otherwise>
+                    ORDER BY u.id DESC
+                </otherwise>
+            </choose>
+            LIMIT #{limit} OFFSET #{offset}
         ) AS p
         LEFT JOIN exam_role r ON r.id = p.role_id
         ORDER BY p.id DESC
@@ -119,43 +135,38 @@
       注意：本查询不带 ORDER BY。count 不需要顺序，带上反而让 MySQL 多做一次排序。
 
       筛选条件与 selectPageWithRole 里的必须保持完全一致。
+
+      旧 keyword 的两个 OR 条件必拆成 UNION：分页保持原 SQL，因为常见关键字可沿主键
+      倒序提前停止；COUNT 需要扫完，UNION 才能分别使用账号、姓名索引。
     -->
     <select id="countWithRole" resultType="long">
-        SELECT COUNT(*)
-        FROM exam_user u
-        <where>
-            <if test="dto.city != null and dto.city != ''">
-                AND u.city = #{dto.city}
-            </if>
-            <if test="dto.county != null and dto.county != ''">
-                AND u.county = #{dto.county}
-            </if>
-            <if test="dto.roleId != null">
-                AND u.role_id = #{dto.roleId}
-            </if>
-            <if test="dto.username != null and dto.username != ''">
-                AND u.username LIKE CONCAT(#{dto.username}, '%')
-            </if>
-            <if test="dto.realName != null and dto.realName != ''">
-                AND u.real_name LIKE CONCAT(#{dto.realName}, '%')
-            </if>
-            <!--
-              keyword 保留给旧调用方，同时前缀匹配账号与姓名。
-              新前端分别传 username / realName，避免 OR 阻止索引定位。
-            -->
-            <if test="dto.keyword != null and dto.keyword != ''">
-                AND (u.username LIKE CONCAT(#{dto.keyword}, '%')
-                     OR u.real_name LIKE CONCAT(#{dto.keyword}, '%'))
-            </if>
-            <!-- 校名没有字典表也没有下拉，只能手输，所以是前缀匹配 -->
-            <if test="dto.schoolName != null and dto.schoolName != ''">
-                AND u.school_name LIKE CONCAT(#{dto.schoolName}, '%')
-            </if>
-            <!-- status 是下拉的固定值（1 启用 / 0 停用），必须精确匹配 -->
-            <if test="dto.status != null">
-                AND u.status = #{dto.status}
-            </if>
-        </where>
+        <choose>
+            <when test="dto.keyword != null and dto.keyword != ''">
+                SELECT COUNT(*)
+                FROM (
+                    SELECT u.id
+                    FROM exam_user u
+                    <where>
+                        <include refid="pageFilter"/>
+                        AND u.username LIKE CONCAT(#{dto.keyword}, '%')
+                    </where>
+                    UNION
+                    SELECT u.id
+                    FROM exam_user u
+                    <where>
+                        <include refid="pageFilter"/>
+                        AND u.real_name LIKE CONCAT(#{dto.keyword}, '%')
+                    </where>
+                ) AS keyword_user
+            </when>
+            <otherwise>
+                SELECT COUNT(*)
+                FROM exam_user u
+                <where>
+                    <include refid="pageFilter"/>
+                </where>
+            </otherwise>
+        </choose>
     </select>
 
     <!--

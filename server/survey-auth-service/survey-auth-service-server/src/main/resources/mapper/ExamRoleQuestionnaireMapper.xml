@@ -36,7 +36,8 @@
       「选择问卷」页上要显示「小学学生 · 小学学生问卷」这样的标题，
       角色名从 exam_role.name 取，不在前端写死映射表（后台加角色不用发版）。
 
-      排序：role.sort_no（角色在一级菜单里的顺序）→ 映射的 questionnaire_id。
+      排序：固定角色的 role.sort_no 是常量，因此只按 questionnaire_id 排序，
+      由 uk_role_questionnaire 直接提供顺序，避免额外排序。
       questionnaire 自己的 sort_no / name 在另一张表（question 服务的库），
       这里排不了，也不需要 —— 前端拿到问卷名后可以自己按 name 排，
       或者等 question 服务提供带 sort_no 的接口再按它排。
@@ -55,7 +56,7 @@
         FROM exam_role_questionnaire m
         LEFT JOIN exam_role r ON r.id = m.role_id
         WHERE m.role_id = #{roleId}
-        ORDER BY r.sort_no, m.questionnaire_id
+        ORDER BY m.questionnaire_id
     </select>
 
     <!--

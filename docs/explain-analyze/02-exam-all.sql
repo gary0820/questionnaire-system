@@ -12,6 +12,12 @@
 -- exam 通过 AuthUserClient 查询 exam_user 的 SQL 见 01-auth-exam-user.sql。
 -- exam 调 question 服务获取题卷，不在 exam 数据库执行 SQL。
 -- INSERT 默认注释，防止整文件执行时新增示例答卷。
+--
+-- 深分页优化（2026-11-03，answer 约 5000 万行）：
+--   新增 idx_create_time_id(create_time, id)，全局答卷第一页 8796 ms -> 5.19 ms；
+--   最后一页原 OFFSET 50000000 为 71637 ms；从时间正序端读取约 8 ms。
+--   无筛选 COUNT(*) 仍约 4 秒，接口层启动预热并每 5 分钟后台刷新，缓存保留 10 分钟。
+--   管理员前端经 8091 -> 8190 -> exam：答卷首屏 46 ms、最后一页 85 ms。
 -- ============================================================================
 
 USE survey_exam;
@@ -150,6 +156,20 @@ FROM answer
 ORDER BY
   create_time DESC,
   id DESC
+LIMIT 10 OFFSET 0;
+
+-- 最后一页：从 create_time 正序端读取，再在应用内反转为本页倒序。
+-- idx_create_time_id 同时覆盖 create_time 和 id，避免全局 filesort。
+EXPLAIN ANALYZE
+SELECT
+  id,
+  user_id,
+  questionnaire_id,
+  create_time
+FROM answer
+ORDER BY
+  create_time ASC,
+  id ASC
 LIMIT 10 OFFSET 0;
 
 -- ============================================================================

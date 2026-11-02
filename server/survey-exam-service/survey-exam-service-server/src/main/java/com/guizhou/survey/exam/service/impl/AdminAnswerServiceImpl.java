@@ -1,7 +1,6 @@
 package com.guizhou.survey.exam.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
@@ -24,9 +23,15 @@ import com.guizhou.survey.exam.util.MojibakeRepair;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -36,13 +41,20 @@ import java.util.stream.Stream;
  * 姓名和地区先通过 auth 筛出用户 ID，再对答卷做数据库分页；分页后批量补用户摘要。
  */
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class AdminAnswerServiceImpl implements AdminAnswerService {
+
+    private static final String ANSWER_TOTAL_CACHE_KEY = "survey:exam:answer:total";
+    private static final Duration ANSWER_TOTAL_CACHE_TTL = Duration.ofMinutes(10);
+    private static final long ANSWER_TOTAL_INITIAL_DELAY_MILLIS = 5_000L;
+    private static final long ANSWER_TOTAL_REFRESH_DELAY_MILLIS = 300_000L;
 
     private final AnswerMapper answerMapper;
     private final AdminAnswerQuerySupport querySupport;
     private final QuestionClient questionClient;
     private final ObjectMapper objectMapper;
+    private final StringRedisTemplate redis;
 
     @Override
     public AnswerPageVO page(AnswerPageRequestDTO query) {
@@ -57,19 +69,50 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             return new AnswerPageVO(0, List.of());
         }
 
-        LambdaQueryWrapper<Answer> wrapper = new LambdaQueryWrapper<>();
-        // 只取列表需要的四列，不整行取出 answers 大字段
-        wrapper.select(Answer::getId, Answer::getUserId, Answer::getQuestionnaireId, Answer::getCreateTime)
+        LambdaQueryWrapper<Answer> wrapper = new LambdaQueryWrapper<Answer>()
                 .eq(query.getUserId() != null, Answer::getUserId, query.getUserId())
                 .eq(query.getQuestionnaireId() != null, Answer::getQuestionnaireId, query.getQuestionnaireId())
-                .in(matchedUserIds != null, Answer::getUserId, matchedUserIds)
-                // create_time 相同（同秒提交）时 id 倒序兜底，保证翻页顺序确定
-                .orderByDesc(Answer::getCreateTime, Answer::getId);
+                .in(matchedUserIds != null, Answer::getUserId, matchedUserIds);
 
-        Page<Answer> page = answerMapper.selectPage(new Page<>(query.getPage(), query.getSize()), wrapper);
-        List<Answer> records = page.getRecords();
+        boolean allAnswers = query.getUserId() == null
+                && query.getQuestionnaireId() == null
+                && matchedUserIds == null;
+        long total;
+        if (allAnswers) {
+            String cached = null;
+            try {
+                cached = redis.opsForValue().get(ANSWER_TOTAL_CACHE_KEY);
+            } catch (RuntimeException e) {
+                log.warn("[答卷总数] 读取缓存失败，降级查库", e);
+            }
+            total = cached == null ? countAllAnswers() : Long.parseLong(cached);
+        } else {
+            total = answerMapper.selectCount(wrapper);
+        }
+        if (total == 0) {
+            return new AnswerPageVO(0, List.of());
+        }
+
+        long offset = (long) (query.getPage() - 1) * query.getSize();
+        if (offset >= total) {
+            return new AnswerPageVO(total, List.of());
+        }
+        int limit = (int) Math.min(query.getSize(), total - offset);
+        boolean reverse = offset > total / 2;
+        long pageOffset = reverse ? total - offset - limit : offset;
+        wrapper.select(Answer::getId, Answer::getUserId, Answer::getQuestionnaireId, Answer::getCreateTime);
+        if (reverse) {
+            wrapper.orderByAsc(Answer::getCreateTime, Answer::getId);
+        } else {
+            wrapper.orderByDesc(Answer::getCreateTime, Answer::getId);
+        }
+        List<Answer> records = new ArrayList<>(answerMapper.selectList(
+                wrapper.last("LIMIT " + limit + " OFFSET " + pageOffset)));
+        if (reverse) {
+            Collections.reverse(records);
+        }
         if (records.isEmpty()) {
-            return new AnswerPageVO(page.getTotal(), List.of());
+            return new AnswerPageVO(total, List.of());
         }
 
         // 分页后再批量取用户摘要：一次 RPC 拿全页的人，而不是每行一次（N+1）。
@@ -93,7 +136,18 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             }
             return item;
         }).toList();
-        return new AnswerPageVO(page.getTotal(), rows);
+        return new AnswerPageVO(total, rows);
+    }
+
+    /** 启动后预热、此后每 5 分钟刷新，用户请求无需承担全表精确计数。 */
+    @Scheduled(initialDelay = ANSWER_TOTAL_INITIAL_DELAY_MILLIS,
+            fixedDelay = ANSWER_TOTAL_REFRESH_DELAY_MILLIS)
+    public void refreshAnswerTotalCache() {
+        try {
+            countAllAnswers();
+        } catch (RuntimeException e) {
+            log.warn("[答卷总数] 后台刷新失败，等待下次重试", e);
+        }
     }
 
     @Override
@@ -187,5 +241,15 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             detail.setQuestionnaireName(paper.getName());
         }
         return detail;
+    }
+
+    private long countAllAnswers() {
+        long total = answerMapper.selectCount(new LambdaQueryWrapper<>());
+        try {
+            redis.opsForValue().set(ANSWER_TOTAL_CACHE_KEY, String.valueOf(total), ANSWER_TOTAL_CACHE_TTL);
+        } catch (RuntimeException e) {
+            log.warn("[答卷总数] 写入缓存失败，不影响本次查询", e);
+        }
+        return total;
     }
 }

@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -40,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -120,48 +122,81 @@ class ExamUserServiceImplTest {
         ExamUserPageDTO dto = new ExamUserPageDTO();
         dto.setPage(1);
         dto.setSize(999_999);
-        when(examUserMapper.countWithRole(any())).thenReturn(1L);
-        when(examUserMapper.selectPageWithRole(any(), anyLong(), eq(200))).thenReturn(List.of());
+        when(examUserMapper.countWithRole(any(), any())).thenReturn(1_000_000L);
+        when(examUserMapper.selectPageWithRole(any(), anyLong(), eq(200), anyBoolean(), any()))
+                .thenReturn(List.of());
 
         service.page(dto);
 
-        verify(examUserMapper).selectPageWithRole(any(), eq(0L), eq(200));
+        verify(examUserMapper).selectPageWithRole(any(), eq(0L), eq(200), eq(false), any());
     }
 
     @Test
     void page_usesDefaultSizeWhenNull() {
         ExamUserPageDTO dto = new ExamUserPageDTO();
         dto.setSize(null);
-        when(examUserMapper.countWithRole(any())).thenReturn(1L);
-        when(examUserMapper.selectPageWithRole(any(), anyLong(), eq(20))).thenReturn(List.of());
+        when(examUserMapper.countWithRole(any(), any())).thenReturn(1_000_000L);
+        when(examUserMapper.selectPageWithRole(any(), anyLong(), eq(20), anyBoolean(), any()))
+                .thenReturn(List.of());
 
         service.page(dto);
 
-        verify(examUserMapper).selectPageWithRole(any(), eq(0L), eq(20));
+        verify(examUserMapper).selectPageWithRole(any(), eq(0L), eq(20), eq(false), any());
     }
 
     @Test
     void page_skipsListQueryWhenTotalIsZero() {
         // 总数为 0 还去查列表等于白跑一次注定空的全表扫描
         ExamUserPageDTO dto = new ExamUserPageDTO();
-        when(examUserMapper.countWithRole(any())).thenReturn(0L);
+        when(examUserMapper.countWithRole(any(), any())).thenReturn(0L);
 
         assertEquals(0L, service.page(dto).getTotal());
 
-        verify(examUserMapper, never()).selectPageWithRole(any(), anyLong(), any(Integer.class));
+        verify(examUserMapper, never())
+                .selectPageWithRole(any(), anyLong(), any(Integer.class), anyBoolean(), any());
     }
 
     @Test
     void page_usesCachedUserTotalWhenNoFilters() {
         when(valueOperations.get("survey:auth:user-total")).thenReturn("10000019");
-        when(examUserMapper.selectPageWithRole(any(), eq(0L), eq(20)))
+        when(examUserMapper.selectPageWithRole(any(), eq(0L), eq(20), eq(false), any()))
                 .thenReturn(List.of());
 
         ExamUserPageDTO dto = new ExamUserPageDTO();
         ExamUserPageVO result = service.page(dto);
 
         assertEquals(10_000_019L, result.getTotal());
-        verify(examUserMapper, never()).countWithRole(any());
+        verify(examUserMapper, never()).countWithRole(any(), any());
+    }
+
+    @Test
+    void page_usesReverseOrderForDeepPages() {
+        ExamUserPageDTO dto = new ExamUserPageDTO();
+        dto.setPage(3);
+        dto.setSize(10);
+        when(examUserMapper.countWithRole(any(), any())).thenReturn(30L);
+        when(examUserMapper.selectPageWithRole(any(), eq(0L), eq(10), eq(true), any()))
+                .thenReturn(List.of());
+
+        service.page(dto);
+
+        verify(examUserMapper).selectPageWithRole(any(), eq(0L), eq(10), eq(true), any());
+    }
+
+    @Test
+    void page_narrowsUsernamePrefixToUniqueIndexRange() {
+        ExamUserPageDTO dto = new ExamUserPageDTO();
+        dto.setUsername("user01");
+        when(examUserMapper.countWithRole(any(), any())).thenReturn(1L);
+        when(examUserMapper.selectPageWithRole(any(), eq(0L), eq(1), eq(false), any()))
+                .thenReturn(List.of());
+
+        service.page(dto);
+
+        ArgumentCaptor<String> upper = ArgumentCaptor.forClass(String.class);
+        verify(examUserMapper).countWithRole(eq(dto), upper.capture());
+        assertEquals("user02", upper.getValue());
+        verify(examUserMapper).selectPageWithRole(eq(dto), eq(0L), eq(1), eq(false), eq("user02"));
     }
 
     @Test

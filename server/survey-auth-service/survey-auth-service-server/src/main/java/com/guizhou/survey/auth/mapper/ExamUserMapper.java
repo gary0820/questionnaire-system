@@ -45,7 +45,9 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
      */
     List<ExamUserPageVO.Item> selectPageWithRole(@Param("dto") ExamUserPageDTO dto,
                                                  @Param("offset") long offset,
-                                                 @Param("size") int size);
+                                                 @Param("limit") int limit,
+                                                 @Param("reverse") boolean reverse,
+                                                 @Param("usernameUpper") String usernameUpper);
 
     /**
      * 名单总数 —— 与 {@link #selectPageWithRole} 用<b>同一段 where</b>（XML 里抽成了 sql 片段），
@@ -55,7 +57,8 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
      * 关联一张字典表只为数行数没有意义。若将来加了「按角色名搜索」的条件，
      * 这个方法必须同步补 JOIN，否则 count 与 list 会对不上。
      */
-    long countWithRole(@Param("dto") ExamUserPageDTO dto);
+    long countWithRole(@Param("dto") ExamUserPageDTO dto,
+                       @Param("usernameUpper") String usernameUpper);
 
     /**
      * 按问卷筛「应签名单」的答卷者 id —— 只出主键，给 report 算未提交名单用。

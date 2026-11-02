@@ -64,6 +64,18 @@
 -- 说明：管理员分页和汇总接口提升明显；/inner/user/ids 的整卷响应约 8 MB、
 -- 城市响应约 2 MB，耗时已由 JSON 序列化和传输主导，SQL 优化无法体现。
 -- 该接口要获得数量级改善，下一步需要改为游标分页或只返回聚合结果。
+--
+-- 补充优化（2026-11-02，本地 MySQL 9.3，exam_user 约 991 万行，连续执行取中位数）：
+-- 管理员旧 keyword 总数查询，OR 改为账号/姓名两个索引分支 UNION 去重：
+--   姓名前缀“孙”     2063 ms -> 348 ms；
+--   完整账号前缀      2335 ms -> 1633 ms。
+-- 角色问卷列表去掉固定角色下恒定的 role.sort_no 排序键：EXPLAIN 中 Sort 节点消失。
+-- 旧 keyword 分页不改：实测 UNION 先物化全部命中 id，再按主键倒序，反而比原 SQL 慢。
+--
+-- 深分页优化（2026-11-03，exam_user 约 991 万行）：
+--   完整账号前缀改走 uk_username 的精确上下界，分页 5874 ms -> 0.359 ms；
+--   名单最后一页按主键倒序 2167 ms；改为从主键正序另一端读取后反向展示 0.053 ms。
+--   管理员前端经 8091 -> 8190 -> auth：名单首屏 84 ms、最后一页 41 ms、账号前缀 54 ms。
 -- ============================================================================
 
 USE survey_auth;
@@ -170,6 +182,26 @@ SELECT id
 FROM exam_user
 WHERE real_name LIKE CONCAT('孙', '%')
 ORDER BY id ASC;
+
+-- 完整账号前缀：下界+上界强制使用 uk_username 范围，不再扫描整张表。
+EXPLAIN ANALYZE
+SELECT
+  u.id,
+  u.username,
+  u.real_name,
+  u.school_name,
+  u.city,
+  u.county,
+  u.grade,
+  u.role_id,
+  u.status,
+  u.create_time
+FROM exam_user AS u
+WHERE u.username LIKE CONCAT('bulk_exam_20261102_00000001', '%')
+  AND u.username >= 'bulk_exam_20261102_00000001'
+  AND u.username < 'bulk_exam_20261102_00000002'
+ORDER BY u.id DESC
+LIMIT 20 OFFSET 0;
 
 -- 仅按市：
 EXPLAIN ANALYZE
@@ -432,6 +464,40 @@ FROM (
   FROM exam_user AS u
   ORDER BY u.id DESC
   LIMIT 20 OFFSET 0
+) AS p
+LEFT JOIN exam_role AS r
+  ON r.id = p.role_id
+ORDER BY p.id DESC;
+
+-- 后半段页码从主键正序端读取，再在外层按 id 倒序展示。
+-- 最后一页的原写法 OFFSET 10000009 约 2167 ms；下面反向读取约 53 us。
+EXPLAIN ANALYZE
+SELECT p.id,
+       p.username,
+       p.real_name,
+       p.school_name,
+       p.city,
+       p.county,
+       p.grade,
+       p.role_id,
+       r.code AS role_code,
+       r.name AS role_name,
+       p.status,
+       p.create_time
+FROM (
+  SELECT u.id,
+         u.username,
+         u.real_name,
+         u.school_name,
+         u.city,
+         u.county,
+         u.grade,
+         u.role_id,
+         u.status,
+         u.create_time
+  FROM exam_user AS u
+  ORDER BY u.id ASC
+  LIMIT 10 OFFSET 0
 ) AS p
 LEFT JOIN exam_role AS r
   ON r.id = p.role_id
