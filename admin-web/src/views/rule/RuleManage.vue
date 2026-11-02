@@ -1,6 +1,6 @@
 <template>
   <div class="rule-manage">
-    <page-header title="跳转规则管理" desc="同卷前向规则：源题选项命中后，对后面的目标题做显示、隐藏、必答或免答。">
+    <page-header title="跳转规则管理" desc="按左侧问卷筛选源题。源题选项命中后，对同卷后面的目标题做显示、隐藏、必答或免答。">
       <template #actions>
         <el-button size="small" type="primary" icon="el-icon-plus" :disabled="busy || questions.length < 2 || !!loadError" @click="openCreate">新增规则</el-button>
         <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="reload">刷新</el-button>

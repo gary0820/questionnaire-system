@@ -3,6 +3,7 @@ package com.guizhou.survey.exam.controller;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
+import com.guizhou.survey.exam.api.vo.AnswerDetailVO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
 import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.service.AdminAnswerService;
@@ -12,6 +13,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -52,5 +54,11 @@ public class AdminAnswerController {
             description = "仅 admin；问卷和市必填，依赖 auth 按问卷筛应答名单，待 auth 接口到位后实现")
     public Result<UnsubmittedPageVO> unsubmitted(@Valid @ParameterObject UnsubmittedPageRequestDTO query) {
         return Result.ok(adminAnswerService.pageUnsubmitted(query));
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "查看答卷详情", description = "仅 admin；返回答卷者信息、问卷结构、作答内容")
+    public Result<AnswerDetailVO> getDetail(@PathVariable("id") Long id) {
+        return Result.ok(adminAnswerService.getDetail(id));
     }
 }

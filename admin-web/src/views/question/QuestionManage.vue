@@ -1,6 +1,6 @@
 <template>
   <div class="q-manage">
-    <page-header title="题目管理" desc="选择真实问卷，维护题目顺序和六题型配置；预览复用答卷端渲染器。">
+    <page-header title="题目管理" desc="左侧选问卷，右侧维护题目顺序和六种题型；选项跟着题目一起保存，跳转规则在「跳转规则管理」维护。">
       <template #actions>
         <el-button size="small" type="primary" icon="el-icon-plus" :disabled="busy || !currentId || !!loadError" @click="openCreate">新增题目</el-button>
         <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="reload">刷新</el-button>
@@ -13,7 +13,7 @@
     <div class="q-manage__body">
       <aside class="q-manage__aside"><side-nav :items="questionnaireNav" :active="String(currentId || '')" title="问卷" @select="selectQuestionnaire" /></aside>
       <div v-if="currentId" class="q-manage__main">
-        <section-card :title="currentQuestionnaire.name || '加载中'" desc="按 orderNo 排序，同卷序号不得重复。">
+        <section-card :title="currentQuestionnaire.name || '加载中'" desc="题目按设定顺序排列，同卷序号不得重复。">
           <template #extra><el-tag size="small" :type="currentQuestionnaire.status === 1 ? 'success' : 'info'">{{ statusLabel }}</el-tag></template>
           <pro-table :data="filteredQuestions" :loading="loading" :total="filteredQuestions.length" :show-pager="false"
                      :page-size="filteredQuestions.length || 1" row-key="id">

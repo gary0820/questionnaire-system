@@ -38,9 +38,6 @@ public class UnsubmittedPageVO {
         @Schema(description = "姓名")
         private String name;
 
-        @Schema(description = "角色名称；依赖 auth 的 UserBriefVO 补充 roleName")
-        private String roleName;
-
         @Schema(description = "学校")
         private String schoolName;
 

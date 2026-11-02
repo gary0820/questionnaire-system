@@ -1,0 +1,81 @@
+package com.guizhou.survey.auth.service.impl;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.guizhou.survey.auth.api.dto.ExamRoleSaveDTO;
+import com.guizhou.survey.auth.api.vo.ExamRoleVO;
+import com.guizhou.survey.auth.entity.ExamRole;
+import com.guizhou.survey.auth.mapper.ExamRoleMapper;
+import com.guizhou.survey.auth.service.ExamRoleService;
+import com.guizhou.survey.common.api.BizException;
+import com.guizhou.survey.common.api.ResultCode;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+
+/**
+ * 角色字典的读写 —— 全是单表操作，走 MyBatis-Plus（项目规约：单表不写 XML）。
+ */
+@Service
+@RequiredArgsConstructor
+public class ExamRoleServiceImpl implements ExamRoleService {
+
+    private final ExamRoleMapper examRoleMapper;
+
+    @Override
+    public List<ExamRoleVO> list() {
+        // 排序与 ExamRoleQuestionnaireMapper.xml 里 selectByRoleId 的 ORDER BY 保持一致：
+        // 登录页一级选项、后台角色列表、挂卷页，三处看到的是同一个顺序
+        return examRoleMapper.selectList(new LambdaQueryWrapper<ExamRole>()
+                        .orderByAsc(ExamRole::getSortNo)
+                        .orderByAsc(ExamRole::getId))
+                .stream()
+                .map(r -> new ExamRoleVO(r.getId(), r.getCode(), r.getName(),
+                        r.getSortNo(), r.getStatus()))
+                .toList();
+    }
+
+    @Override
+    public Integer create(ExamRoleSaveDTO dto) {
+        String code = dto.getCode().trim();
+        // code 唯一性只能在这一层挡：exam_role 的 DDL 只有主键，没有 uk_code
+        // （实体注释里写的"uk_code 唯一"是规划，库里并没有建）。
+        // 重复 code 会让「按 code 找角色」拿到不确定的一条，登录与年级校验都跟着错
+        if (examRoleMapper.selectCount(new LambdaQueryWrapper<ExamRole>()
+                .eq(ExamRole::getCode, code)) > 0) {
+            throw new BizException(ResultCode.BIZ_ERROR, "角色编码已存在：" + code);
+        }
+
+        ExamRole role = new ExamRole();
+        role.setCode(code);
+        role.setName(dto.getName().trim());
+        // code 是唯一键，其余两项给默认值：不传 sortNo 就排最前（0），
+        // 不传 status 就启用 —— 新建角色默认可用，停用是显式动作
+        role.setSortNo(dto.getSortNo() == null ? 0 : dto.getSortNo());
+        role.setStatus(dto.getStatus() == null ? 1 : dto.getStatus());
+        examRoleMapper.insert(role);
+        return role.getId();
+    }
+
+    @Override
+    public void update(Integer id, ExamRoleSaveDTO dto) {
+        ExamRole exist = examRoleMapper.selectById(id);
+        if (exist == null) {
+            throw new BizException(ResultCode.BIZ_ERROR, "角色不存在，请刷新页面重试");
+        }
+
+        // code 创建后不可改：学段靠 code 的后缀判断（student_ 开头 + _primary/_junior 结尾），
+        // 改掉会让「小学学生填八年级」这类校验静默失效，而且不报错 —— 比报错危险得多
+        if (!exist.getCode().equals(dto.getCode().trim())) {
+            throw new BizException(ResultCode.BIZ_ERROR, "角色编码创建后不可修改");
+        }
+
+        // 只更新这三个字段；sortNo / status 传 null 时 MP 默认不拼进 SQL，等于"不改"
+        ExamRole update = new ExamRole();
+        update.setId(id);
+        update.setName(dto.getName().trim());
+        update.setSortNo(dto.getSortNo());
+        update.setStatus(dto.getStatus());
+        examRoleMapper.updateById(update);
+    }
+}

@@ -2,7 +2,7 @@
   <div class="role-manage">
     <page-header
       title="角色管理"
-      desc="exam_role 决定「参加监测的是谁」，exam_role_questionnaire 决定「这个角色能答哪些卷」。左侧选角色，右侧维护分配。"
+      desc="角色决定「参加监测的是谁」，也决定「这个角色能答哪些卷」。左侧选角色，右侧维护分配。"
     >
       <template #actions>
         <el-button size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增角色</el-button>

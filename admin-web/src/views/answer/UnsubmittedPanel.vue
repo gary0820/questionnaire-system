@@ -39,9 +39,6 @@
       <el-table-column label="姓名" width="100">
         <template #default="{ row }">{{ display(row.name) }}</template>
       </el-table-column>
-      <el-table-column label="角色" width="110">
-        <template #default="{ row }">{{ display(row.roleName) }}</template>
-      </el-table-column>
       <el-table-column label="学校" min-width="200" show-overflow-tooltip>
         <template #default="{ row }">{{ display(row.schoolName) }}</template>
       </el-table-column>
