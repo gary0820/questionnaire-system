@@ -94,7 +94,7 @@ server 只留 Entity / Mapper / Service / Controller。
 ⚠️ **加一套新问卷必须手工往 `exam_role_questionnaire` 插一行**（改 `survey_auth.sql`），
 漏了登录页就看不到这套卷。映射按 `questionnaire_id` 插，id 以 `survey_question.sql` 的 14 套为准。
 ⚠️ 三个库默认只留主键；`exam_user` 例外，建立 `uk_username` 登录唯一索引，
-以及市、区县、市+区县、角色+状态的查询索引。
+以及市、区县、角色+状态等查询索引；`exam_role_questionnaire` 建立角色+问卷唯一索引。
 ⚠️ 旧的 `survey_db_new` 单库是 2026-10-22 之前的形态，已不维护；本机备份在 `D:/Question/exports/`。
 
 命令行示例（三个都要跑）：

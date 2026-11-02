@@ -80,9 +80,8 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
      * 那样要先把几万个 id 拉回来，再逐个人去查地区（N 次查询或一次超大 IN），
      * 等于把本该由数据库做的分组搬到服务里做。这条聚合在 SQL 里一次算完。
      *
-     * <p>⚠️ 用 {@code COUNT(DISTINCT u.id)} 而不是 {@code COUNT(*)}：
-     * 映射表没有 (role_id, questionnaire_id) 唯一索引，重复挂卷会让 JOIN 放大行数，
-     * COUNT(*) 算出来的应签人数会虚高（实测挂 2 条时 6 人变 12）。
+     * <p>uk_role_questionnaire 保证每个角色对同一套问卷只有一条映射，
+     * 因此 JOIN 不会放大用户行数，可直接使用 COUNT(*)。
      *
      * <p>city 为 null 的分组照实返回（导入时地区列可留空）—— 过滤掉会让
      * 「各市州人数之和」小于应签总数，报表分母对不上更难查。

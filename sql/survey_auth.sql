@@ -79,13 +79,14 @@ CREATE TABLE exam_role (
 -- UPDATE 整张名单（几万人），而且一个人要答两套卷时根本没地方放。
 -- ⚠️ 这张表只能手工维护：加新问卷必须同步往这里插一行，
 --    漏了的话登录页看不到这套卷，学生会以为"我的问卷没有了"。
--- 角色码唯一由应用层保证（字典表，手工维护时人工查重）。
+-- (role_id, questionnaire_id) 由唯一索引兜底，避免同一个人被重复计算。
 -- ------------------------------------------------------------
 CREATE TABLE exam_role_questionnaire (
   id               INT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键',
   role_id          INT UNSIGNED NOT NULL COMMENT '角色 exam_role.id',
   questionnaire_id INT UNSIGNED NOT NULL COMMENT '问卷类型 questionnaire.id（question 库）',
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_role_questionnaire (role_id, questionnaire_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色 × 问卷（这个角色能答哪些卷）';
 
 -- ③ 答卷者
@@ -119,7 +120,9 @@ CREATE TABLE exam_user (
   KEY idx_user_city_id (city, id),
   KEY idx_user_county_id (county, id),
   KEY idx_user_city_county_id (city, county, id),
-  KEY idx_user_role_status_id (role_id, status, id)
+  KEY idx_user_role_status_id (role_id, status, id, real_name),
+  KEY idx_user_role_status_city_id (role_id, status, city, id, real_name, county),
+  KEY idx_user_role_status_county_id (role_id, status, county, id, real_name, city)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='答卷者（能登录答卷端答题的人：学生 / 教师 / 校长 / 学校）';
 
 -- ============================================================

@@ -71,6 +71,7 @@ public final class ExamDataSeeder {
             requireTables(connection);
             seedQuestionPapers(connection);
             ensureUsernameUniqueIndex(connection);
+            ensureRoleQuestionnaireUniqueIndex(connection);
             seedUsers(connection, userCount);
             seedAnswers(connection, answerCount);
             // User lookup indexes are part of the required schema. Answer-table
@@ -383,7 +384,17 @@ public final class ExamDataSeeder {
                         + " idx_user_city_county_id (city, county, id)");
         addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_role_status_id",
                 "ALTER TABLE survey_auth.exam_user ADD INDEX"
-                        + " idx_user_role_status_id (role_id, status, id)");
+                        + " idx_user_role_status_id (role_id, status, id, real_name)");
+        addIndexIfMissing(connection, "survey_auth", "exam_user",
+                "idx_user_role_status_city_id",
+                "ALTER TABLE survey_auth.exam_user ADD INDEX"
+                        + " idx_user_role_status_city_id"
+                        + " (role_id, status, city, id, real_name, county)");
+        addIndexIfMissing(connection, "survey_auth", "exam_user",
+                "idx_user_role_status_county_id",
+                "ALTER TABLE survey_auth.exam_user ADD INDEX"
+                        + " idx_user_role_status_county_id"
+                        + " (role_id, status, county, id, real_name, city)");
     }
 
     private static void ensureAnswerIndexes(Connection connection) throws SQLException {
@@ -404,6 +415,14 @@ public final class ExamDataSeeder {
             throw new IllegalStateException(
                     "duplicate usernames exist; resolve them before adding uk_username");
         }
+    }
+
+    private static void ensureRoleQuestionnaireUniqueIndex(Connection connection)
+            throws SQLException {
+        addIndexIfMissing(connection, "survey_auth", "exam_role_questionnaire",
+                "uk_role_questionnaire",
+                "ALTER TABLE survey_auth.exam_role_questionnaire ADD UNIQUE INDEX"
+                        + " uk_role_questionnaire (role_id, questionnaire_id)");
     }
 
     private static int duplicateUsernameCount(Connection connection) throws SQLException {

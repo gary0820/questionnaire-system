@@ -156,13 +156,8 @@
          所以 Service 里留了命中条数的日志，方便排查慢查询。
     -->
     <select id="selectIdsByQuestionnaire" resultType="java.lang.Long">
-        <!--
-          DISTINCT 不能去掉：exam_role_questionnaire 只有主键、**没有 (role_id, questionnaire_id)
-          唯一索引**，后台重复挂一次卷就会多一行；JOIN 会把同一个人的 id 放大成多份
-          （实测：挂 2 条时 6 人变 12 个 id）。应签人数一旦虚高，
-          「未提交名单 = 应签 − 已交」就会出现负数或重复行。
-        -->
-        SELECT DISTINCT u.id
+        <!-- uk_role_questionnaire 保证每个角色对同一套卷最多一条映射，无需 DISTINCT 去重。 -->
+        SELECT u.id
         FROM exam_user AS u
         JOIN exam_role_questionnaire AS m
           ON m.role_id = u.role_id
@@ -189,10 +184,8 @@
       区别只在于：那条返回 id 明细，这条在库里就分好组，几万人只返回几十行。
       分组不能搬到 Java 做 —— 那得先把几万个 id 拉回来再逐个查地区。
 
-      ⚠️ COUNT(DISTINCT u.id) 不能退化成 COUNT(*)：
-      exam_role_questionnaire 没有 (role_id, questionnaire_id) 唯一索引，
-      后台重复挂一次卷就多一行，JOIN 会把同一个人的 id 放大成多份，
-      人数随之虚高（实测挂 2 条时 6 人变 12）。
+      uk_role_questionnaire 保证每个角色对同一套卷最多一条映射，
+      因此按唯一用户 id 计数可以直接使用 COUNT(*)。
 
       city 为 NULL 的分组照实返回：导入时地区可以留空，
       过滤掉会让各市州人数之和小于应签总数，报表分母对不上更难排查。
@@ -212,7 +205,7 @@
     <select id="countByCounty" resultMap="CountyCountMap">
         SELECT u.city AS city,
                u.county AS county,
-               COUNT(DISTINCT u.id) AS cnt
+               COUNT(*) AS cnt
         FROM exam_user AS u
         JOIN exam_role_questionnaire AS m
           ON m.role_id = u.role_id
@@ -224,7 +217,7 @@
 
     <select id="countByCity" resultMap="CityCountMap">
         SELECT u.city AS city,
-               COUNT(DISTINCT u.id) AS cnt
+               COUNT(*) AS cnt
         FROM exam_user AS u
         JOIN exam_role_questionnaire AS m
           ON m.role_id = u.role_id

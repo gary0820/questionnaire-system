@@ -50,10 +50,8 @@ public class ExamRoleQuestionnaireServiceImpl implements ExamRoleQuestionnaireSe
             return;
         }
 
-        // 去重 + 去 null：前端勾选正常不会重复，但接口是对外契约，重复值会让
-        // 「角色 × 问卷」多出一行 —— 而 /inner/user/ids 那边是把这张表 JOIN 进
-        // 应签名单的，重复映射会让同一人算两次（那里已加 DISTINCT 兜底，
-        // 但根上不该写重复数据）
+        // 去重 + 去 null：前端勾选正常不会重复；数据库唯一索引
+        // uk_role_questionnaire 是并发场景下的最终防线。
         for (Integer questionnaireId : questionnaireIds.stream().filter(Objects::nonNull).distinct().toList()) {
             ExamRoleQuestionnaire mapping = new ExamRoleQuestionnaire();
             mapping.setRoleId(roleId);

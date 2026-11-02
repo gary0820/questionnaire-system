@@ -132,9 +132,9 @@ ORDER BY id ASC;
 -- ============================================================================
 -- 3. exam 调用 auth：/inner/user/ids，带 questionnaireId
 -- 来源：ExamUserMapper.xml selectIdsByQuestionnaire
---
 -- 即使 exam 只传 questionnaireId，下面姓名/市/区县条件也可能按请求动态增加。
 -- 这里给完整条件版本；只传 questionnaireId 时删除三个可选条件。
+-- 优化
 -- ============================================================================
 
 EXPLAIN ANALYZE
@@ -198,6 +198,7 @@ ORDER BY u.id;
 --
 -- auth 每 1000 个 id 查一次；这里用真实 id 展示。正式测量时放 1000 个 id。
 -- 只查 6 列，不查 password。
+--
 -- ============================================================================
 
 EXPLAIN ANALYZE

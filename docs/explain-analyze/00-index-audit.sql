@@ -1,5 +1,6 @@
 -- 查看三个业务库当前全部索引。
--- 预期：每张表只出现 PRIMARY；exam_user 另有 uk_username 及 4 个查询索引。
+-- 预期：每张表只出现 PRIMARY；exam_user 另有 7 个业务索引，
+-- exam_role_questionnaire 另有 1 个角色+问卷唯一索引。
 
 SELECT
   s.TABLE_SCHEMA,
@@ -19,7 +20,7 @@ ORDER BY
   s.TABLE_NAME,
   s.INDEX_NAME;
 
--- 二级索引数量（按索引名计数，不按列数重复计数），预期为 5。
+-- 二级索引数量（按索引名计数，不按列数重复计数），预期为 8。
 SELECT
   COUNT(DISTINCT CONCAT(TABLE_SCHEMA, '.', TABLE_NAME, '.', INDEX_NAME))
     AS secondary_index_count
