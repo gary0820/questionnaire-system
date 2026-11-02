@@ -1,8 +1,9 @@
-package com.guizhou.survey.exam.service;
+package com.guizhou.survey.exam.support;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.exam.entity.Answer;
+import com.guizhou.survey.exam.util.MojibakeRepair;
 import com.guizhou.survey.question.api.dto.QuestionDTO;
 import com.guizhou.survey.question.api.dto.QuestionMatrixDTO;
 import com.guizhou.survey.question.api.dto.QuestionMatrixItemDTO;

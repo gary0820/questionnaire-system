@@ -1,4 +1,4 @@
-package com.guizhou.survey.exam.service;
+package com.guizhou.survey.exam.support;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
@@ -11,7 +11,7 @@ import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
-import com.guizhou.survey.exam.service.AdminAnswerQuerySupport.UnsubmittedAssignment;
+import com.guizhou.survey.exam.support.AdminAnswerQuerySupport.UnsubmittedAssignment;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;

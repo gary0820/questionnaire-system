@@ -20,7 +20,7 @@ import com.guizhou.survey.exam.api.vo.AnswerPageVO;
 import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
-import com.guizhou.survey.exam.service.AdminAnswerQuerySupport;
+import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;

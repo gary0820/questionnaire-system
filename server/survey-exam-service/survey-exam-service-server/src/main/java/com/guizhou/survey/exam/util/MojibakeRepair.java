@@ -1,4 +1,4 @@
-package com.guizhou.survey.exam.service;
+package com.guizhou.survey.exam.util;
 
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
