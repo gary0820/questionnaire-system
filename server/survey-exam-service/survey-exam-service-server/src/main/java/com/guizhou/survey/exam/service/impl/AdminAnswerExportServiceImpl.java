@@ -77,7 +77,6 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     public void exportUnsubmittedWorkbook(UnsubmittedPageRequestDTO query, OutputStream outputStream)
             throws IOException {
         requireAdmin();
-        List<UnsubmittedAssignment> assignments = querySupport.unsubmittedAssignments(query);
         Map<Integer, String> questionnaireNames = querySupport.questionnaireNames(
                 querySupport.questionnaireIds(query));
 
@@ -87,30 +86,47 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             int[] widths = {18, 18, 12, 28, 18, 14, 18, 24};
             var sheet = xlsxRenderer.createSheet(
                     workbook, "未答卷人员", headers, widths, xlsxRenderer.newSheetNameSet());
-            int rowIndex = 1;
-            for (int from = 0; from < assignments.size(); from += USER_BATCH_SIZE) {
-                List<UnsubmittedAssignment> batch = assignments.subList(from,
-                        Math.min(from + USER_BATCH_SIZE, assignments.size()));
-                Map<Long, UserBriefVO> users = querySupport.usersByIds(
-                        batch.stream().map(UnsubmittedAssignment::userId).distinct().toList());
-                for (UnsubmittedAssignment assignment : batch) {
-                    UserBriefVO user = users.get(assignment.userId());
-                    List<Object> values = new ArrayList<>(8);
-                    values.add(assignment.userId());
-                    values.add(user == null ? null : user.getUsername());
-                    values.add(user == null ? null : user.getRealName());
-                    values.add(user == null ? null : user.getSchoolName());
-                    values.add(user == null ? null : user.getCity());
-                    values.add(user == null ? null : user.getCounty());
-                    values.add(assignment.questionnaireId());
-                    values.add(questionnaireNames.getOrDefault(
-                            assignment.questionnaireId(), "问卷 #" + assignment.questionnaireId()));
-                    xlsxRenderer.writeRow(sheet, rowIndex++, values);
+            int[] rowIndex = {1};
+            List<UnsubmittedAssignment> batch = new ArrayList<>(USER_BATCH_SIZE);
+            querySupport.forEachUnsubmittedAssignment(query, assignment -> {
+                batch.add(assignment);
+                if (batch.size() >= USER_BATCH_SIZE) {
+                    rowIndex[0] = writeUnsubmittedRows(
+                            sheet, rowIndex[0], batch, questionnaireNames);
+                    batch.clear();
                 }
+            });
+            if (!batch.isEmpty()) {
+                rowIndex[0] = writeUnsubmittedRows(
+                        sheet, rowIndex[0], batch, questionnaireNames);
             }
-            xlsxRenderer.finish(sheet, rowIndex);
+            xlsxRenderer.finish(sheet, rowIndex[0]);
             workbook.write(outputStream);
         }
+    }
+
+    private int writeUnsubmittedRows(
+            org.apache.poi.ss.usermodel.Sheet sheet,
+            int rowIndex,
+            List<UnsubmittedAssignment> batch,
+            Map<Integer, String> questionnaireNames) {
+        Map<Long, UserBriefVO> users = querySupport.usersByIds(
+                batch.stream().map(UnsubmittedAssignment::userId).distinct().toList());
+        for (UnsubmittedAssignment assignment : batch) {
+            UserBriefVO user = users.get(assignment.userId());
+            List<Object> values = new ArrayList<>(8);
+            values.add(assignment.userId());
+            values.add(user == null ? null : user.getUsername());
+            values.add(user == null ? null : user.getRealName());
+            values.add(user == null ? null : user.getSchoolName());
+            values.add(user == null ? null : user.getCity());
+            values.add(user == null ? null : user.getCounty());
+            values.add(assignment.questionnaireId());
+            values.add(questionnaireNames.getOrDefault(
+                    assignment.questionnaireId(), "问卷 #" + assignment.questionnaireId()));
+            xlsxRenderer.writeRow(sheet, rowIndex++, values);
+        }
+        return rowIndex;
     }
 
     private void requireAdmin() {

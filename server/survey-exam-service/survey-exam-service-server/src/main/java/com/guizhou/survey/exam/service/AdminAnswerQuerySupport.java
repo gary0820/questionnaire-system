@@ -27,6 +27,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /** 管理端答卷筛选与未答卷差集，分页和导出共用，禁止两套口径漂移。 */
@@ -124,17 +125,30 @@ public class AdminAnswerQuerySupport {
      * 这是管理端分页接口使用的路径，避免把数百万条 assignment 放入 JVM。
      */
     public UnsubmittedPageResult unsubmittedPage(UnsubmittedPageRequestDTO query) {
-        List<Integer> questionnaireIds = questionnaireIds(query);
         int pageSize = query.getSize() == null || query.getSize() < 1
                 ? 20 : Math.min(query.getSize(), 200);
         int pageNo = query.getPage() == null || query.getPage() < 1 ? 1 : query.getPage();
         long offset = (long) (pageNo - 1) * pageSize;
-        long total = 0;
         List<UnsubmittedAssignment> pageItems = new ArrayList<>(pageSize);
-        boolean hasSchoolFilter = StringUtils.hasText(query.getSchoolName());
-        String schoolPrefix = hasSchoolFilter
-                ? normalize(query.getSchoolName()).toLowerCase(Locale.ROOT) : null;
+        long[] total = {0};
+        forEachUnsubmittedAssignment(query, assignment -> {
+            if (total[0] >= offset && pageItems.size() < pageSize) {
+                pageItems.add(assignment);
+            }
+            total[0]++;
+        });
+        return new UnsubmittedPageResult(total[0], pageItems);
+    }
 
+    /**
+     * 单次流式扫描全部未答卷组合；调用方负责按批消费，避免在内存构造完整差集。
+     */
+    public void forEachUnsubmittedAssignment(
+            UnsubmittedPageRequestDTO query,
+            Consumer<UnsubmittedAssignment> consumer) {
+        List<Integer> questionnaireIds = questionnaireIds(query);
+        String schoolPrefix = StringUtils.hasText(query.getSchoolName())
+                ? normalize(query.getSchoolName()).toLowerCase(Locale.ROOT) : null;
         for (Integer questionnaireId : questionnaireIds) {
             Long afterId = null;
             while (true) {
@@ -155,10 +169,7 @@ public class AdminAnswerQuerySupport {
                 Set<Long> submittedIds = submittedUserIds(questionnaireId, matchedUserIds);
                 for (Long userId : matchedUserIds) {
                     if (!submittedIds.contains(userId)) {
-                        if (total >= offset && pageItems.size() < pageSize) {
-                            pageItems.add(new UnsubmittedAssignment(questionnaireId, userId));
-                        }
-                        total++;
+                        consumer.accept(new UnsubmittedAssignment(questionnaireId, userId));
                     }
                 }
 
@@ -168,7 +179,6 @@ public class AdminAnswerQuerySupport {
                 }
             }
         }
-        return new UnsubmittedPageResult(total, pageItems);
     }
 
     public Map<Long, UserBriefVO> usersByIds(Collection<Long> userIds) {
