@@ -50,8 +50,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -162,16 +164,24 @@ class QuestionnairePaperServiceTest {
         assertThrows(BizException.class, () -> service.getPublished(1001));
         questionnaire.setStatus(2);
         assertThrows(BizException.class, () -> service.getPublished(1001));
-        verify(cache, never()).put(any());
+        verify(cache, never()).put(any(), any());
         verifyNoInteractions(questions, rules);
     }
 
     @Test
     void cacheMissBuildsCanonicalWholePaperAndFillsCache() throws Exception {
         stubDefinitions();
+        when(cache.beginLoad(1001)).thenReturn("load-fence");
         QuestionnairePaperDTO result = service.getPublished(1001);
         assertEquals(json.valueToTree(paper), json.valueToTree(result));
-        verify(cache).put(any(QuestionnairePaperDTO.class));
+        var order = inOrder(mapper, cache, questions, rules);
+        order.verify(cache).get(1001);
+        order.verify(mapper).selectForUpdate(1001);
+        order.verify(cache).get(1001);
+        order.verify(cache).beginLoad(1001);
+        order.verify(questions).selectList(any());
+        order.verify(rules).selectByQuestionnaireId(1001);
+        order.verify(cache).put(any(QuestionnairePaperDTO.class), eq("load-fence"));
     }
 
     @Test
@@ -180,7 +190,7 @@ class QuestionnairePaperServiceTest {
         stubDefinitions();
         service.publish(1001);
         verify(cache).evict(1001);
-        verify(cache, never()).put(any());
+        verify(cache, never()).put(any(), any());
         verify(mapper).update(isNull(), any());
         verify(events).publishEvent(any(Object.class));
     }
@@ -199,7 +209,31 @@ class QuestionnairePaperServiceTest {
     void refreshAfterDeletionOnlyEvictsAndDoesNotQueryOrCacheDefinitions() {
         service.refresh(1001);
         verify(cache).evict(1001);
-        verify(cache, never()).put(any());
+        verify(cache, never()).put(any(), any());
+        verifyNoInteractions(questions, rules);
+    }
+
+    @Test
+    void committedPublishedRefreshObtainsFenceBeforeMaterializingTheLatestPaper() throws Exception {
+        stubDefinitions();
+        when(cache.evict(1001)).thenReturn("refresh-fence");
+        service.refresh(1001);
+        var order = inOrder(mapper, cache, questions, rules);
+        order.verify(mapper).selectForUpdate(1001);
+        order.verify(cache).evict(1001);
+        order.verify(questions).selectList(any());
+        order.verify(rules).selectByQuestionnaireId(1001);
+        order.verify(cache).put(any(QuestionnairePaperDTO.class), eq("refresh-fence"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 2})
+    void committedDraftAndArchivedRefreshOnlyInvalidatesWithoutPublishing(int status) {
+        questionnaire.setStatus(status);
+        when(mapper.selectForUpdate(1001)).thenReturn(questionnaire);
+        service.refresh(1001);
+        verify(cache).evict(1001);
+        verify(cache, never()).put(any(), any());
         verifyNoInteractions(questions, rules);
     }
 
@@ -219,7 +253,7 @@ class QuestionnairePaperServiceTest {
         when(mapper.selectForUpdate(1001)).thenReturn(questionnaire);
         assertSame(paper, service.getPublished(1001));
         verifyNoInteractions(questions, rules);
-        verify(cache, never()).put(any());
+        verify(cache, never()).put(any(), any());
     }
 
     @Test
@@ -270,7 +304,7 @@ class QuestionnairePaperServiceTest {
         }
         verify(mapper).selectForUpdate(1001);
         verify(questions).selectList(any());
-        verify(cache).put(any());
+        verify(cache).put(any(), any());
         verify(transactions).getTransaction(any());
     }
 

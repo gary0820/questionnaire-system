@@ -119,9 +119,10 @@ public class QuestionnairePaperService {
                 }
                 QuestionnairePaperDTO latest = cache.get(id);
                 if (latest == null) {
+                    String fence = cache.beginLoad(id);
                     latest = materialize(questionnaire);
                     validator.validatePaper(latest);
-                    cache.put(latest);
+                    cache.put(latest, fence);
                 }
                 // 必须在释放数据库锁前摘掉合并入口，防止后续编辑提交后的新请求加入旧结果。
                 loads.remove(id, loading);
@@ -144,13 +145,13 @@ public class QuestionnairePaperService {
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void refresh(Integer id) {
         Questionnaire questionnaire = questionnaireMapper.selectForUpdate(id);
-        cache.evict(id);
+        String fence = cache.evict(id);
         if (questionnaire == null || !QuestionnaireStatus.PUBLISHED.getCode().equals(questionnaire.getStatus())) {
             return;
         }
         QuestionnairePaperDTO paper = materialize(questionnaire);
         validator.validatePaper(paper);
-        cache.put(paper);
+        cache.put(paper, fence);
     }
 
     /** 发布、当前整卷回显、回源读取和提交后缓存填充共用完整题库组装逻辑。 */

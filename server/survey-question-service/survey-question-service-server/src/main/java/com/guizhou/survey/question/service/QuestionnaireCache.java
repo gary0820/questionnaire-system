@@ -9,19 +9,31 @@ import com.guizhou.survey.question.config.QuestionCacheProperties;
 import com.guizhou.survey.question.domain.QuestionnaireStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
-/** 单版本 Redis 快照；所有变更提交前必须失效，缓存命中无需查库。@author question @since 2026-10-31 */
+/** 单版本 Redis 快照；同 key 失效标记和条件回填阻止超时旧写复活，热命中无需查库。@author question @since 2026-10-31 */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class QuestionnaireCache {
     private static final String KEY_PREFIX = "survey:question:paper:";
+    private static final String FENCE_PREFIX = "!question-cache-fence:";
+    private static final DefaultRedisScript<Long> FILL_IF_CURRENT = new DefaultRedisScript<>();
+
+    static {
+        FILL_IF_CURRENT.setLocation(new ClassPathResource("redis/questionnaire-paper-fill.lua"));
+        FILL_IF_CURRENT.setResultType(Long.class);
+    }
+
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final QuestionCacheProperties properties;
@@ -30,7 +42,7 @@ public class QuestionnaireCache {
     public QuestionnairePaperDTO get(Integer id) {
         try {
             String json = redis.opsForValue().get(KEY_PREFIX + id);
-            if (json == null) {
+            if (json == null || json.startsWith(FENCE_PREFIX)) {
                 return null;
             }
             QuestionnairePaperDTO paper = objectMapper.readValue(json, QuestionnairePaperDTO.class);
@@ -49,12 +61,24 @@ public class QuestionnaireCache {
         }
     }
 
-    /** 调用方持有问卷锁，写入的是已经提交的完整定义。 */
-    public void put(QuestionnairePaperDTO paper) {
+    /** 锁内回源先取得独占令牌；Redis 不可用则只返回数据库结果，禁止无令牌回填。 */
+    public String beginLoad(Integer id) {
         try {
-            long jitter = ThreadLocalRandom.current().nextLong(properties.getTtlJitterSeconds() + 1);
-            Duration ttl = Duration.ofSeconds(properties.getTtlSeconds() + jitter);
-            redis.opsForValue().set(KEY_PREFIX + paper.getId(), objectMapper.writeValueAsString(paper), ttl);
+            return replaceWithFence(id);
+        } catch (DataAccessException e) {
+            log.warn("题库回填令牌获取失败，本次仅回源不写缓存。questionnaireId={}", id, e);
+            return null;
+        }
+    }
+
+    /** 调用方持有问卷锁；Lua 原子比较令牌，失效/过期/较新回填后拒绝执行旧 SET。 */
+    public void put(QuestionnairePaperDTO paper, String fence) {
+        if (fence == null) {
+            return;
+        }
+        try {
+            redis.execute(FILL_IF_CURRENT, List.of(KEY_PREFIX + paper.getId()), fence,
+                    objectMapper.writeValueAsString(paper), Long.toString(timeToLive().toMillis()));
         } catch (DataAccessException e) {
             log.warn("题库快照缓存写入失败，后续读取将回源。questionnaireId={}", paper.getId(), e);
         } catch (JsonProcessingException e) {
@@ -62,13 +86,26 @@ public class QuestionnaireCache {
         }
     }
 
-    /** 所有变更提交前禁止保留旧快照；失败必须回滚，不能仅记录日志后继续提交。 */
-    public void evict(Integer id) {
+    /** 写入唯一失效标记，既移除可读快照也阻断旧回填；失败必须回滚，返回值可用于提交后刷新。 */
+    public String evict(Integer id) {
         try {
-            redis.delete(KEY_PREFIX + id);
+            return replaceWithFence(id);
         } catch (DataAccessException e) {
             log.warn("题库快照失效失败。questionnaireId={}", id, e);
             throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "题库缓存暂不可用，请稍后重试");
         }
+    }
+
+    /** 单 key 命令：替换任意旧值，保留有限 TTL，不依赖 Redis 集群跨槽操作。 */
+    private String replaceWithFence(Integer id) {
+        String fence = FENCE_PREFIX + UUID.randomUUID();
+        redis.opsForValue().set(KEY_PREFIX + id, fence, timeToLive());
+        return fence;
+    }
+
+    /** 快照和失效标记均有过期与抖动；标记过期后旧令牌不再匹配，仍不能回填。 */
+    private Duration timeToLive() {
+        long jitter = ThreadLocalRandom.current().nextLong(properties.getTtlJitterSeconds() + 1);
+        return Duration.ofSeconds(properties.getTtlSeconds() + jitter);
     }
 }

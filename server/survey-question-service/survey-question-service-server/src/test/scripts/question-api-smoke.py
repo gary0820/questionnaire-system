@@ -28,6 +28,7 @@ FIXTURE = next(parent / 'docs/question/questionnaire-sample.json'
                for parent in Path(__file__).resolve().parents
                if (parent / 'docs/question/questionnaire-sample.json').exists())
 PAPER = json.loads(FIXTURE.read_text())
+GUARDED_FILL = (Path(__file__).resolve().parents[2] / 'main/resources/redis/questionnaire-paper-fill.lua').read_text()
 CHECKS = []
 LOAD_REQUESTS = int(os.environ.get('QUESTION_CACHE_LOAD_REQUESTS', '0'))
 LOAD_WORKERS = int(os.environ.get('QUESTION_CACHE_LOAD_WORKERS', '32'))
@@ -80,6 +81,11 @@ def check(name):
     print('PASS: ' + name)
 
 
+def assert_no_snapshot(key):
+    value = redis('GET', key)
+    assert value is None or value.startswith('!question-cache-fence:'), 'Published snapshot still readable in Redis'
+
+
 for attempt in range(90):
     try:
         api('GET', '/api/questionnaire/list', headers={}, expected=401)
@@ -90,6 +96,7 @@ else:
     raise SystemExit('Local question service did not become ready.')
 
 questionnaire_id = None
+cache_key = None
 try:
     api('GET', '/api/questionnaire/list', headers=identity('viewer'), expected=403)
     api('POST', '/api/questionnaire', {'name': 'not-created', 'allowMultiple': 1, 'sortNo': 0},
@@ -113,7 +120,7 @@ try:
         api('GET', f'/inner/questionnaire/{invalid_id}/paper', headers=INNER, expected=400)
     empty = api('GET', f'/inner/questionnaire/{qn}/paper', headers=INNER)
     assert empty['id'] == qn and empty['status'] == 0 and empty['questions'] == [] and empty['rules'] == []
-    assert redis('EXISTS', cache_key) == 0
+    assert_no_snapshot(cache_key)
     check('current-paper endpoint accepts empty drafts, rejects invalid IDs and does not fill published cache')
 
     invalid = copy.deepcopy(PAPER['questions'][0])
@@ -201,12 +208,46 @@ try:
         check('bounded concurrent cold/warm reads return identical published snapshots')
 
     api('PUT', f'/api/questionnaire/{qn}', {'name': name + '-edited', 'allowMultiple': 1,
+                                          'sortNo': 9001, 'status': 1})
+    assert api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER)['sortNo'] == 9001
+    assert json.loads(redis('GET', cache_key))['sortNo'] == 9001
+    api('PUT', f'/api/questionnaire/{qn}', {'name': name + '-metadata', 'allowMultiple': 0,
+                                          'sortNo': 9001, 'status': 1})
+    api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER, expected=1000)
+    assert_no_snapshot(cache_key)
+    meta = api('GET', f'/inner/questionnaire/{qn}/paper', headers=INNER)
+    assert meta['status'] == 0 and meta['allowMultiple'] == 0 and meta['name'] == name + '-metadata'
+    api('PUT', f'/api/questionnaire/{qn}', {'name': name + '-edited', 'allowMultiple': 1,
+                                          'sortNo': 9000, 'status': 0})
+    api('POST', f'/api/questionnaire/{qn}/publish')
+    check('sort-only edits refresh published metadata; name/policy edits invalidate and return to draft')
+
+    api('PUT', f'/api/rule/{rule_id}', {**rule, 'action': 2})
+    api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER, expected=1000)
+    assert_no_snapshot(cache_key)
+    assert api('GET', f'/inner/questionnaire/{qn}/paper', headers=INNER)['rules'][0]['action'] == 2
+    api('PUT', f'/api/rule/{rule_id}', rule)
+    api('POST', f'/api/questionnaire/{qn}/publish')
+    api('DELETE', f'/api/rule/{rule_id}')
+    api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER, expected=1000)
+    assert_no_snapshot(cache_key)
+    api('POST', f'/api/questionnaire/{qn}/publish')
+    assert api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER)['rules'] == []
+    rule_id = api('POST', '/api/rule', rule)
+    api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER, expected=1000)
+    assert_no_snapshot(cache_key)
+    api('POST', f'/api/questionnaire/{qn}/publish')
+    published = api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER)
+    check('rule update/delete/create invalidate published snapshots and republishing refreshes rules')
+
+    api('PUT', f'/api/questionnaire/{qn}', {'name': name + '-edited', 'allowMultiple': 1,
                                           'sortNo': 9000, 'status': 2})
     api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER, expected=1000)
-    assert redis('EXISTS', cache_key) == 0
+    assert_no_snapshot(cache_key)
     archived = api('GET', f'/inner/questionnaire/{qn}/paper', headers=INNER)
     assert archived['status'] == 2 and archived['questions'] == published['questions']
-    assert archived['rules'] == published['rules'] and redis('EXISTS', cache_key) == 0
+    assert archived['rules'] == published['rules']
+    assert_no_snapshot(cache_key)
     listed = api('GET', '/api/questionnaire/list')
     assert [(row['sortNo'], row['id']) for row in listed] == sorted(
         (row['sortNo'], row['id']) for row in listed)
@@ -225,14 +266,22 @@ try:
     api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER, expected=1000)
     row = next(row for row in api('GET', f'/api/question/list?questionnaireId={qn}') if row['id'] == id_map[100103])
     assert row['qNo'] is None and row['section'] is None and row['scoreType'] is None and row['matrixCfg'] is None
-    assert redis('EXISTS', cache_key) == 0
+    assert_no_snapshot(cache_key)
     current = api('GET', f'/inner/questionnaire/{qn}/paper', headers=INNER)
     edited = next(row for row in current['questions'] if row['id'] == id_map[100103])
     assert current['status'] == 0 and edited['qType'] == 4 and edited['options'] == []
-    assert edited['qNo'] is None and edited['scoreType'] is None and redis('EXISTS', cache_key) == 0
+    assert edited['qNo'] is None and edited['scoreType'] is None
+    assert_no_snapshot(cache_key)
+    stale_fence = redis('GET', cache_key)
     api('PUT', f'/api/question/{id_map[100103]}', original)
     api('POST', f'/api/questionnaire/{qn}/publish')
     check('nullable SQL columns cleared, published edits return to draft, and snapshot invalidated')
+
+    current_published = api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER)
+    stale = {**published, 'name': 'stale-delayed-write'}
+    assert redis('EVAL', GUARDED_FILL, 1, cache_key, stale_fence, json.dumps(stale), 86400000) == 0
+    assert api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER) == current_published
+    check('delayed old fill is fenced out after a newer publication')
 
     concurrent = {**definitions[100104], 'orderNo': 7, 'qNo': 'concurrent-test'}
     def create_same_order(_):
@@ -245,13 +294,18 @@ try:
         results = list(executor.map(create_same_order, range(2)))
     assert sorted(result['code'] for result in results) == [0, 1000]
     extra_id = next(result['data'] for result in results if result['code'] == 0)
+    api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER, expected=1000)
+    assert_no_snapshot(cache_key)
     api('DELETE', f'/api/question/{extra_id}')
     check('concurrent duplicate order prevented without adding unique indexes')
 
     api('DELETE', f'/api/rule/{rule_id}')
     assert api('GET', f'/api/rule/list?questionnaireId={qn}') == []
     api('POST', '/api/rule', rule)
+    api('POST', f'/api/questionnaire/{qn}/publish')
     api('DELETE', f'/api/question/{id_map[100104]}')
+    api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER, expected=1000)
+    assert_no_snapshot(cache_key)
     assert api('GET', f'/api/rule/list?questionnaireId={qn}') == []
     assert len(api('GET', f'/api/question/list?questionnaireId={qn}')) == 5
     check('physical question deletion also removes target-referencing rules')
@@ -265,11 +319,18 @@ try:
     api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER, expected=404)
     api('GET', f'/inner/questionnaire/{qn}/paper', headers=INNER, expected=404)
     assert api('POST', '/inner/questionnaire/names', [qn], headers=INNER) == []
+    assert_no_snapshot(cache_key)
+    assert redis('EVAL', GUARDED_FILL, 1, cache_key, stale_fence, json.dumps(stale), 86400000) == 0
+    api('GET', f'/inner/questionnaires/{qn}/questions', headers=INNER, expected=404)
+    redis('DEL', cache_key)
+    assert redis('EVAL', GUARDED_FILL, 1, cache_key, stale_fence, json.dumps(stale), 86400000) == 0
     assert redis('EXISTS', cache_key) == 0
     check('physical questionnaire deletion and stale snapshot inaccessible')
 finally:
     if questionnaire_id is not None:
         api('DELETE', f'/api/questionnaire/{questionnaire_id}')
         print('Cleaned up the temporary questionnaire after test failure.')
+    if cache_key is not None:
+        redis('DEL', cache_key)
 
 print(f'Completed: {len(CHECKS)} local integration scenarios; temporary questionnaire removed.')
