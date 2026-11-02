@@ -56,6 +56,8 @@
 -- POST /inner/user/brief（3 个用户）                   12        14
 -- POST /inner/user/ids?questionnaireId=13          1964~2428  2219~2525
 -- POST /inner/user/ids?questionnaireId=13&city=贵阳   429~462    580~594
+-- POST /inner/user/ids + afterId + limit=1000（后续页）     -       70~89
+-- 同上响应体：旧全量约 8,000,036 字节；分页约 20,034 字节
 --
 -- 说明：管理员分页和汇总接口提升明显；/inner/user/ids 的整卷响应约 8 MB、
 -- 城市响应约 2 MB，耗时已由 JSON 序列化和传输主导，SQL 优化无法体现。
@@ -245,6 +247,19 @@ JOIN exam_role_questionnaire AS m
 WHERE u.status = 1
   AND u.county = '云岩区'
 ORDER BY u.id;
+
+-- 新增可选的键集分页（afterId + limit，单批最多 5000）：
+-- 不传 limit 时保持原来全量返回；新调用方应按 nextCursor 循环消费，避免 8 MB 响应。
+EXPLAIN ANALYZE
+SELECT u.id
+FROM exam_user AS u
+JOIN exam_role_questionnaire AS m
+  ON m.role_id = u.role_id
+ AND m.questionnaire_id = 13
+WHERE u.status = 1
+  AND u.id > 1000000000000000000
+ORDER BY u.id
+LIMIT 1000;
 
 -- ============================================================================
 -- 4. exam 调用 auth：/inner/user/brief

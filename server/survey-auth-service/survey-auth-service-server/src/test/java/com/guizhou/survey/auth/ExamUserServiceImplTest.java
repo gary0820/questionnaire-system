@@ -3,6 +3,7 @@ package com.guizhou.survey.auth;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
@@ -142,6 +143,20 @@ class ExamUserServiceImplTest {
         assertEquals(0L, service.page(dto).getTotal());
 
         verify(examUserMapper, never()).selectPageWithRole(any(), anyLong(), any(Integer.class));
+    }
+
+    @Test
+    void listIds_rejectsOversizedLimit() {
+        // 内部接口也必须收口，不能让调用方一次拉回整张千万级名单。
+        ExamUserIdQueryDTO dto = new ExamUserIdQueryDTO();
+        dto.setRealName("孙");
+        dto.setLimit(5001);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.listIdsByCondition(dto));
+
+        assertTrue(ex.getMessage().contains("1 到 5000"));
+        verify(examUserMapper, never()).selectList(any());
     }
 
     @Test

@@ -53,8 +53,8 @@ public interface AuthUserClient {
      * 而摘要可能几万行都用不上。
      *
      * <p>三个条件<b>至少填一个</b>（全空服务端报 BIZ_ERROR，不会返回全表）；
-     * 姓名模糊匹配、市/区县精确匹配。命中超过 5000 人也会报错，要求补更细的条件 ——
-     * 这时调用方应把错误原样提示给用户（"请补充区县或姓名后再筛"），而不是降级成空结果。
+     * 姓名按前缀匹配、市/区县精确匹配。大批量调用应传 {@code afterId + limit}
+     * 做键集分页（limit 最多 5000）；不传 limit 时仍返回全部，兼容旧调用方。
      */
     @PostMapping("/ids")
     Result<List<Long>> listIdsByCondition(@RequestBody ExamUserIdQueryDTO dto);

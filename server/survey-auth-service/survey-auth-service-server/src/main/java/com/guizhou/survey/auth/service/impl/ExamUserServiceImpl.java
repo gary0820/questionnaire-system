@@ -786,6 +786,8 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public List<Long> listIdsByCondition(ExamUserIdQueryDTO dto) {
+        validateIdPage(dto);
+
         // 1. 四个条件全空一律拒。不带条件的"筛选"等于全表，这个接口就没意义了。
         //    ⚠️ questionnaireId 必须算进"至少一个"：report 算整卷应签名单时只传问卷 id、
         //    不带姓名/市/区县，漏了这条新用法会被直接拒掉。
@@ -845,15 +847,30 @@ public class ExamUserServiceImpl implements ExamUserService {
      * 一个是「按卷找应签」，所以不刻意合并成一条 SQL。
      */
     private List<Long> selectIdsByProfile(ExamUserIdQueryDTO dto) {
-        return examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
-                        // 只取主键一列：要摘要请另调 /inner/user/brief，password 连查都不查
-                        .select(ExamUser::getId)
-                        .likeRight(StringUtils.hasText(dto.getRealName()),
-                                ExamUser::getRealName, dto.getRealName())
-                        .eq(StringUtils.hasText(dto.getCity()), ExamUser::getCity, dto.getCity())
-                        .eq(StringUtils.hasText(dto.getCounty()), ExamUser::getCounty, dto.getCounty())
-                        .orderByAsc(ExamUser::getId))
+        LambdaQueryWrapper<ExamUser> wrapper = new LambdaQueryWrapper<ExamUser>()
+                // 只取主键一列：要摘要请另调 /inner/user/brief，password 连查都不查
+                .select(ExamUser::getId)
+                .likeRight(StringUtils.hasText(dto.getRealName()),
+                        ExamUser::getRealName, dto.getRealName())
+                .eq(StringUtils.hasText(dto.getCity()), ExamUser::getCity, dto.getCity())
+                .eq(StringUtils.hasText(dto.getCounty()), ExamUser::getCounty, dto.getCounty())
+                .gt(dto.getAfterId() != null, ExamUser::getId, dto.getAfterId())
+                .orderByAsc(ExamUser::getId);
+        // limit 已在 validateIdPage 中收口为最多 5000 的整数，不存在拼接注入。
+        if (dto.getLimit() != null) {
+            wrapper.last("LIMIT " + dto.getLimit());
+        }
+        return examUserMapper.selectList(wrapper)
                 .stream().map(ExamUser::getId).toList();
+    }
+
+    private void validateIdPage(ExamUserIdQueryDTO dto) {
+        if (dto.getAfterId() != null && dto.getAfterId() < 0) {
+            throw new BizException(ResultCode.BIZ_ERROR, "afterId 不能为负数");
+        }
+        if (dto.getLimit() != null && (dto.getLimit() < 1 || dto.getLimit() > 5000)) {
+            throw new BizException(ResultCode.BIZ_ERROR, "limit 必须在 1 到 5000 之间");
+        }
     }
 
     @Override

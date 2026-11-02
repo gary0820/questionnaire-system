@@ -36,4 +36,15 @@ public class ExamUserIdQueryDTO {
     @Schema(description = "问卷 id（可选）。传了只返回该卷应签的人：status=1 且角色挂到这套卷",
             example = "1")
     private Integer questionnaireId;
+
+    /**
+     * 键集分页游标：只返回 id 大于该值的记录。
+     * 与 limit 同时使用时按主键升序分页；不传或 limit 为空时保持旧的全量返回行为。
+     */
+    @Schema(description = "可选游标：只返回 id 大于该值的记录", example = "1000000000000000000")
+    private Long afterId;
+
+    /** 单批最大 5000；为空表示不启用分页，保持旧接口兼容。 */
+    @Schema(description = "可选单批条数，最多 5000；为空时不分页", example = "1000")
+    private Integer limit;
 }

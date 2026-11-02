@@ -199,8 +199,14 @@
             <if test="dto.county != null and dto.county != ''">
                 AND u.county = #{dto.county}
             </if>
+            <if test="dto.afterId != null">
+                AND u.id &gt; #{dto.afterId}
+            </if>
         </where>
         ORDER BY u.id
+        <if test="dto.limit != null">
+            LIMIT #{dto.limit}
+        </if>
     </select>
 
     <!--

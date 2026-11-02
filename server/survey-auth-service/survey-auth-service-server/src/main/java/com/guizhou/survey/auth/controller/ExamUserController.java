@@ -314,9 +314,10 @@ public class ExamUserController {
      * 截断或报错都会让报表静默少人。
      */
     @Operation(summary = "按姓名/地区/问卷筛答卷者 id", tags = "答卷者档案（内部接口）",
-            description = "四条件至少填一个（全空报错）；姓名模糊、市/区县精确；"
+            description = "四条件至少填一个（全空报错）；姓名前缀、市/区县精确；"
                     + "传 questionnaireId 时只返回该卷应签的人（status=1 且角色挂到这套卷）；"
-                    + "返回 id 列表按 id 升序，不设条数上限")
+                    + "返回 id 列表按 id 升序；可用 afterId + limit（最多 5000）键集分页，"
+                    + "不传 limit 时保持旧的全量返回行为")
     @Hidden
     @SentinelResource(value = "innerUserIdList", blockHandler = "blockListIds")
     @PostMapping("/inner/user/ids")
