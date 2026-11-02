@@ -42,6 +42,8 @@
 -- 接口                                              优化前    优化后
 -- GET /api/user/page（无筛选）                        7497      1264
 -- GET /api/user/page?city=贵阳市                      4308       303
+-- 经前端代理 8091 → 网关 8190：无筛选                  -        1014
+-- 经前端代理 8091 → 网关 8190：贵阳市                  -         309
 -- GET /inner/user/count-by-city?questionnaireId=13    269       125
 -- GET /inner/user/count-by-county?questionnaireId=13  246       151
 -- POST /inner/user/brief（3 个用户）                   12        14
