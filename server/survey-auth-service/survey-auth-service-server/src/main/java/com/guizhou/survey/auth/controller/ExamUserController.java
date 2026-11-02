@@ -21,6 +21,7 @@ import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.AuthHeaders;
 import com.guizhou.survey.common.feign.SentinelFallbacks;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -186,7 +187,8 @@ public class ExamUserController {
     }
 
     @Operation(summary = "新增答卷者",
-            description = "账号不可重复（表上无唯一索引，应用层校验）；密码留空默认 123456，明文入库、首次登录后自动升级 BCrypt")
+            description = "账号由 uk_username 唯一索引兜底，应用层预检查返回友好错误；"
+                    + "密码留空默认 123456，明文入库、首次登录后自动升级 BCrypt")
     @SentinelResource(value = "userCreate", blockHandler = "blockCreate")
     @PostMapping("/api/user")
     public Result<Long> create(@Valid @RequestBody ExamUserSaveDTO dto) {
@@ -315,6 +317,7 @@ public class ExamUserController {
             description = "四条件至少填一个（全空报错）；姓名模糊、市/区县精确；"
                     + "传 questionnaireId 时只返回该卷应签的人（status=1 且角色挂到这套卷）；"
                     + "返回 id 列表按 id 升序，不设条数上限")
+    @Hidden
     @SentinelResource(value = "innerUserIdList", blockHandler = "blockListIds")
     @PostMapping("/inner/user/ids")
     public Result<List<Long>> listIds(@RequestBody ExamUserIdQueryDTO dto) {
@@ -337,6 +340,7 @@ public class ExamUserController {
     @Operation(summary = "按 id 批量取档案摘要", tags = "答卷者档案（内部接口）",
             description = "入参为 answer 行里的 userId 集合（允许空/含 null/重复）；"
                     + "返回 id / 账号 / 姓名 / 学校 / 市 / 区县，按 id 升序；查不到的 id 不出现在结果里")
+    @Hidden
     @SentinelResource(value = "innerUserBrief", blockHandler = "blockListBrief")
     @PostMapping("/inner/user/brief")
     public Result<List<UserBriefVO>> listBrief(@RequestBody(required = false) List<Long> ids) {
@@ -357,6 +361,7 @@ public class ExamUserController {
     @Operation(summary = "按市州统计应签人数", tags = "答卷者档案（内部接口）",
             description = "入参为问卷 id；返回每个市/州一行 {city, count}，按 city 升序；"
                     + "city 可能为 null（该批人未填写地区）；该卷无应签人时返回空列表")
+    @Hidden
     @SentinelResource(value = "innerUserCountByCity", blockHandler = "blockCountByCity")
     @GetMapping("/inner/user/count-by-city")
     public Result<List<CityUserCountVO>> countByCity(
@@ -376,6 +381,7 @@ public class ExamUserController {
     @Operation(summary = "按市州+区县统计应签人数", tags = "答卷者档案（内部接口）",
             description = "入参为问卷 id；返回每个区县一行 {city, county, count}，"
                     + "按 city、county 升序；city / county 可能为 null（未填写）")
+    @Hidden
     @SentinelResource(value = "innerUserCountByCounty", blockHandler = "blockCountByCounty")
     @GetMapping("/inner/user/count-by-county")
     public Result<List<CityCountyCountVO>> countByCounty(

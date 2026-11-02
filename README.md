@@ -93,7 +93,8 @@ server 只留 Entity / Mapper / Service / Controller。
 ⚠️ 每个脚本自带 `CREATE DATABASE` + `USE`，直接按文件跑；跨库无物理外键。
 ⚠️ **加一套新问卷必须手工往 `exam_role_questionnaire` 插一行**（改 `survey_auth.sql`），
 漏了登录页就看不到这套卷。映射按 `questionnaire_id` 插，id 以 `survey_question.sql` 的 14 套为准。
-⚠️ 三个库的表**全部只留主键、没有二级索引和唯一键**（账号唯一等由应用层保证）。
+⚠️ 三个库默认只留主键；`exam_user` 例外，建立 `uk_username` 登录唯一索引，
+以及市、区县、市+区县、角色+状态的查询索引。
 ⚠️ 旧的 `survey_db_new` 单库是 2026-10-22 之前的形态，已不维护；本机备份在 `D:/Question/exports/`。
 
 命令行示例（三个都要跑）：

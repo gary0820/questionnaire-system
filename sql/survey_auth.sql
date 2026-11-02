@@ -8,8 +8,8 @@
 -- 说明：DDL 故意不写 DROP —— 重复执行会因"表已存在"报错，这是有意为之，
 --       避免误删数据；数据部分幂等（WHERE NOT EXISTS 防重），DDL 不报错即可整体重跑。
 --       开发期想重来：DROP DATABASE survey_auth; 再执行本脚本。
--- ⚠️ 全局约定：所有表只留主键、不建二级索引（含唯一键）。数据量级万级，
---    全扫毫秒级；账号/角色码的唯一性由应用层（导入去重、登录校验）保证。
+-- ⚠️ 默认只留主键；exam_user 额外建立登录唯一索引及市/区县/角色覆盖索引。
+--    其余角色码、后台账号等唯一性仍由应用层（导入去重、登录校验）保证。
 -- ------------------------------------------------------------
 -- ⚠️ 分库后本库只引用问卷 id（exam_role_questionnaire.questionnaire_id），
 --    不校验其在 question 库的存在性 —— 问卷本身在 survey_question 库，
@@ -98,8 +98,8 @@ CREATE TABLE exam_role_questionnaire (
 --   为什么不全量预加密：27 万名单 × 100ms ≈ 7 小时，导入阶段跑不完。
 --   ⚠️ 本脚本重复执行不会覆盖已升级的密文（WHERE NOT EXISTS 只补不更新），开发期无所谓；
 --      正式名单导入不要用这个脚本。
--- ⚠️ username 没有唯一键：账号唯一由应用层（登录校验、导入去重）保证，
---    27 万行全扫约百毫秒级，真慢了再评估加索引。
+-- ⚠️ username 有 uk_username 唯一索引：既是答卷端登录的定位入口，
+--    也由数据库兜底账号唯一性。不要删除该索引，否则千万级名单登录会退化为全表扫描。
 -- ------------------------------------------------------------
 CREATE TABLE exam_user (
   id            BIGINT UNSIGNED NOT NULL COMMENT '答卷者ID（应用侧 UuidUtils 生成，非自增；answer.user_id 指向这里，answer 在 survey_exam 库）',
@@ -114,7 +114,12 @@ CREATE TABLE exam_user (
   status        TINYINT NOT NULL DEFAULT 1 COMMENT '1 启用 / 0 停用（停用后不能登录，已提交数据保留）',
   create_time   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间（这行记录进库的时刻）',
   update_time   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后修改时间（数据库自动维护）',
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_username (username),
+  KEY idx_user_city_id (city, id),
+  KEY idx_user_county_id (county, id),
+  KEY idx_user_city_county_id (city, county, id),
+  KEY idx_user_role_status_id (role_id, status, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='答卷者（能登录答卷端答题的人：学生 / 教师 / 校长 / 学校）';
 
 -- ============================================================

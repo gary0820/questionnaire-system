@@ -461,7 +461,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     public Long create(ExamUserSaveDTO dto) {
         AdminOnly.check();
 
-        // 1. 账号查重：exam_user 上没有唯一索引（8 张表只留主键），只能应用层挡
+        // 1. 账号预检查：uk_username 是数据库最终防线，这里提前返回友好错误
         Long same = examUserMapper.selectCount(new LambdaQueryWrapper<ExamUser>()
                 .eq(ExamUser::getUsername, dto.getUsername()));
         if (same != null && same > 0) {
