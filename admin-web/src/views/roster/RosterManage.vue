@@ -10,16 +10,6 @@
       </template>
     </page-header>
 
-    <!-- 登录凭证缓存：增删改用户 / 重置密码后要同步一次，否则新口令登不上。
-         原来在「系统管理」页，随该页取消并入这里 —— 它刷的就是 exam_user 的凭证。 -->
-    <sync-redis-panel
-      class="roster__sync"
-      :count="total"
-      :loading="syncing"
-      :result="syncResult"
-      @sync="doSync"
-    />
-
     <query-bar :loading="loading" @search="search" @reset="reset">
       <el-form-item label="姓名">
         <el-input v-model="query.realName" size="small" placeholder="模糊匹配" style="width: 150px" clearable />
@@ -30,13 +20,14 @@
       <el-form-item label="角色">
         <role-select v-model="query.roleId" :roles="roles" placeholder="全部" clearable style="width: 150px" />
       </el-form-item>
-      <!-- 后端 /api/user/page 目前只有 keyword / roleId / city / county 四个筛选，
-           学校与状态还没有对应参数，先禁用，避免"筛了没反应"的错觉 -->
       <el-form-item label="学校">
-        <el-input size="small" placeholder="后端暂未支持" style="width: 180px" disabled />
+        <el-input v-model="query.schoolName" size="small" placeholder="模糊匹配" style="width: 180px" clearable />
       </el-form-item>
       <el-form-item label="状态">
-        <el-select size="small" placeholder="后端暂未支持" style="width: 120px" disabled />
+        <el-select v-model="query.status" size="small" placeholder="全部" clearable style="width: 120px">
+          <el-option label="启用" :value="1" />
+          <el-option label="停用" :value="0" />
+        </el-select>
       </el-form-item>
     </query-bar>
 
@@ -84,9 +75,10 @@
         </template>
       </el-table-column>
       <el-table-column prop="createTime" label="创建时间" width="165" />
-      <el-table-column label="操作" width="150" align="center">
+      <el-table-column label="操作" width="215" align="center">
         <template #default="{ row }">
           <el-button type="text" size="mini" @click="openEdit(row)">编辑</el-button>
+          <el-button type="text" size="mini" @click="resetPassword(row)">重置密码</el-button>
           <confirm-button
             :text="row.status === 1 ? '停用' : '启用'"
             :message="row.status === 1
@@ -133,17 +125,16 @@
 /**
  * 名单管理
  *
- * 后端已实现：GET /api/user/page、POST /api/user、POST /api/user/import
- * 后端待做：PUT /api/user/{id}、PUT /api/user/{id}/status、POST /api/user/sync-redis
- *   → 对应按钮目前只弹「接口还没做」，不假装成功，避免误以为已落库
+ * 后端接口全部就绪：page / create / update / status / resetPassword / import。
  *
  * ⛔ 没有「删除」按钮，也永远不要加：answer.user_id 会变孤儿，统计漏人。
+ *    停用是软删（status=0），已交答卷全部保留，且后端会顺带吊销该账号的会话。
  *
  * 两个关于后端能力的适配（很重要，改之前先看）：
- *   1. 后端 page 的筛选只有 keyword / roleId / city / county。
- *      keyword 是「username 模糊 OR real_name 模糊」，所以页面上「账号」和「姓名」
+ *   1. keyword 是「username 模糊 OR real_name 模糊」，所以页面上「账号」和「姓名」
  *      两个输入框都映射到同一个 keyword（账号优先）—— 不能同时生效。
- *   2. 学校 / 状态两个筛选后端还没有参数，这里先禁用，别让人以为筛了没反应。
+ *   2. status 的 0 是合法筛选值，不能写成 if (q.status) 判断，
+ *      否则「筛停用的人」永远筛不出来（见 buildParams）。
  */
 import PageHeader from '@/components/base/PageHeader.vue'
 import QueryBar from '@/components/base/QueryBar.vue'
@@ -154,9 +145,9 @@ import StatusTag from '@/components/base/StatusTag.vue'
 import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import UserForm from '@/components/biz/UserForm.vue'
 import RoleSelect from '@/components/biz/RoleSelect.vue'
-import SyncRedisPanel from '@/components/biz/SyncRedisPanel.vue'
 
-import { pageUser, createUser, importRows, updateUser, updateUserStatus } from '@/api/user'
+import { pageUser, createUser, importRows, updateUser, updateUserStatus, resetUserPassword } from '@/api/user'
+import { listRoles } from '@/api/role'
 import { readExamineeCsv, parseExamineeImportLine } from '@/utils/examineeImport'
 import { AREA_OPTIONS } from '@/utils/areas'
 
@@ -165,7 +156,7 @@ export default {
 
   components: {
     PageHeader, QueryBar, ProTable, FormDialog, ImportDialog,
-    StatusTag, ConfirmButton, UserForm, RoleSelect, SyncRedisPanel
+    StatusTag, ConfirmButton, UserForm, RoleSelect
   },
 
   data () {
@@ -173,8 +164,6 @@ export default {
       loading: false,
       saving: false,
       importing: false,
-      syncing: false,
-      syncResult: null,
       formOpen: false,
       importOpen: false,
       isEdit: false,
@@ -188,17 +177,8 @@ export default {
 
       query: { realName: '', username: '', roleId: null, schoolName: '', status: '' },
 
-      // TODO 接 GET /api/role/list —— 这 7 条与 sql/survey_auth.sql 初始数据一致，
-      //      只在「角色下拉」用；表格里的角色名直接用后端返回的 row.roleName
-      roles: [
-        { id: 1, code: 'student_primary', name: '小学学生', status: 1 },
-        { id: 2, code: 'student_junior', name: '初中学生', status: 1 },
-        { id: 3, code: 'teacher_primary', name: '小学教师', status: 1 },
-        { id: 4, code: 'teacher_junior', name: '初中教师', status: 1 },
-        { id: 5, code: 'principal_primary', name: '小学校长', status: 1 },
-        { id: 6, code: 'principal_junior', name: '初中校长', status: 1 },
-        { id: 7, code: 'school_all', name: '学校', status: 1 }
-      ],
+      /** 角色下拉数据：GET /api/role/list（含停用角色，这里只显示启用的） */
+      roles: [],
 
       // TODO 接行政区划接口（或从后端字典取），见 utils/areas.js 的说明
       areas: AREA_OPTIONS,
@@ -229,6 +209,7 @@ export default {
 
   created () {
     this.loadData()
+    this.loadRoles()
   },
 
   methods: {
@@ -271,6 +252,13 @@ export default {
       if (kw) {
         params.keyword = kw
       }
+      if (q.schoolName) {
+        params.schoolName = q.schoolName
+      }
+      // 0 是合法筛选值（停用），不能用 if (q.status) 判断，否则筛不到停用的人
+      if (q.status === 0 || q.status === 1) {
+        params.status = q.status
+      }
       return params
     },
 
@@ -287,6 +275,36 @@ export default {
       } finally {
         this.loading = false
       }
+    },
+
+    /** 角色下拉：只显示启用的（停用角色不该再分给新账号） */
+    async loadRoles () {
+      try {
+        const roles = await listRoles()
+        this.roles = (roles || []).filter(item => item.status === 1)
+      } catch (e) {
+        this.roles = []
+      }
+    },
+
+    /**
+     * 重置密码：管理员直接设一个新的，不需要旧密码。
+     *
+     * 后端明文入库（该账号首次登录成功后升级 BCrypt），并吊销它的全部会话 ——
+     * 所以重置完这个人必须重新登录。
+     */
+    resetPassword (row) {
+      this.$prompt('为「' + row.username + '」设置新密码（6~32 位）', '重置密码', {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        inputPattern: /^.{6,32}$/,
+        inputErrorMessage: '密码长度需在 6~32 位之间'
+      }).then(async ({ value }) => {
+        await resetUserPassword(row.id, value)
+        this.$message.success('密码已重置，该账号需重新登录')
+      }).catch(() => {
+        // 点「取消」也走这里；接口失败由 request.js 的拦截器统一提示
+      })
     },
 
     onSelectionChange (rows) {
@@ -495,20 +513,12 @@ export default {
       } finally {
         this.importing = false
       }
-    },
-
-    doSync () {
-      this.$message.warning('凭证缓存同步接口还没实现（取决于要不要做凭证缓存）')
     }
   }
 }
 </script>
 
 <style scoped>
-.roster__sync {
-  margin-bottom: 16px;
-}
-
 .roster__bar {
   display: flex;
   align-items: center;

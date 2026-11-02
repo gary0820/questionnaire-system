@@ -1,0 +1,48 @@
+import request from '@/utils/request'
+
+/**
+ * 后台账号（auth 服务 /api/user/admin/**，对应 sys_user 表）
+ *
+ * ⚠️ 别和 /api/user/** 混：那个是答卷者名单（exam_user，能登录答题的学生/教师/校长），
+ * 这里是能进管理端的人（admin 全权 / viewer 只读）。
+ *
+ * 写操作后端只放 admin：viewer 调会被拒（"只读账号不能修改数据"）。
+ */
+
+/**
+ * 全部后台账号（不含密码），按 id 升序。
+ * 后端不分页 —— 这张表正常就几个人到几十个人。
+ */
+export function listSysUsers () {
+  return request.get('/user/admin/list')
+}
+
+/**
+ * 新增后台账号。密码入库前 BCrypt 加密。
+ *
+ * @param {{username:string,password:string,realName?:string,role:'admin'|'viewer'}} data
+ * @returns {Promise<number>} 新账号 id
+ */
+export function createSysUser (data) {
+  return request.post('/user/admin', data)
+}
+
+/** 编辑后台账号：只改姓名与角色（登录名、密码、状态各有自己的接口） */
+export function updateSysUser (id, data) {
+  return request.put(`/user/admin/${id}`, data)
+}
+
+/**
+ * 启用 / 停用。
+ *
+ * 停用会立即吊销该账号的全部 Redis 会话（网关不查库，不删会话旧 token 仍可用）。
+ * 不允许停用自己。
+ */
+export function updateSysUserStatus (id, status) {
+  return request.put(`/user/admin/${id}/status`, null, { params: { status } })
+}
+
+/** 重置密码（入库前 BCrypt 加密；不吊销已登录会话） */
+export function resetSysUserPassword (id, password) {
+  return request.put(`/user/admin/${id}/password`, { password })
+}

@@ -90,6 +90,14 @@ const routes = [
         component: () => import('@/views/answer/AnswerSpool.vue'),
         // MQ 投递失败的交卷消息在 Redis 暂存补投，这里是监控与人工干预入口；运维性质，仅管理员可见
         meta: { title: '交卷补投', icon: 'el-icon-refresh', roles: ['admin'] }
+      },
+      {
+        path: 'sys-user',
+        name: 'SysUserManage',
+        component: () => import('@/views/sysuser/SysUserManage.vue'),
+        // 后台账号维护（谁能进管理端）。仅管理员可见：只读账号能看列表，
+        // 但改角色/建账号这些写操作后端也一律拒（AdminOnly）
+        meta: { title: '后台账号', icon: 'el-icon-s-custom', roles: ['admin'] }
       }
     ]
   },

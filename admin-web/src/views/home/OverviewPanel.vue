@@ -1,6 +1,6 @@
 <template>
-  <div class="dashboard">
-    <!-- 问卷切换 + 刷新：原数据看板页的头部操作，并进首页后面板自带工具条 -->
+  <div v-loading="loading" class="dashboard">
+    <!-- 问卷切换 + 刷新 -->
     <div class="panel-toolbar">
       <el-select v-model="questionnaireId" size="small" class="dashboard__select" placeholder="选择问卷">
         <el-option
@@ -10,15 +10,18 @@
           :value="item.id"
         />
       </el-select>
-      <el-button size="small" icon="el-icon-refresh" @click="reload">刷新</el-button>
+      <el-button size="small" icon="el-icon-refresh" @click="load">刷新</el-button>
+      <span v-if="overview.lastSubmitTime" class="dashboard__hint">
+        最后一次提交：{{ overview.lastSubmitTime }}
+      </span>
     </div>
 
     <!-- 指标卡 -->
     <div class="dashboard__stats">
       <stat-card label="应填人数" :value="overview.total" unit="人" desc="该卷挂的角色下的启用账号" icon="el-icon-user" />
-      <stat-card label="已提交" :value="overview.submitted" unit="份" :delta="12" delta-unit="%" tone="success" icon="el-icon-document-checked" />
+      <stat-card label="已提交" :value="overview.submitted" unit="份" desc="按人去重，一人多交只算一次" tone="success" icon="el-icon-document-checked" />
       <stat-card label="完成率" :value="overview.rate + '%'" desc="已提交 / 应填" tone="warning" icon="el-icon-pie-chart" />
-      <stat-card label="多次提交" :value="overview.repeat" unit="人" desc="只算最新一次" tone="info" icon="el-icon-refresh-left" />
+      <stat-card label="多次提交" :value="overview.repeat" unit="人" desc="提交次数 ≥2 的人，取最新一次" tone="info" icon="el-icon-refresh-left" />
     </div>
 
     <el-row :gutter="16">
@@ -39,9 +42,16 @@
       <trend-line-chart :points="trend" :height="260" />
     </chart-panel>
 
-    <section-card title="市州明细" desc="完成率低于 60% 的会标红，便于催报">
-      <pro-table :data="regions" :total="regions.length" :show-pager="false" :page-size="regions.length">
-        <el-table-column prop="area" label="市州" min-width="120" />
+    <section-card title="市州明细" desc="点击市州行左侧箭头可展开看各区县；完成率低于 60% 会标红，便于催报">
+      <pro-table
+        :data="regions"
+        :total="regions.length"
+        :show-pager="false"
+        :index="false"
+        row-key="_key"
+        empty-text="该问卷还没有应签名单"
+      >
+        <el-table-column prop="area" label="市州 / 区县" min-width="200" />
         <el-table-column prop="total" label="应填" width="110" align="right" />
         <el-table-column prop="submitted" label="已提交" width="110" align="right" />
         <el-table-column label="完成率" min-width="220">
@@ -60,7 +70,7 @@
           </template>
         </el-table-column>
         <el-table-column label="未提交" width="110" align="right">
-          <template #default="{ row }">{{ Math.max(row.total - row.submitted, 0) }}</template>
+          <template #default="{ row }">{{ Math.max((row.total || 0) - (row.submitted || 0), 0) }}</template>
         </el-table-column>
       </pro-table>
     </section-card>
@@ -69,16 +79,19 @@
 
 <script>
 /**
- * 总览面板（首页页签之一）
+ * 总览面板（首页唯一的页签）
  *
- * 一眼看清「谁交了、谁没交、交得怎么样」。数据实时聚合 answer，不建汇总表。
- * 结构：问卷切换 → 指标卡 → 两张主图 → 趋势 → 明细表。
+ * 一眼看清「谁交了、谁没交、交得怎么样」。数据由 report 服务实时聚合，不建汇总表。
+ * 结构：问卷切换 → 指标卡 → 两张主图 → 趋势 → 市州明细（可展开区县）。
  * 图表全部走 ChartPanel 插槽 + 业务图组件，页面里没有一行 echarts 配置。
  *
- * ⚠️ 数据是示例值（report 服务未实现）。真实接口规划：
- *    GET /api/report/overview?questionnaireId=
- *    GET /api/report/region?questionnaireId=
- *    GET /api/report/trend?questionnaireId=
+ * 三个接口的分工（详见 api/report.js）：
+ *   overview → 指标卡 + 完成率环
+ *   region   → 各市州柱状图 + 明细表（每行带 children 即下属区县）
+ *   trend    → 趋势折线
+ *
+ * ⚠️ 口径提醒：region 的市州行数字 = 其 children 区县之和，两者在明细表里上下并排显示。
+ * 如果哪天发现对不上，先查后端两条 SQL 是不是同一套 JOIN/WHERE，别在这里做补偿。
  */
 import SectionCard from '@/components/base/SectionCard.vue'
 import ProTable from '@/components/base/ProTable.vue'
@@ -87,6 +100,8 @@ import ChartPanel from '@/components/chart/ChartPanel.vue'
 import ProgressRing from '@/components/chart/ProgressRing.vue'
 import RegionCompareChart from '@/components/chart/RegionCompareChart.vue'
 import TrendLineChart from '@/components/chart/TrendLineChart.vue'
+import { listQuestionnaires } from '@/api/question'
+import { getReportOverview, getReportRegion, getReportTrend } from '@/api/report'
 
 export default {
   name: 'OverviewPanel',
@@ -98,51 +113,90 @@ export default {
 
   data () {
     return {
-      questionnaireId: 1,
+      loading: false,
+      questionnaireId: null,
+      questionnaires: [],
 
-      // TODO 接 GET /api/question/list（question 服务）
-      questionnaires: [
-        { id: 1, name: '小学学生问卷' },
-        { id: 2, name: '初中学生问卷' },
-        { id: 3, name: '小学教师问卷' }
-      ],
-
-      overview: { total: 270000, submitted: 183542, rate: 68.0, repeat: 3120 },
-
-      regions: [
-        { area: '贵阳市', submitted: 42000, total: 51000 },
-        { area: '遵义市', submitted: 38000, total: 62000 },
-        { area: '六盘水市', submitted: 21000, total: 33000 },
-        { area: '安顺市', submitted: 15000, total: 24000 },
-        { area: '毕节市', submitted: 26000, total: 45000 },
-        { area: '铜仁市', submitted: 18000, total: 28000 },
-        { area: '黔西南州', submitted: 12000, total: 15000 },
-        { area: '黔东南州', submitted: 6000, total: 8000 },
-        { area: '黔南州', submitted: 5542, total: 4000 }
-      ],
-
-      trend: [
-        { time: '08:00', count: 1200 },
-        { time: '09:00', count: 18600 },
-        { time: '10:00', count: 24300 },
-        { time: '11:00', count: 12800 },
-        { time: '12:00', count: 4200 },
-        { time: '13:00', count: 9600 },
-        { time: '14:00', count: 21000 },
-        { time: '15:00', count: 17400 }
-      ]
+      overview: { total: 0, submitted: 0, rate: 0, repeat: 0 },
+      regions: [],
+      trend: []
     }
   },
 
+  computed: {
+    /** 趋势的粒度：全省看小时更直观，改成 day 只需换这一个字面量 */
+    bucket () {
+      return 'hour'
+    }
+  },
+
+  watch: {
+    questionnaireId () {
+      this.load()
+    }
+  },
+
+  created () {
+    this.loadQuestionnaires()
+  },
+
   methods: {
+    async loadQuestionnaires () {
+      try {
+        const list = await listQuestionnaires()
+        // 只列已发布的：草稿卷没人能答，选中它只会看到一整屏 0
+        this.questionnaires = (list || []).filter((q) => q && q.status === 1)
+      } catch (e) {
+        this.questionnaires = []
+      }
+      if (this.questionnaires.length) {
+        // 赋值会触发 watch → load，不用再手动调一次
+        this.questionnaireId = this.questionnaires[0].id
+      }
+    },
+
+    async load () {
+      if (!this.questionnaireId) return
+      this.loading = true
+      try {
+        const [overview, regions, trend] = await Promise.all([
+          getReportOverview(this.questionnaireId),
+          getReportRegion(this.questionnaireId),
+          getReportTrend(this.questionnaireId, { bucket: this.bucket })
+        ])
+        this.overview = overview || { total: 0, submitted: 0, rate: 0, repeat: 0 }
+        this.regions = this.withRowKey(regions)
+        this.trend = trend || []
+      } catch (e) {
+        // 错误提示由 request 拦截器统一弹出，这里只把数据清空，避免旧数字留在屏上
+        this.overview = { total: 0, submitted: 0, rate: 0, repeat: 0 }
+        this.regions = []
+        this.trend = []
+      } finally {
+        this.loading = false
+      }
+    },
+
+    /**
+     * el-table 的树形展开靠两件事：row-key 唯一 + 行上有 children 数组（默认 tree-props 就认它）。
+     *
+     * 后端已经按「市州 → 区县」两级返回，这里只补一个唯一 key：
+     * 区县名会跨市重名（好几个市都有城关区），只拿 area 当 key 会让两行串到一起。
+     */
+    withRowKey (rows) {
+      return (rows || []).map((row) => ({
+        ...row,
+        _key: row.area,
+        children: (row.children || []).map((child) => ({
+          ...child,
+          _key: row.area + '/' + child.area
+        }))
+      }))
+    },
+
     rateOf (row) {
       if (!row.total) return 0
       return Math.min(100, Math.round((row.submitted / row.total) * 1000) / 10)
-    },
-
-    reload () {
-      // TODO 这里换成真实请求；现在只是给个反馈，避免"点了没反应"
-      this.$message.success('已刷新（示例数据）')
     }
   }
 }
@@ -157,7 +211,13 @@ export default {
 }
 
 .dashboard__select {
-  width: 180px;
+  width: 200px;
+}
+
+.dashboard__hint {
+  margin-left: 4px;
+  font-size: 12px;
+  color: #909399;
 }
 
 .dashboard__stats {

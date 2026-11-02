@@ -3,20 +3,19 @@ import request from '@/utils/request'
 /**
  * 答卷者名单（auth 服务 /api/user/**）
  *
- * 后端已实现：page / create / import。
- * updateStatus / update / syncCache 还没做 —— 对应按钮只弹提示，不假装成功。
- *
+ * 后端接口全部就绪：page / create / update / updateStatus / resetPassword / import。
  * 响应拦截器已经拆过 Result 外壳，这里拿到的就是 data。
  */
 
 /**
  * 分页查询。
  *
- * 后端支持的筛选只有四个：keyword / roleId / city / county。
+ * 后端支持六个筛选：keyword / roleId / schoolName / status / city / county。
  * keyword 会同时模糊匹配 username 和 real_name —— 所以页面上「姓名」和「账号」
- * 两个输入框最终都映射到 keyword（见 RosterManage.buildParams）。
+ * 两个输入框最终都映射到同一个 keyword（见 RosterManage.buildParams）。
  *
- * @param {{page:number,size:number,keyword?:string,roleId?:number,city?:string,county?:string}} params
+ * @param {{page:number,size:number,keyword?:string,roleId?:number,schoolName?:string,
+ *          status?:number,city?:string,county?:string}} params
  * @returns {Promise<{total:number,list:Array}>}
  */
 export function pageUser (params) {
@@ -36,14 +35,35 @@ export function createUser (data) {
   return request.post('/user', data)
 }
 
-/** 编辑答卷者（后端待做：PUT /api/user/{id}，username 不允许改） */
+/**
+ * 编辑答卷者。账号不可改（后端会忽略 username）。
+ *
+ * ⚠️ 整体覆盖语义：后端把没传的字段当成"要清空"，所以表单必须回填完整再提交。
+ * 密码不在这里改 —— 走 resetUserPassword。
+ */
 export function updateUser (id, data) {
   return request.put(`/user/${id}`, data)
 }
 
-/** 启用 / 停用（后端待做：PUT /api/user/{id}/status） */
+/**
+ * 启用 / 停用。停用是软删：不能登录，答卷全部保留。
+ *
+ * 后端停用时会顺带吊销该账号的 Redis 会话，旧 token 立即失效。
+ */
 export function updateUserStatus (id, status) {
   return request.put(`/user/${id}/status`, null, { params: { status } })
+}
+
+/**
+ * 重置密码。考生忘密码由管理员设一个新的，不需要旧密码。
+ *
+ * 后端明文入库（首次登录后升级 BCrypt），并吊销该账号的全部会话。
+ *
+ * @param {string|number} id 答卷者 id（字符串形式，后端主键超过 JS 安全整数）
+ * @param {string} password 新密码，6~32 位
+ */
+export function resetUserPassword (id, password) {
+  return request.put(`/user/${id}/password`, { password })
 }
 
 /**
@@ -66,9 +86,4 @@ export function importRows (rows, options = {}) {
     timeout: 120000,
     params: options.skipExisting ? { skipExisting: true } : undefined
   })
-}
-
-/** 凭证缓存同步（后端待做：POST /api/user/sync-redis） */
-export function syncUserCache () {
-  return request.post('/user/sync-redis')
 }

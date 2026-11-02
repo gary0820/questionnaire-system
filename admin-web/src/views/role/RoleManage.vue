@@ -123,6 +123,11 @@ import SectionCard from '@/components/base/SectionCard.vue'
 import StatusTag from '@/components/base/StatusTag.vue'
 import FormDialog from '@/components/base/FormDialog.vue'
 
+// 角色字典 + 角色×问卷映射都归 auth 服务；问卷列表归 question 服务
+import { listRoles, createRole, updateRole, getRoleQuestionnaires, saveRoleQuestionnaires } from '@/api/role'
+import { listQuestionnaires } from '@/api/question'
+import { pageUser } from '@/api/user'
+
 export default {
   name: 'RoleManageView',
 
@@ -130,53 +135,44 @@ export default {
 
   data () {
     return {
-      currentId: 1,
+      currentId: null,
+      loading: false,
       saving: false,
       formOpen: false,
       isEdit: false,
 
       statusMap: { 1: ['启用', 'success'], 0: ['停用', 'info'] },
 
-      // TODO 接 GET /api/role/list（与 survey_auth.sql 初始 7 角色对齐）
-      roles: [
-        { id: 1, code: 'student_primary', name: '小学学生', sortNo: 10, status: 1 },
-        { id: 2, code: 'student_junior', name: '初中学生', sortNo: 20, status: 1 },
-        { id: 3, code: 'teacher_primary', name: '小学教师', sortNo: 30, status: 1 },
-        { id: 4, code: 'teacher_junior', name: '初中教师', sortNo: 40, status: 1 },
-        { id: 5, code: 'principal_primary', name: '小学校长', sortNo: 50, status: 1 },
-        { id: 6, code: 'principal_junior', name: '初中校长', sortNo: 60, status: 1 },
-        { id: 7, code: 'school_all', name: '学校', sortNo: 70, status: 1 }
-      ],
-
-      // TODO 接 GET /api/questionnaire/list（question 服务）
-      questionnaires: [
-        { id: 1, name: '小学学生问卷', status: 1 },
-        { id: 2, name: '小学体育与心理问卷', status: 1 },
-        { id: 3, name: '初中学生问卷', status: 1 },
-        { id: 5, name: '小学数学教师问卷', status: 1 },
-        { id: 11, name: '小学校长问卷', status: 1 },
-        { id: 14, name: '【草稿】测试问卷', status: 0 }
-      ],
-
-      // TODO 接 GET /api/role/{id}/questionnaires —— exam_role_questionnaire 全量
-      assignments: [
-        { id: 1, roleId: 1, questionnaireId: 1 },
-        { id: 2, roleId: 1, questionnaireId: 2 },
-        { id: 3, roleId: 2, questionnaireId: 3 },
-        { id: 4, roleId: 3, questionnaireId: 5 },
-        { id: 5, roleId: 5, questionnaireId: 11 },
-        // 草稿卷也挂上了：验证「挂了但没发布」仍不出现在登录页
-        { id: 6, roleId: 1, questionnaireId: 14 }
-      ],
-
-      // TODO 接 GET /api/user/page 统计（这里只演示人数展示）
-      userCounts: { 1: 5, 2: 3, 3: 2, 4: 1, 5: 1, 6: 1, 7: 1 },
+      /** GET /api/role/list 的结果（含停用角色），按 sortNo 升序 */
+      roles: [],
+      /** GET /api/questionnaire/list 的结果（含草稿；草稿挂了也不会出现在考生登录页） */
+      questionnaires: [],
+      /** 当前角色已挂的问卷 id：保存时整包发回，后端按"全量替换"处理 */
+      assignments: [],
+      /** { roleId: 人数 }，来自 /api/user/page 的 total */
+      userCounts: {},
 
       form: this.emptyForm(),
       rules: {
         code: [{ required: true, message: '请输入角色编码', trigger: 'blur' }],
         name: [{ required: true, message: '请输入角色名称', trigger: 'blur' }]
       }
+    }
+  },
+
+  created () {
+    this.loadAll()
+  },
+
+  watch: {
+    /**
+     * 切换角色就重新拉这一角色的挂卷。
+     *
+     * 接口是按 roleId 查的，不能用"先把全量映射拉回来再按 roleId 过滤"——
+     * 那是本地假数据时代的写法，真实场景下会把所有角色的映射都搬一遍。
+     */
+    currentId () {
+      this.loadAssignments()
     }
   },
 
@@ -198,22 +194,13 @@ export default {
       return '编码 ' + (this.currentRole.code || '—') + ' · 勾选的问卷组成该角色登录后可见的列表'
     },
 
-    /** 当前角色已分配的问卷 id 集合（双向绑定到勾选框） */
+    /** 当前角色挂的问卷 id（双向绑定到勾选框，保存时整包 PUT） */
     checkedQnIds: {
       get () {
         return this.assignments
-          .filter(item => item.roleId === this.currentId)
-          .map(item => item.questionnaireId)
       },
-      set (qnIds) {
-        const others = this.assignments.filter(item => item.roleId !== this.currentId)
-        const nextId = Math.max.apply(null, [0].concat(this.assignments.map(item => item.id))) + 1
-        const fresh = qnIds.map((qnId, i) => ({
-          id: nextId + i,
-          roleId: this.currentId,
-          questionnaireId: qnId
-        }))
-        this.assignments = others.concat(fresh)
+      set (ids) {
+        this.assignments = ids
       }
     }
   },
@@ -223,8 +210,61 @@ export default {
       return { id: null, code: '', name: '', sortNo: 0, status: 1 }
     },
 
+    async loadAll () {
+      this.loading = true
+      try {
+        const [roles, questionnaires] = await Promise.all([listRoles(), listQuestionnaires()])
+        this.roles = roles || []
+        this.questionnaires = questionnaires || []
+        if (this.roles.length && !this.currentId) {
+          this.currentId = this.roles[0].id
+        }
+        this.loadUserCounts()
+      } catch (e) {
+        // request.js 的响应拦截器已经弹过错误提示，这里只保证页面不崩
+        this.roles = []
+      } finally {
+        this.loading = false
+      }
+    },
+
+    /** 当前角色挂了哪些问卷（接口按 roleId 查，切换角色要重拉） */
+    async loadAssignments () {
+      if (!this.currentId) {
+        this.assignments = []
+        return
+      }
+      try {
+        const rows = await getRoleQuestionnaires(this.currentId)
+        this.assignments = (rows || []).map(item => item.questionnaireId)
+      } catch (e) {
+        this.assignments = []
+      }
+    },
+
+    /**
+     * 每个角色有多少人。
+     *
+     * 后端没有"按角色分组统计"的接口，只能按 roleId 各查一次 total ——
+     * 角色就十来个，十几次轻量请求比新增一个统计接口划算。
+     */
+    async loadUserCounts () {
+      const pairs = await Promise.all(this.roles.map(async role => {
+        try {
+          const page = await pageUser({ page: 1, size: 1, roleId: role.id })
+          return [role.id, page.total || 0]
+        } catch (e) {
+          return [role.id, 0]
+        }
+      }))
+      const counts = {}
+      pairs.forEach(pair => { counts[pair[0]] = pair[1] })
+      this.userCounts = counts
+    },
+
     assignCount (roleId) {
-      return this.assignments.filter(item => item.roleId === roleId).length
+      // 只有当前角色知道精确值（挂卷接口按角色查），其余角色徽标留空
+      return roleId === this.currentId ? this.assignments.length : null
     },
 
     userCountOf (roleId) {
@@ -243,30 +283,47 @@ export default {
 
     openEdit () {
       this.isEdit = true
-      this.form = JSON.parse(JSON.stringify(this.currentRole))
+      this.form = {
+        id: this.currentRole.id,
+        code: this.currentRole.code,
+        name: this.currentRole.name,
+        sortNo: this.currentRole.sortNo,
+        status: this.currentRole.status
+      }
       this.formOpen = true
     },
 
-    save () {
+    async save () {
       this.saving = true
-      setTimeout(() => {
-        this.saving = false
+      try {
+        // 编辑时 code 也原样传：后端拿它做"编码不可改"的一致性校验，
+        // 传空或改值都会被拒，所以不能因为 disabled 就漏传
         if (this.isEdit) {
-          const index = this.roles.findIndex(item => item.id === this.form.id)
-          if (index > -1) this.roles.splice(index, 1, Object.assign({}, this.form))
+          await updateRole(this.form.id, this.form)
+          this.$message.success('已保存修改')
         } else {
-          const nextId = Math.max.apply(null, this.roles.map(item => item.id)) + 1
-          this.roles.push(Object.assign({}, this.form, { id: nextId }))
-          this.currentId = nextId
+          await createRole(this.form)
+          this.$message.success('已新增角色')
         }
         this.formOpen = false
-        this.$message.success('已保存（本地示例数据，未落库）')
-      }, 400)
+        await this.loadAll()
+      } finally {
+        this.saving = false
+      }
     },
 
-    saveAssign () {
-      // 真实实现是 PUT /api/role/{id}/questionnaires 整包覆盖
-      this.$message.success('分配已保存（本地示例数据，未落库）')
+    async saveAssign () {
+      if (!this.currentId) {
+        return
+      }
+      this.saving = true
+      try {
+        // 全量替换：发上来的就是勾选后的完整快照，传空数组等于「一套都不挂」
+        await saveRoleQuestionnaires(this.currentId, this.checkedQnIds)
+        this.$message.success('分配已保存')
+      } finally {
+        this.saving = false
+      }
     }
   }
 }
