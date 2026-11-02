@@ -11,7 +11,7 @@ import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
-import com.guizhou.survey.auth.service.SessionRevoker;
+import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.auth.service.impl.ExamUserServiceImpl;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.auth.JwtUtils;

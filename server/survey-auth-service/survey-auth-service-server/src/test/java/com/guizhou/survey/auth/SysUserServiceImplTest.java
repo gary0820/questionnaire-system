@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.entity.SysUser;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
-import com.guizhou.survey.auth.service.SessionRevoker;
+import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.auth.service.impl.SysUserServiceImpl;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.auth.LoginUser;

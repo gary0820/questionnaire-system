@@ -5,7 +5,7 @@ import com.guizhou.survey.auth.api.dto.ExamRoleSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamRoleVO;
 import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
-import com.guizhou.survey.auth.service.AdminOnly;
+import com.guizhou.survey.auth.support.AdminOnly;
 import com.guizhou.survey.auth.service.ExamRoleService;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
