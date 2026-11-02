@@ -6,11 +6,10 @@ import request from '@/utils/request'
  * 后端按「当前登录者所属角色挂了哪些卷」实时算出来（exam_role_questionnaire JOIN exam_role），
  * 不是前端写死的常量 —— 后台给角色挂一套卷，这里刷新一下就会多一个选项。
  *
- * 返回结构：[{ roleId: 1, roleCode: 'student_primary', roleName: '小学学生', questionnaireId: 1 }]
+ * 返回结构：[{ roleId: 1, roleCode: 'student_primary', roleName: '小学学生', questionnaireId: 1, questionnaireName: '小学教师问卷' }]
  *
- * ⚠️ 每条只有<b>问卷 id</b>，没有问卷名：问卷名与发布状态在 survey_question 库
- * （question 服务的地盘），auth 连不到。等 question 服务提供接口后，
- * 前端拿这批 id 去换名字；在那之前显示「问卷 #id」。
+ * questionnaireName 由 auth 后端调 question 的换名接口实时拼好；
+ * question 服务不可用时为 null，页面降级显示「问卷 #id」。
  */
 export function fetchMyQuestionnaires () {
   return request.get('/exam/my-questionnaires')
