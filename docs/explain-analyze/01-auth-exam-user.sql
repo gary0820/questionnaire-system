@@ -51,6 +51,8 @@
 -- 经前端代理 8091 → 网关 8190：账号前缀                -          23
 -- 经前端代理 8091 → 网关 8190：姓名前缀                -         100
 -- 经前端代理 8091 → 网关 8190：学校名前缀              -         558
+-- 经前端代理 8091 → 网关 8190：名单总数缓存首次        -        1079
+-- 经前端代理 8091 → 网关 8190：名单总数缓存命中        -          16
 -- GET /inner/user/count-by-city?questionnaireId=13    269       125
 -- GET /inner/user/count-by-county?questionnaireId=13  246       151
 -- POST /inner/user/brief（3 个用户）                   12        14

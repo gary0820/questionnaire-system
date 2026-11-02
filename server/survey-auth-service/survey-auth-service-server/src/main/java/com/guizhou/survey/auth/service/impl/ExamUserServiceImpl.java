@@ -125,6 +125,10 @@ public class ExamUserServiceImpl implements ExamUserService {
     /** 没传 / 传了非法值时的默认每页条数，与前端 ProTable 的默认值一致 */
     private static final int DEFAULT_PAGE_SIZE = 20;
 
+    /** 千万级 exam_user 的无筛选精确总数缓存；写操作主动失效，并保留短 TTL 自愈。 */
+    private static final String USER_TOTAL_CACHE_KEY = "survey:auth:user-total";
+    private static final Duration USER_TOTAL_CACHE_TTL = Duration.ofMinutes(5);
+
     private final ExamUserMapper examUserMapper;
     private final ExamRoleMapper examRoleMapper;
     private final ExamRoleQuestionnaireMapper roleQuizMapper;
@@ -481,7 +485,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         long offset = (long) (pageNo - 1) * pageSize;
 
         // 2. 先数总数。总数为 0 就直接返回空页，省掉一次注定查不到数据的查询
-        long total = examUserMapper.countWithRole(dto);
+        long total = userTotal(dto);
         List<ExamUserPageVO.Item> rows = total == 0
                 ? List.of()
                 : examUserMapper.selectPageWithRole(dto, offset, pageSize);
@@ -527,6 +531,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         user.setRoleId(dto.getRoleId());
         user.setStatus(1);
         examUserMapper.insert(user);
+        invalidateUserTotal();
         return user.getId();
     }
 
@@ -730,6 +735,9 @@ public class ExamUserServiceImpl implements ExamUserService {
         // ⑥ 计数一律用"实际成功数"：toInsert.size() 是打算插多少，不等于插成了多少
         result.setImported(inserted);
         result.setUpdated(updated);
+        if (inserted > 0) {
+            invalidateUserTotal();
+        }
         log.info("[名单导入] 本批 {} 行 → 新增 {}、覆盖 {}、跳过 {}、失败 {}",
                 rows.size(), inserted, updated, result.getSkipped(), result.getFailed());
         return result;
@@ -870,6 +878,54 @@ public class ExamUserServiceImpl implements ExamUserService {
         }
         if (dto.getLimit() != null && (dto.getLimit() < 1 || dto.getLimit() > 5000)) {
             throw new BizException(ResultCode.BIZ_ERROR, "limit 必须在 1 到 5000 之间");
+        }
+    }
+
+    /**
+     * 无筛选总数缓存：名单页首次仍走精确 COUNT，后续 5 分钟直接读 Redis。
+     * 带任一筛选条件时不能复用全量总数，仍执行数据库精确统计。
+     */
+    private long userTotal(ExamUserPageDTO dto) {
+        if (hasPageFilter(dto)) {
+            return examUserMapper.countWithRole(dto);
+        }
+        try {
+            String cached = redis.opsForValue().get(USER_TOTAL_CACHE_KEY);
+            if (cached != null) {
+                return Long.parseLong(cached);
+            }
+        } catch (RuntimeException e) {
+            // 缓存异常不能影响名单主链路，降级为数据库统计。
+            log.warn("[名单总数] 读取缓存失败，降级查库", e);
+        }
+
+        long total = examUserMapper.countWithRole(dto);
+        try {
+            redis.opsForValue().set(USER_TOTAL_CACHE_KEY, String.valueOf(total),
+                    USER_TOTAL_CACHE_TTL);
+        } catch (RuntimeException e) {
+            log.warn("[名单总数] 写入缓存失败，不影响本次查询", e);
+        }
+        return total;
+    }
+
+    private boolean hasPageFilter(ExamUserPageDTO dto) {
+        return StringUtils.hasText(dto.getCity())
+                || StringUtils.hasText(dto.getCounty())
+                || dto.getRoleId() != null
+                || StringUtils.hasText(dto.getKeyword())
+                || StringUtils.hasText(dto.getUsername())
+                || StringUtils.hasText(dto.getRealName())
+                || StringUtils.hasText(dto.getSchoolName())
+                || dto.getStatus() != null;
+    }
+
+    private void invalidateUserTotal() {
+        try {
+            redis.delete(USER_TOTAL_CACHE_KEY);
+        } catch (RuntimeException e) {
+            // 失效失败由 5 分钟 TTL 自愈，不能让已经成功的写入反向报错。
+            log.warn("[名单总数] 缓存失效失败，等待 TTL 自愈", e);
         }
     }
 
