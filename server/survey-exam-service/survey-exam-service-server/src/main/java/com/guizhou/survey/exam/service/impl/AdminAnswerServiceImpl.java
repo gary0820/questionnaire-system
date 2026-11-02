@@ -104,20 +104,16 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             throw new BizException(ResultCode.FORBIDDEN, "仅管理员可查询未答卷人员");
         }
 
-        List<UnsubmittedAssignment> assignments = querySupport.unsubmittedAssignments(query);
-        long total = assignments.size();
+        AdminAnswerQuerySupport.UnsubmittedPageResult pageResult =
+                querySupport.unsubmittedPage(query);
+        long total = pageResult.total();
         if (total == 0) {
             return new UnsubmittedPageVO(0, List.of());
         }
-
-        int start = (query.getPage() - 1) * query.getSize();
-        if (start >= total) {
+        List<UnsubmittedAssignment> pageAssignments = pageResult.assignments();
+        if (pageAssignments.isEmpty()) {
             return new UnsubmittedPageVO(total, List.of());
         }
-        List<UnsubmittedAssignment> pageAssignments = assignments.stream()
-                .skip(start)
-                .limit(query.getSize())
-                .toList();
 
         List<Long> pageUserIds = pageAssignments.stream().map(UnsubmittedAssignment::userId).distinct().toList();
         Map<Long, UserBriefVO> userById = querySupport.usersByIds(pageUserIds);

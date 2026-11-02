@@ -17,6 +17,7 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -67,9 +68,30 @@ class AdminAnswerQuerySupportTest {
 
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setQuestionnaireId(1);
-        query.setSchoolName("  no.1 middle  ");
+        query.setSchoolName("  guiyang  ");
 
         assertEquals(List.of(10L), support().matchedSubmittedUserIds(query));
+    }
+
+    @Test
+    void streamsUnsubmittedPageAndKeepsExactTotal() {
+        when(authUserClient.listIdsByCondition(any())).thenReturn(Result.ok(List.of(10L, 20L)));
+        when(answerMapper.selectList(any())).thenReturn(List.of());
+
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setQuestionnaireIds(List.of(1));
+        query.setPage(1);
+        query.setSize(1);
+
+        AdminAnswerQuerySupport.UnsubmittedPageResult result =
+                support().unsubmittedPage(query);
+
+        assertEquals(2, result.total());
+        assertEquals(List.of(new UnsubmittedAssignment(1, 10L)), result.assignments());
+        ArgumentCaptor<ExamUserIdQueryDTO> captor = ArgumentCaptor.forClass(ExamUserIdQueryDTO.class);
+        org.mockito.Mockito.verify(authUserClient).listIdsByCondition(captor.capture());
+        assertEquals(5000, captor.getValue().getLimit());
+        org.junit.jupiter.api.Assertions.assertNull(captor.getValue().getAfterId());
     }
 
     @Test

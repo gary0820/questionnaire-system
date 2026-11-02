@@ -45,7 +45,7 @@ public class UnsubmittedPageRequestDTO {
     @Schema(description = "姓名，模糊匹配；空白 = 不限", example = "赵")
     private String realName;
 
-    @Schema(description = "学校名称，模糊匹配；空白 = 不限")
+    @Schema(description = "学校名称，前缀匹配；空白 = 不限")
     @Size(max = 200, message = "学校名称不能超过200字符")
     private String schoolName;
 }

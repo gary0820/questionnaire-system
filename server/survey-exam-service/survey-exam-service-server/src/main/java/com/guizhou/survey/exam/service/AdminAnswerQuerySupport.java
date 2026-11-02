@@ -34,6 +34,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminAnswerQuerySupport {
     private static final int USER_BATCH_SIZE = 1000;
+    private static final int USER_PAGE_SIZE = 5000;
 
     private final AnswerMapper answerMapper;
     private final AuthUserClient authUserClient;
@@ -118,6 +119,58 @@ public class AdminAnswerQuerySupport {
                 .toList();
     }
 
+    /**
+     * 流式计算未答卷分页：扫描全部应签用户得到精确总数，但只保留当前页。
+     * 这是管理端分页接口使用的路径，避免把数百万条 assignment 放入 JVM。
+     */
+    public UnsubmittedPageResult unsubmittedPage(UnsubmittedPageRequestDTO query) {
+        List<Integer> questionnaireIds = questionnaireIds(query);
+        int pageSize = query.getSize() == null || query.getSize() < 1
+                ? 20 : Math.min(query.getSize(), 200);
+        int pageNo = query.getPage() == null || query.getPage() < 1 ? 1 : query.getPage();
+        long offset = (long) (pageNo - 1) * pageSize;
+        long total = 0;
+        List<UnsubmittedAssignment> pageItems = new ArrayList<>(pageSize);
+        boolean hasSchoolFilter = StringUtils.hasText(query.getSchoolName());
+        String schoolPrefix = hasSchoolFilter
+                ? normalize(query.getSchoolName()).toLowerCase(Locale.ROOT) : null;
+
+        for (Integer questionnaireId : questionnaireIds) {
+            Long afterId = null;
+            while (true) {
+                ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
+                userQuery.setQuestionnaireId(questionnaireId);
+                userQuery.setRealName(normalize(query.getRealName()));
+                userQuery.setCity(normalize(query.getCity()));
+                userQuery.setCounty(normalize(query.getCounty()));
+                userQuery.setAfterId(afterId);
+                userQuery.setLimit(USER_PAGE_SIZE);
+                List<Long> userIds = authUserClient.listIdsByCondition(userQuery).orThrow();
+                if (userIds.isEmpty()) {
+                    break;
+                }
+
+                List<Long> matchedUserIds = schoolPrefix == null
+                        ? userIds : filterBySchool(userIds, schoolPrefix);
+                Set<Long> submittedIds = submittedUserIds(questionnaireId, matchedUserIds);
+                for (Long userId : matchedUserIds) {
+                    if (!submittedIds.contains(userId)) {
+                        if (total >= offset && pageItems.size() < pageSize) {
+                            pageItems.add(new UnsubmittedAssignment(questionnaireId, userId));
+                        }
+                        total++;
+                    }
+                }
+
+                afterId = userIds.get(userIds.size() - 1);
+                if (userIds.size() < USER_PAGE_SIZE) {
+                    break;
+                }
+            }
+        }
+        return new UnsubmittedPageResult(total, pageItems);
+    }
+
     public Map<Long, UserBriefVO> usersByIds(Collection<Long> userIds) {
         List<Long> distinctIds = userIds.stream().filter(Objects::nonNull).distinct().toList();
         Map<Long, UserBriefVO> users = new HashMap<>();
@@ -177,7 +230,7 @@ public class AdminAnswerQuerySupport {
                 .filter(userId -> {
                     UserBriefVO user = users.get(userId);
                     return user != null && user.getSchoolName() != null
-                            && user.getSchoolName().toLowerCase(Locale.ROOT).contains(keyword);
+                            && user.getSchoolName().toLowerCase(Locale.ROOT).startsWith(keyword);
                 })
                 .toList();
     }
@@ -204,5 +257,10 @@ public class AdminAnswerQuerySupport {
 
     /** 问卷与用户组合的唯一键。 */
     public record UnsubmittedAssignment(Integer questionnaireId, Long userId) {
+    }
+
+    /** 当前页记录 + 精确未答卷总数。 */
+    public record UnsubmittedPageResult(
+            long total, List<UnsubmittedAssignment> assignments) {
     }
 }
