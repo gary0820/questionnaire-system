@@ -100,6 +100,26 @@ ORDER BY
   id DESC
 LIMIT 10 OFFSET 0;
 
+-- 按用户/用户批次查看答卷：idx_user_questionnaire_time 是覆盖索引，
+-- ORDER BY create_time DESC, id DESC 可直接按索引反向读取。
+EXPLAIN ANALYZE
+SELECT
+  id,
+  user_id,
+  questionnaire_id,
+  create_time
+FROM answer
+WHERE user_id IN (
+  1000000000000000272,
+  1000000000000000543,
+  1000000000000000814
+)
+  AND questionnaire_id = 10
+ORDER BY
+  create_time DESC,
+  id DESC
+LIMIT 10 OFFSET 0;
+
 -- matchedUserIds 非空版本：
 EXPLAIN ANALYZE
 SELECT
