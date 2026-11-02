@@ -1,5 +1,9 @@
 <template>
   <el-form label-width="96px" size="small" class="question-editor" @submit.native.prevent>
+    <el-form-item label="题目顺序">
+      <el-input-number :value="value.orderNo" :min="1" :precision="0" @change="patch('orderNo', $event)" />
+      <span class="question-editor__hint">同卷须为不重复的正整数；有规则引用时源题必须在前。</span>
+    </el-form-item>
     <el-form-item label="题型">
       <el-select :value="value.qType" class="full" @change="patch('qType', $event)">
         <el-option
@@ -17,6 +21,7 @@
     <el-form-item label="题号">
       <el-input
         :value="value.qNo"
+        maxlength="24"
         placeholder="如 A1-1，留空则按顺序显示数字"
         class="full"
         @input="patch('qNo', $event)"
@@ -26,6 +31,7 @@
     <el-form-item label="所属部分">
       <el-input
         :value="value.section"
+        maxlength="120"
         placeholder="如 第一部分 基本信息"
         class="full"
         @input="patch('section', $event)"
@@ -56,35 +62,37 @@
     </el-form-item>
 
     <el-form-item label="计分方向">
-      <el-select :value="value.scoreType" clearable placeholder="不参与计分" class="full" @change="patch('scoreType', $event)">
-        <el-option label="正向计分" value="positive" />
-        <el-option label="反向计分" value="negative" />
-        <el-option label="注意力检测" value="attention" />
+      <el-select :value="value.scoreType" clearable :disabled="!hasOptions || value.qType === 6"
+                 placeholder="不参与计分" class="full" @change="patch('scoreType', $event)">
+        <el-option v-if="value.qType !== 6" label="正向计分" value="positive" />
+        <el-option v-if="value.qType !== 6" label="反向计分" value="negative" />
+        <el-option v-if="value.qType === 6" label="注意力检测" value="attention" />
       </el-select>
+      <span class="question-editor__hint">分值为最终分值，不自动反转。注意力题必须仅一个选项得 1 分，其余为 0 分。</span>
     </el-form-item>
 
     <el-form-item v-if="hasOptions" label="选项">
-      <option-editor :value="value.options" @input="patch('options', $event)" />
+      <option-editor :value="value.options" :scoring-enabled="!!value.scoreType" :allow-other="[1, 2].includes(value.qType)"
+                     @input="patch('options', $event)" />
     </el-form-item>
 
     <el-form-item v-if="isMatrix" label="矩阵行">
-      <el-input
-        :value="rowsText"
-        type="textarea"
-        :rows="3"
-        placeholder="一行一个，如：&#10;我喜欢上学&#10;我能按时完成作业"
-        @input="patchMatrixRows($event)"
-      />
+      <div v-for="(item, index) in matrixRows" :key="item.key" class="question-editor__axis">
+        <span>{{ item.key }}</span>
+        <el-input :value="item.label" maxlength="600" placeholder="行文本" @input="patchAxis('rows', index, $event)" />
+        <el-button icon="el-icon-delete" :disabled="matrixRows.length <= 1" @click="removeAxis('rows', index)" />
+      </div>
+      <el-button size="mini" icon="el-icon-plus" @click="addAxis('rows')">添加矩阵行</el-button>
     </el-form-item>
 
     <el-form-item v-if="isMatrix" label="矩阵列">
-      <el-input
-        :value="colsText"
-        type="textarea"
-        :rows="2"
-        placeholder="一行一个，如：&#10;不同意&#10;一般&#10;同意"
-        @input="patchMatrixCols($event)"
-      />
+      <div v-for="(item, index) in matrixCols" :key="item.key" class="question-editor__axis">
+        <span>{{ item.key }}</span>
+        <el-input :value="item.label" maxlength="600" placeholder="列文本" @input="patchAxis('cols', index, $event)" />
+        <el-button icon="el-icon-delete" :disabled="matrixCols.length <= 2" @click="removeAxis('cols', index)" />
+      </div>
+      <el-button size="mini" icon="el-icon-plus" @click="addAxis('cols')">添加矩阵列</el-button>
+      <span class="question-editor__hint">行列 key 不随文本修改或删除重排，避免改变答案引用。</span>
     </el-form-item>
   </el-form>
 </template>
@@ -102,11 +110,7 @@
  */
 import { Q_TYPE, Q_TYPE_OPTIONS } from '@shared/question'
 import OptionEditor from './OptionEditor.vue'
-
-const EMPTY_OPTIONS = [
-  { key: 'A', label: '', score: null, isOther: false },
-  { key: 'B', label: '', score: null, isOther: false }
-]
+import { changeQuestionType, nextAxisKey } from '@/utils/questionContract.mjs'
 
 export default {
   name: 'QuestionEditor',
@@ -136,65 +140,46 @@ export default {
       return Number(this.value.qType) !== Number(this.value._originalType || this.value.qType)
     },
 
-    rowsText () {
-      const rows = (this.value.matrixCfg && this.value.matrixCfg.rows) || []
-      return rows.map(row => row.label).join('\n')
+    matrixRows () {
+      return (this.value.matrixCfg && this.value.matrixCfg.rows) || []
     },
 
-    colsText () {
-      const cols = (this.value.matrixCfg && this.value.matrixCfg.cols) || []
-      return cols.map(col => col.label).join('\n')
+    matrixCols () {
+      return (this.value.matrixCfg && this.value.matrixCfg.cols) || []
     }
   },
 
   methods: {
     patch (field, val) {
-      const next = Object.assign({}, this.value, { [field]: val })
-
       if (field === 'qType') {
-        // 换题型要把上一种题型的配置清掉，否则会出现
-        // "单选题带着矩阵行列"这种脏数据，后端存进去之后渲染端会读出多余的字段
-        next.options = this.needOptions(val) ? (this.value.options && this.value.options.length ? this.value.options : cloneOptions(EMPTY_OPTIONS)) : []
-        next.matrixCfg = this.needMatrix(val) ? (this.value.matrixCfg || { rows: [], cols: [] }) : { rows: [], cols: [] }
+        if (val !== this.value.qType) this.$emit('input', changeQuestionType(this.value, val))
+        return
       }
-
+      const next = Object.assign({}, this.value, { [field]: val })
+      if (field === 'scoreType' && !val) {
+        next.scoreType = null
+        next.options = (this.value.options || []).map(item => ({ ...item, score: null }))
+      }
       this.$emit('input', next)
     },
 
-    needOptions (qType) {
-      return [Q_TYPE.SINGLE, Q_TYPE.MULTIPLE, Q_TYPE.SCALE, Q_TYPE.ATTENTION]
-        .indexOf(Number(qType)) > -1
+    patchAxis (axis, index, label) {
+      const values = this.value.matrixCfg[axis].map((item, i) => i === index ? { ...item, label } : item)
+      this.patch('matrixCfg', { ...this.value.matrixCfg, [axis]: values })
     },
 
-    needMatrix (qType) {
-      return Number(qType) === Q_TYPE.MATRIX
+    addAxis (axis) {
+      const values = this.value.matrixCfg[axis]
+      const key = nextAxisKey(values, axis === 'rows' ? 'r' : 'c')
+      this.patch('matrixCfg', { ...this.value.matrixCfg, [axis]: values.concat({ key, label: '' }) })
     },
 
-    patchMatrixRows (text) {
-      const rows = splitLines(text).map((label, i) => ({ key: 'r' + (i + 1), label }))
-      this.patch('matrixCfg', Object.assign({ cols: [] }, this.value.matrixCfg, { rows }))
-    },
-
-    patchMatrixCols (text) {
-      const cols = splitLines(text).map((label, i) => ({
-        key: String.fromCharCode(65 + (i % 26)),
-        label
-      }))
-      this.patch('matrixCfg', Object.assign({ rows: [] }, this.value.matrixCfg, { cols }))
+    removeAxis (axis, index) {
+      this.patch('matrixCfg', { ...this.value.matrixCfg, [axis]: this.value.matrixCfg[axis].filter((_, i) => i !== index) })
     }
   }
 }
 
-function splitLines (text) {
-  return String(text || '')
-    .split('\n')
-    .map(line => line.trim())
-    .filter(line => line !== '')
-}
-
-function cloneOptions (options) {
-  return options.map(opt => Object.assign({}, opt))
-}
 </script>
 
 <style scoped>
@@ -204,6 +189,17 @@ function cloneOptions (options) {
 
 .full {
   width: 100%;
+}
+
+.question-editor__axis {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.question-editor__axis > span {
+  min-width: 30px;
 }
 
 .question-editor__hint {

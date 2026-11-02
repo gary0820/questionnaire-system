@@ -27,7 +27,7 @@ spring:
             - id: question
               uri: lb://survey-question-service-server
               predicates:
-                - Path=/api/questionnaire/**,/api/question/**
+                - Path=/api/questionnaire/**,/api/question/**,/api/rule/**
             - id: exam
               uri: lb://survey-exam-service-server
               predicates:

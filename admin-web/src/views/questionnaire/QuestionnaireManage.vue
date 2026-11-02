@@ -1,178 +1,146 @@
 <template>
   <div class="qn-manage">
-    <page-header
-      title="问卷管理"
-      desc="questionnaire 表：一行 = 一套卷。只有「已发布」的问卷会出现在考生登录页；题目在「题目管理」维护。"
-    >
+    <page-header title="问卷管理" desc="真实题库数据：新建为草稿，录入题目/规则后显式发布。角色分配仍由 auth 维护。">
       <template #actions>
-        <el-button size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增问卷</el-button>
+        <el-button size="small" type="primary" icon="el-icon-plus" :disabled="busy" @click="openCreate">新增问卷</el-button>
+        <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="loadData">刷新</el-button>
       </template>
     </page-header>
-
-    <pro-table
-      :data="rows"
-      :total="rows.length"
-      :show-pager="false"
-      :page-size="rows.length || 1"
-      row-key="id"
-    >
+    <el-alert class="qn-manage__notice" type="warning" :closable="false" show-icon
+              title="已发布内容被编辑后会回到草稿，须重新发布。物理删除不可恢复，不会删除历史答案，但可能无法还原原题。" />
+    <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" />
+    <pro-table :data="rows" :loading="loading" :total="rows.length" :show-pager="false"
+               :page-size="rows.length || 1" row-key="id">
       <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" label="问卷名称" min-width="240" show-overflow-tooltip />
+      <el-table-column prop="name" label="问卷名称" min-width="220" show-overflow-tooltip />
       <el-table-column prop="qnCount" label="题目数" width="90" align="center">
-        <template #default="{ row }">
-          <router-link class="qn-manage__link" :to="'/question?questionnaireId=' + row.id">
-            {{ row.qnCount }}
-          </router-link>
-        </template>
+        <template #default="{ row }"><router-link :to="'/question?questionnaireId=' + row.id">{{ row.qnCount }}</router-link></template>
       </el-table-column>
       <el-table-column label="提交次数" width="110" align="center">
-        <template #default="{ row }">
-          <el-tag size="mini" :type="row.allowMultiple ? 'info' : 'warning'">
-            {{ row.allowMultiple ? '允许多次' : '仅一次' }}
-          </el-tag>
-        </template>
+        <template #default="{ row }">{{ row.allowMultiple === 1 ? '允许多次' : '仅一次' }}</template>
       </el-table-column>
-      <el-table-column prop="sortNo" label="排序号" width="80" align="center" />
+      <el-table-column prop="sortNo" label="排序号" width="80" />
       <el-table-column label="状态" width="100">
-        <template #default="{ row }">
-          <status-tag :value="row.status" :map="statusMap" />
-        </template>
+        <template #default="{ row }"><status-tag :value="row.status" :map="statusMap" /></template>
       </el-table-column>
-      <el-table-column prop="createTime" label="创建时间" width="165" />
-      <el-table-column label="操作" width="140" align="center">
+      <el-table-column label="创建时间" width="165">
+        <template #default="{ row }">{{ row.createTime ? row.createTime.replace('T', ' ') : '—' }}</template>
+      </el-table-column>
+      <el-table-column label="操作" width="250" align="center">
         <template #default="{ row }">
-          <el-button type="text" size="mini" @click="openEdit(row)">编辑</el-button>
-          <confirm-button
-            text="删除"
-            message="删除后历史答卷的 questionnaire_id 会变孤儿，统计里这卷的名字会显示不出来。确定要删？"
-            @confirm="remove(row)"
-          />
+          <el-button type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>
+          <el-button type="text" size="mini" :disabled="busy" :loading="busyId === row.id && busyAction === 'publish'" @click="publish(row)">{{ row.status === 1 ? '重新发布' : '发布' }}</el-button>
+          <router-link :to="'/rule?questionnaireId=' + row.id" class="qn-manage__link">规则</router-link>
+          <confirm-button text="删除" :disabled="busy" :loading="busyId === row.id && busyAction === 'delete'"
+                          message="将不可恢复地物理删除问卷、所有题目和关联规则；历史答案/角色映射不删除，但可能无法回显原题。确定删除？"
+                          @confirm="remove(row)" />
         </template>
       </el-table-column>
     </pro-table>
-
-    <!-- 新增 / 编辑 -->
-    <form-dialog
-      :visible.sync="formOpen"
-      :title="isEdit ? '编辑问卷' : '新增问卷'"
-      :model="form"
-      :loading="saving"
-      width="560px"
-      @submit="save"
-    >
-      <questionnaire-form :value.sync="form" />
+    <form-dialog :visible.sync="formOpen" :title="isEdit ? '编辑问卷' : '新增问卷'" :model="form"
+                 :loading="saving" width="600px" @submit="save">
+      <questionnaire-form v-model="form" :editing="isEdit" :initial-status="originalStatus" />
     </form-dialog>
   </div>
 </template>
 
 <script>
-/**
- * 问卷管理（questionnaire 表）
- *
- * 只管「卷子本身」：名称、提交次数策略、排序、状态。
- * 卷子里的题去「题目管理」，能答这套卷的角色去「角色管理」。
- *
- * ⚠️ 数据是示例值（question 服务未实现）。真实接口规划：
- *    GET    /api/questionnaire/list
- *    POST   /api/questionnaire
- *    PUT    /api/questionnaire/{id}
- *    DELETE /api/questionnaire/{id}
- */
 import PageHeader from '@/components/base/PageHeader.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import FormDialog from '@/components/base/FormDialog.vue'
 import StatusTag from '@/components/base/StatusTag.vue'
 import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import QuestionnaireForm from '@/components/biz/QuestionnaireForm.vue'
+import { listQuestionnaires, createQuestionnaire, updateQuestionnaire, deleteQuestionnaire, publishQuestionnaire } from '@/api/question'
+import { questionnaireRequest } from '@/utils/questionContract.mjs'
 
 export default {
   name: 'QuestionnaireManageView',
-
   components: { PageHeader, ProTable, FormDialog, StatusTag, ConfirmButton, QuestionnaireForm },
-
   data () {
     return {
-      saving: false,
-      formOpen: false,
-      isEdit: false,
-
-      // 0 草稿 / 1 已发布 / 2 已归档
-      statusMap: {
-        0: ['草稿', 'info'],
-        1: ['已发布', 'success'],
-        2: ['已归档', 'warning']
-      },
-
-      // TODO 接 GET /api/questionnaire/list
-      rows: [
-        { id: 1, name: '小学学生问卷', status: 1, sortNo: 10, allowMultiple: 1, qnCount: 4, createTime: '2026-10-01 09:00' },
-        { id: 2, name: '初中学生问卷', status: 1, sortNo: 10, allowMultiple: 1, qnCount: 3, createTime: '2026-10-01 09:00' },
-        { id: 3, name: '小学教师问卷', status: 0, sortNo: 30, allowMultiple: 0, qnCount: 2, createTime: '2026-10-05 14:20' },
-        { id: 4, name: '小学校长问卷', status: 1, sortNo: 50, allowMultiple: 0, qnCount: 1, createTime: '2026-10-08 10:11' }
-      ],
-
-      form: this.emptyForm()
+      rows: [], loading: false, loadError: '', saving: false, busyId: null, busyAction: '',
+      formOpen: false, isEdit: false, originalStatus: 0,
+      form: { id: null, name: '', allowMultiple: 1, sortNo: 0, status: 0 },
+      statusMap: { 0: ['草稿', 'info'], 1: ['已发布', 'success'], 2: ['已归档', 'warning'] }
     }
   },
-
+  computed: {
+    busy () { return this.loading || this.saving || this.busyId !== null }
+  },
+  created () { this.loadData() },
   methods: {
-    emptyForm () {
-      return { id: null, name: '', allowMultiple: 1, sortNo: 0, status: 0 }
+    async loadData () {
+      this.loading = true
+      this.loadError = ''
+      try {
+        this.rows = await listQuestionnaires()
+      } catch (error) {
+        this.loadError = '问卷加载失败，请检查服务后点击刷新：' + error.message
+      } finally {
+        this.loading = false
+      }
     },
-
     openCreate () {
       this.isEdit = false
-      this.form = this.emptyForm()
+      this.originalStatus = 0
+      this.form = { id: null, name: '', allowMultiple: 1, sortNo: 0, status: 0 }
       this.formOpen = true
     },
-
     openEdit (row) {
       this.isEdit = true
-      this.form = JSON.parse(JSON.stringify(row))
+      this.originalStatus = row.status
+      this.form = { id: row.id, name: row.name, allowMultiple: row.allowMultiple, sortNo: row.sortNo, status: row.status }
       this.formOpen = true
     },
-
-    save () {
-      if (!this.form.name || !this.form.name.trim()) {
-        this.$message.warning('问卷名称不能为空')
+    async save () {
+      if (this.saving) return
+      let payload
+      try { payload = questionnaireRequest(this.form, this.isEdit) } catch (error) {
+        this.$message.warning(error.message)
         return
       }
       this.saving = true
-      // 模拟一次请求耗时，让 FormDialog 的 loading 有东西可演
-      setTimeout(() => {
-        this.saving = false
-        if (this.isEdit) {
-          const index = this.rows.findIndex(item => item.id === this.form.id)
-          if (index > -1) this.rows.splice(index, 1, Object.assign({}, this.form))
-        } else {
-          const nextId = Math.max.apply(null, this.rows.map(item => item.id)) + 1
-          this.rows.push(Object.assign({}, this.form, {
-            id: nextId,
-            qnCount: 0,
-            createTime: new Date().toISOString().slice(0, 16).replace('T', ' ')
-          }))
-        }
+      try {
+        if (this.isEdit) await updateQuestionnaire(this.form.id, payload)
+        else await createQuestionnaire(payload)
         this.formOpen = false
-        this.$message.success('已保存（本地示例数据，未落库）')
-      }, 400)
+        this.$message.success('问卷已保存到数据库')
+        await this.loadData()
+      } catch (error) {
+        // API 错误由 request.js 提示；保留表单，不能伪装成功或丢掉用户输入。
+      } finally { this.saving = false }
     },
-
-    remove (row) {
-      const index = this.rows.findIndex(item => item.id === row.id)
-      if (index > -1) this.rows.splice(index, 1)
-      this.$message.success('已删除（本地示例数据）')
+    async publish (row) {
+      if (this.busy) return
+      this.busyId = row.id
+      this.busyAction = 'publish'
+      try {
+        await this.$confirm('将校验整卷并发布「' + row.name + '」。答题批次内请勿再修改题库。继续？', '发布问卷', { type: 'warning' })
+        await publishQuestionnaire(row.id)
+        this.$message.success('问卷已发布，题库快照已刷新')
+        await this.loadData()
+      } catch (error) {
+        // 取消不处理；接口校验失败仍保持原状态，由统一拦截器显示原因。
+      } finally { this.busyId = null; this.busyAction = '' }
+    },
+    async remove (row) {
+      if (this.busy) return
+      this.busyId = row.id
+      this.busyAction = 'delete'
+      try {
+        await deleteQuestionnaire(row.id)
+        this.$message.success('问卷及其题目、规则已物理删除')
+        await this.loadData()
+      } catch (error) {
+        // 失败时不从本地列表移除，数据库成功后再重新查询。
+      } finally { this.busyId = null; this.busyAction = '' }
     }
   }
 }
 </script>
 
 <style scoped>
-.qn-manage__link {
-  color: #409eff;
-  text-decoration: none;
-}
-
-.qn-manage__link:hover {
-  text-decoration: underline;
-}
+.qn-manage__notice { margin-bottom: 16px; }
+.qn-manage__link { margin: 0 12px; color: #409eff; text-decoration: none; }
 </style>

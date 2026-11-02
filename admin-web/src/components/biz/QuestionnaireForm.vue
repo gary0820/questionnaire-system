@@ -21,8 +21,7 @@
         @change="patch('allowMultiple', $event)"
       />
       <div class="q-form__hint">
-        允许多次：同一人每次提交都会新增一条记录，统计默认取最后一次作答；<br>
-        仅一次：重复提交会被接口直接拒绝（返回 409）。
+        本页维护提交策略；实际重复提交限制由答题服务执行。
       </div>
     </el-form-item>
 
@@ -30,6 +29,7 @@
       <el-input-number
         :value="value.sortNo"
         :min="0"
+        :precision="0"
         :controls="false"
         class="q-form__sort"
         @change="patch('sortNo', $event)"
@@ -37,16 +37,17 @@
       <span class="q-form__hint q-form__hint--inline">登录页里问卷的显示顺序，越小越靠前。</span>
     </el-form-item>
 
-    <el-form-item label="状态">
+    <el-form-item v-if="editing" label="状态">
       <el-radio-group :value="value.status" @input="patch('status', $event)">
         <el-radio :label="0">草稿</el-radio>
-        <el-radio :label="1">已发布</el-radio>
+        <el-radio :label="1" :disabled="initialStatus !== 1">保持已发布</el-radio>
         <el-radio :label="2">已归档</el-radio>
       </el-radio-group>
       <div class="q-form__hint">
-        只有「已发布」的问卷会出现在考生登录页；归档后不能再作答，但历史答卷仍在。
+        草稿/归档不能在此直接发布，请保存后使用列表的「发布」按钮。修改已发布问卷名称或提交策略会回草稿。
       </div>
     </el-form-item>
+    <el-form-item v-else label="状态"><el-tag size="small" type="info">新建为草稿</el-tag></el-form-item>
   </el-form>
 </template>
 
@@ -54,18 +55,15 @@
 /**
  * 问卷表单（questionnaire 表）
  *
- * ⚠️ 关于 allowMultiple 的一个业务事实，界面上已经写明：
- *    允许多次提交时，统计默认只取每人每卷"最后一次"（attempt_no 最大那行），
- *    否则同一个孩子做三遍，学校的完成率会被算成 300%。
- *
- * 状态用单选而不是开关：草稿/已发布/已归档是三态，开关只能表达两态，
- * 硬套开关的结果是"归档"永远做不到。
+ * 发布必须走独立接口；普通编辑只能保持发布、转草稿或归档。
  */
 export default {
   name: 'QuestionnaireForm',
 
   props: {
-    value: { type: Object, required: true }
+    value: { type: Object, required: true },
+    editing: { type: Boolean, default: false },
+    initialStatus: { type: Number, default: 0 }
   },
 
   methods: {

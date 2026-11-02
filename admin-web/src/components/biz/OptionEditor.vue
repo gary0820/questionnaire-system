@@ -12,6 +12,7 @@
       />
 
       <el-input-number
+        v-if="scoringEnabled"
         :value="opt.score"
         size="small"
         :controls="false"
@@ -21,6 +22,7 @@
       />
 
       <el-checkbox
+        v-if="allowOther"
         :value="!!opt.isOther"
         class="opt-row__other"
         @change="patch(index, { isOther: $event })"
@@ -60,7 +62,7 @@
     <div class="option-editor__foot">
       <el-button size="small" icon="el-icon-plus" @click="add">添加选项</el-button>
       <span class="option-editor__tip">
-        选项编号自动生成（A、B、C…），「其他」最多一个。分值可留空。
+        选项 key 保持稳定，移动/删除不会重编号；单选、多选最多一个「其他」。计分题须填写分值。
       </span>
     </div>
   </div>
@@ -70,21 +72,18 @@
 /**
  * 选项编辑器
  *
- * 三条规则写死在组件里（不是防呆，是数据契约）：
- * 1. **key 自动生成且不允许手改** —— key 会进 answer.answers 的 value，
- *    人工填 key 迟早出现重复或错位（"选了 B 却记成 C"这种事故查不出来）。
- * 2. **「其他」最多一个** —— 答案值用 "other:文本" 表示，
- *    有两个「其他」时无法区分是哪一项被填了。
- * 3. **增删后重排 key** —— 删掉 B 之后，原来的 C 会变成 B，
- *    看着不连续但语义正确：一套卷的选项 key 必须是从 A 开始的连续序列。
- *    ⚠️ 已发布问卷改选项会导致历史答案 key 对不上，界面上要提示（题库页负责）。
+ * key 是答案/规则引用，不能因编辑文本、移动或删除其他选项而改变；新增才分配未使用的 key。
  */
+import { nextOptionKey } from '@/utils/questionContract.mjs'
+
 export default {
   name: 'OptionEditor',
 
   props: {
     /** [{ key, label, score, isOther }] */
-    value: { type: Array, default: () => [] }
+    value: { type: Array, default: () => [] },
+    scoringEnabled: { type: Boolean, default: true },
+    allowOther: { type: Boolean, default: true }
   },
 
   computed: {
@@ -105,9 +104,7 @@ export default {
      * 父组件的表单也不会变脏，保存时会把改动丢掉。
      */
     commit (rows) {
-      // 重排 key，保证从 A 开始连续
-      const next = rows.map((row, i) => Object.assign({}, row, { key: keyAt(i) }))
-      this.$emit('input', next)
+      this.$emit('input', rows.map(row => Object.assign({}, row)))
     },
 
     patch (index, changes) {
@@ -123,7 +120,7 @@ export default {
     },
 
     add () {
-      this.commit(this.list.concat([{ key: '', label: '', score: null, isOther: false }]))
+      this.commit(this.list.concat([{ key: nextOptionKey(this.list), label: '', score: null, isOther: false }]))
     },
 
     remove (index) {
@@ -144,12 +141,6 @@ export default {
   }
 }
 
-/** 序号 → 选项 key：0→A、25→Z、26→A1、27→B1… */
-function keyAt (index) {
-  const letter = String.fromCharCode(65 + (index % 26))
-  const round = Math.floor(index / 26)
-  return round === 0 ? letter : letter + round
-}
 </script>
 
 <style scoped>

@@ -1,342 +1,206 @@
 <template>
   <div class="rule-manage">
-    <page-header
-      title="跳转规则管理"
-      desc="question_rule 表：源题选了某个选项后，对目标题做 显示 / 隐藏 / 必答 / 免答。按左侧问卷筛选源题。"
-    >
+    <page-header title="跳转规则管理" desc="同卷前向规则：源题选项命中后，对后面的目标题做显示、隐藏、必答或免答。">
       <template #actions>
-        <el-button size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增规则</el-button>
+        <el-button size="small" type="primary" icon="el-icon-plus" :disabled="busy || questions.length < 2 || !!loadError" @click="openCreate">新增规则</el-button>
+        <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="reload">刷新</el-button>
       </template>
     </page-header>
-
+    <el-alert class="rule-manage__notice" type="warning" :closable="false" show-icon
+              title="规则增改删会使已发布问卷回草稿，须重新发布。同一目标题最多一条规则；不允许跨卷、反向或自引用。" />
+    <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" />
+    <el-alert v-if="!loading && !questionnaires.length && !loadError" title="暂无问卷，请先创建问卷并录入题目。" type="info" :closable="false" />
     <div class="rule-manage__body">
-      <!-- 左：问卷筛选（复用 SideNav，与题目管理同款用法） -->
-      <aside class="rule-manage__aside">
-        <side-nav
-          :items="questionnaireNav"
-          :active="String(currentId)"
-          title="问卷"
-          @select="selectQuestionnaire"
-        />
-      </aside>
-
-      <!-- 右：当前问卷的规则 -->
-      <div class="rule-manage__main">
-        <section-card :title="currentQuestionnaire.name || '—'" desc="只列「源题属于这套卷」的规则；目标题可以跨卷。">
-          <pro-table
-            :data="rules"
-            :total="rules.length"
-            :show-pager="false"
-            :page-size="rules.length || 1"
-            row-key="id"
-          >
-            <el-table-column label="源题（触发）" min-width="220">
+      <aside class="rule-manage__aside"><side-nav :items="questionnaireNav" :active="String(currentId || '')" title="问卷" @select="selectQuestionnaire" /></aside>
+      <div v-if="currentId" class="rule-manage__main">
+        <section-card :title="currentQuestionnaire.name || '加载中'" :desc="'当前状态：' + statusLabel + '；只使用当前卷题目。'">
+          <pro-table :data="rules" :loading="loading" :total="rules.length" :show-pager="false" :page-size="rules.length || 1" row-key="id">
+            <el-table-column label="源题" min-width="200"><template #default="{ row }">{{ questionLabel(row.sourceQuestionId) }}</template></el-table-column>
+            <el-table-column label="触发值" min-width="130"><template #default="{ row }">{{ row.triggerValue || '任意有效作答' }}</template></el-table-column>
+            <el-table-column label="目标题" min-width="200"><template #default="{ row }">{{ questionLabel(row.targetQuestionId) }}</template></el-table-column>
+            <el-table-column label="动作" width="90"><template #default="{ row }">{{ actionLabel(row.action) }}</template></el-table-column>
+            <el-table-column label="操作" width="140">
               <template #default="{ row }">
-                <div class="rule-manage__q">
-                  <span class="rule-manage__qno">{{ qNoOf(row.sourceQuestionId) }}</span>
-                  {{ shortTitle(titleOf(row.sourceQuestionId)) }}
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="触发值" width="130" align="center">
-              <template #default="{ row }">
-                <el-tag v-if="row.triggerValue" size="mini">{{ row.triggerValue }}</el-tag>
-                <span v-else class="rule-manage__any">任何选择</span>
-              </template>
-            </el-table-column>
-            <el-table-column label="目标题" min-width="220">
-              <template #default="{ row }">
-                <div class="rule-manage__q">
-                  <span class="rule-manage__qno">{{ qNoOf(row.targetQuestionId) }}</span>
-                  {{ shortTitle(titleOf(row.targetQuestionId)) }}
-                </div>
-              </template>
-            </el-table-column>
-            <el-table-column label="动作" width="90" align="center">
-              <template #default="{ row }">
-                <el-tag size="mini" :type="actionTag(row.action)">{{ actionLabel(row.action) }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="140" align="center">
-              <template #default="{ row }">
-                <el-button type="text" size="mini" @click="openEdit(row)">编辑</el-button>
-                <confirm-button
-                  text="删除"
-                  message="删除后该跳转立即失效，答到源题时目标题恢复默认显示。"
-                  @confirm="remove(row)"
-                />
+                <el-button type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>
+                <confirm-button text="删除" :disabled="busy" message="将物理删除此规则；已发布问卷回草稿，重新发布后才对新作答生效。确定删除？" @confirm="remove(row)" />
               </template>
             </el-table-column>
           </pro-table>
         </section-card>
       </div>
     </div>
-
-    <!-- 新增 / 编辑 -->
-    <form-dialog
-      :visible.sync="formOpen"
-      :title="isEdit ? '编辑规则' : '新增规则'"
-      :model="form"
-      :rules="rulesForm"
-      :loading="saving"
-      width="560px"
-      @submit="save"
-    >
-      <el-form label-width="96px" size="small" @submit.native.prevent>
-        <el-form-item label="源题" prop="sourceQuestionId">
-          <el-select v-model="form.sourceQuestionId" placeholder="选了这题才评估规则" style="width: 100%">
-            <el-option
-              v-for="item in currentQuestions"
-              :key="item.id"
-              :label="item.qNo + ' ' + shortTitle(item.title)"
-              :value="item.id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="触发值">
-          <el-input v-model="form.triggerValue" placeholder="如 A 或 A,B；留空 = 无论选什么都触发" />
-        </el-form-item>
-        <el-form-item label="目标题" prop="targetQuestionId">
-          <el-select v-model="form.targetQuestionId" placeholder="被控制显示/必填的那道题" style="width: 100%">
-            <el-option
-              v-for="item in currentQuestions"
-              :key="item.id"
-              :label="item.qNo + ' ' + shortTitle(item.title)"
-              :value="item.id"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="动作" prop="action">
-          <el-radio-group v-model="form.action">
-            <el-radio :label="1">显示</el-radio>
-            <el-radio :label="2">隐藏</el-radio>
-            <el-radio :label="3">必答</el-radio>
-            <el-radio :label="4">免答</el-radio>
-          </el-radio-group>
-        </el-form-item>
-      </el-form>
+    <form-dialog :visible.sync="formOpen" :title="isEdit ? '编辑规则' : '新增规则'" :model="form" :loading="saving" width="640px" @submit="save">
+      <el-form-item label="源题">
+        <el-select v-model="form.sourceQuestionId" placeholder="请选择源题" style="width:100%" @change="sourceChanged">
+          <el-option v-for="item in questions" :key="item.id" :label="questionLabel(item.id)" :value="item.id" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="触发选项">
+        <el-select v-model="triggerKeys" multiple clearable :disabled="!choiceSource" placeholder="留空表示源题任意有效作答" style="width:100%">
+          <el-option v-for="item in sourceOptions" :key="item.key" :label="item.key + ' · ' + item.label" :value="item.key" />
+        </el-select>
+        <div class="rule-manage__hint">多个选项任意一个命中即可；填空/矩阵源题只允许任意有效作答。未答不是命中。</div>
+      </el-form-item>
+      <el-form-item label="目标题">
+        <el-select v-model="form.targetQuestionId" placeholder="请选择源题之后、尚未被其他规则控制的题目" style="width:100%">
+          <el-option v-for="item in targetQuestions" :key="item.id" :label="questionLabel(item.id)" :value="item.id" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="动作">
+        <el-radio-group v-model="form.action">
+          <el-radio :label="1">显示</el-radio><el-radio :label="2">隐藏</el-radio>
+          <el-radio :label="3">必答</el-radio><el-radio :label="4">免答</el-radio>
+        </el-radio-group>
+        <div class="rule-manage__hint">显示/隐藏不改变基础必答；必答/免答不改变可见性。具体命中/未命中语义以题库契约为准。</div>
+      </el-form-item>
     </form-dialog>
   </div>
 </template>
 
 <script>
-/**
- * 跳转规则管理（question_rule 表）
- *
- * 表结构里没有 questionnaire_id，规则是「题 ↔ 题」的，
- * 所以页面按「源题属于哪套卷」来归组筛选，新增规则时的题号选择也限定在当前卷。
- *
- * ⚠️ 数据是示例值（question 服务未实现）。真实接口规划：
- *    GET    /api/question/list?questionnaireId=   （渲染源题/目标题需要题目定义）
- *    GET    /api/rule/list?questionnaireId=
- *    POST   /api/rule
- *    PUT    /api/rule/{id}
- *    DELETE /api/rule/{id}
- */
 import PageHeader from '@/components/base/PageHeader.vue'
 import SideNav from '@/components/base/SideNav.vue'
 import SectionCard from '@/components/base/SectionCard.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import FormDialog from '@/components/base/FormDialog.vue'
 import ConfirmButton from '@/components/base/ConfirmButton.vue'
+import { listQuestionnaires, listQuestions, listRules, createRule, updateRule, deleteRule } from '@/api/question'
+import { ruleRequest } from '@/utils/questionContract.mjs'
 
 export default {
   name: 'RuleManageView',
-
   components: { PageHeader, SideNav, SectionCard, ProTable, FormDialog, ConfirmButton },
-
   data () {
     return {
-      currentId: 1,
-      saving: false,
-      formOpen: false,
-      isEdit: false,
-
-      // TODO 接 GET /api/questionnaire/list
-      questionnaires: [
-        { id: 1, name: '小学学生问卷' },
-        { id: 2, name: '初中学生问卷' },
-        { id: 3, name: '小学教师问卷' }
-      ],
-
-      // TODO 接 GET /api/question/list?questionnaireId=
-      // 题号在这里只用于把 rule 里的 question_id 翻译成可读题干
-      allQuestions: [
-        { id: 11, questionnaireId: 1, qNo: 'A1', title: '你的性别是？' },
-        { id: 12, questionnaireId: 1, qNo: 'A2', title: '你平时主要通过哪些方式了解课外知识？' },
-        { id: 13, questionnaireId: 1, qNo: 'B1', title: '你对学校课后服务的满意程度' },
-        { id: 14, questionnaireId: 1, qNo: 'B2', title: '请对下列说法作出评价' },
-        { id: 21, questionnaireId: 2, qNo: 'A1', title: '你所在年级是？' },
-        { id: 22, questionnaireId: 2, qNo: 'B1', title: '你每天完成书面作业大约需要多少时间？' }
-      ],
-
-      // TODO 接 GET /api/rule/list?questionnaireId=
-      allRules: [
-        // 选了 A2 的 D（其他）才追问 B1 的意见
-        { id: 1, sourceQuestionId: 12, triggerValue: 'D', targetQuestionId: 13, action: 1 },
-        // 无论 A1 选什么，B2 矩阵题都免答（示例）
-        { id: 2, sourceQuestionId: 11, triggerValue: '', targetQuestionId: 14, action: 4 }
-      ],
-
-      form: this.emptyForm(),
-      rulesForm: {
-        sourceQuestionId: [{ required: true, message: '请选择源题', trigger: 'change' }],
-        targetQuestionId: [{ required: true, message: '请选择目标题', trigger: 'change' }]
-      }
+      questionnaires: [], currentId: null, questions: [], rules: [],
+      loading: false, loadError: '', saving: false, loadVersion: 0, formOpen: false, isEdit: false,
+      form: { id: null, sourceQuestionId: null, targetQuestionId: null, triggerValue: '', action: 1 }
     }
   },
-
   computed: {
-    questionnaireNav () {
-      return this.questionnaires.map(item => ({
-        key: String(item.id),
-        label: item.name,
-        icon: 'el-icon-document'
-      }))
+    busy () { return this.loading || this.saving },
+    questionnaireNav () { return this.questionnaires.map(item => ({ key: String(item.id), label: item.name, disabled: this.busy })) },
+    currentQuestionnaire () { return this.questionnaires.find(item => item.id === this.currentId) || {} },
+    statusLabel () { return ['草稿', '已发布', '已归档'][this.currentQuestionnaire.status] || '—' },
+    sourceQuestion () { return this.questions.find(item => item.id === this.form.sourceQuestionId) },
+    choiceSource () { return !!this.sourceQuestion && [1, 2, 3, 6].includes(this.sourceQuestion.qType) },
+    sourceOptions () { return this.choiceSource ? this.sourceQuestion.options : [] },
+    targetQuestions () {
+      if (!this.sourceQuestion) return []
+      return this.questions.filter(item => item.orderNo > this.sourceQuestion.orderNo &&
+        !this.rules.some(rule => rule.id !== this.form.id && rule.targetQuestionId === item.id))
     },
-
-    currentQuestionnaire () {
-      return this.questionnaires.find(item => item.id === this.currentId) || {}
-    },
-
-    currentQuestions () {
-      return this.allQuestions.filter(item => item.questionnaireId === this.currentId)
-    },
-
-    /** 源题属于当前问卷的规则 */
-    rules () {
-      const qids = this.currentQuestions.map(item => item.id)
-      return this.allRules.filter(item => qids.indexOf(item.sourceQuestionId) > -1)
+    triggerKeys: {
+      get () { return this.form.triggerValue ? this.form.triggerValue.split(',') : [] },
+      set (keys) { this.form.triggerValue = keys.join(',') }
     }
   },
-
+  created () { this.reload() },
+  beforeDestroy () { this.loadVersion++ },
+  watch: {
+    '$route.query.questionnaireId' (value) {
+      const id = Number(value)
+      if (id !== this.currentId && this.questionnaires.some(item => item.id === id)) this.selectQuestionnaire(String(id))
+    }
+  },
   methods: {
-    emptyForm () {
-      return {
-        id: null,
-        sourceQuestionId: null,
-        triggerValue: '',
-        targetQuestionId: null,
-        action: 1
-      }
+    actionLabel (action) { return { 1: '显示', 2: '隐藏', 3: '必答', 4: '免答' }[action] || '未知' },
+    questionLabel (id) {
+      const question = this.questions.find(item => item.id === id)
+      return question ? (question.qNo || '#' + question.orderNo) + ' · ' + question.title : '题目 #' + id
     },
-
-    actionLabel (action) {
-      const map = { 1: '显示', 2: '隐藏', 3: '必答', 4: '免答' }
-      return map[action] || '未知'
+    async reload () {
+      const version = ++this.loadVersion
+      this.loading = true
+      this.loadError = ''
+      try {
+        const rows = await listQuestionnaires()
+        if (version !== this.loadVersion) return
+        this.questionnaires = rows
+        const wanted = this.currentId || Number(this.$route.query.questionnaireId)
+        this.currentId = rows.some(item => item.id === wanted) ? wanted : (rows[0] ? rows[0].id : null)
+        await this.loadRules()
+      } catch (error) {
+        if (version === this.loadVersion) this.loadError = '问卷加载失败，请刷新：' + error.message
+      } finally { if (version === this.loadVersion) this.loading = false }
     },
-
-    actionTag (action) {
-      const map = { 1: 'success', 2: 'danger', 3: 'warning', 4: 'info' }
-      return map[action] || 'info'
+    async loadRules () {
+      const version = ++this.loadVersion
+      const id = this.currentId
+      this.loading = true
+      this.loadError = ''
+      this.questions = []
+      this.rules = []
+      try {
+        const [questions, rules] = id ? await Promise.all([listQuestions(id), listRules(id)]) : [[], []]
+        if (version === this.loadVersion && id === this.currentId) {
+          this.questions = questions
+          this.rules = rules
+        }
+      } catch (error) {
+        if (version === this.loadVersion) this.loadError = '规则加载失败，请刷新：' + error.message
+      } finally { if (version === this.loadVersion) this.loading = false }
     },
-
-    qNoOf (id) {
-      const q = this.allQuestions.find(item => item.id === id)
-      return q ? q.qNo : '#' + id
-    },
-
-    titleOf (id) {
-      const q = this.allQuestions.find(item => item.id === id)
-      return q ? q.title : '题已删除（id=' + id + '）'
-    },
-
-    shortTitle (title) {
-      return title.length > 18 ? title.slice(0, 18) + '…' : title
-    },
-
     selectQuestionnaire (key) {
+      if (this.saving) return
       this.currentId = Number(key)
+      this.loadRules()
     },
-
+    sourceChanged () {
+      this.form.targetQuestionId = null
+      this.form.triggerValue = ''
+    },
     openCreate () {
       this.isEdit = false
-      this.form = this.emptyForm()
+      this.form = { id: null, sourceQuestionId: null, targetQuestionId: null, triggerValue: '', action: 1 }
       this.formOpen = true
     },
-
     openEdit (row) {
       this.isEdit = true
-      this.form = JSON.parse(JSON.stringify(row))
+      this.form = { ...row, triggerValue: row.triggerValue || '' }
       this.formOpen = true
     },
-
-    save () {
-      if (this.form.sourceQuestionId === this.form.targetQuestionId) {
-        this.$message.warning('源题和目标题不能是同一道题')
+    async save () {
+      if (this.saving) return
+      let payload
+      try { payload = ruleRequest(this.form, this.questions, this.rules) } catch (error) {
+        this.$message.warning(error.message)
         return
       }
       this.saving = true
-      setTimeout(() => {
-        this.saving = false
-        if (this.isEdit) {
-          const index = this.allRules.findIndex(item => item.id === this.form.id)
-          if (index > -1) this.allRules.splice(index, 1, Object.assign({}, this.form))
-        } else {
-          const nextId = Math.max.apply(null, this.allRules.map(item => item.id)) + 1
-          this.allRules.push(Object.assign({}, this.form, { id: nextId }))
-        }
+      try {
+        if (this.isEdit) await updateRule(this.form.id, payload)
+        else await createRule(payload)
         this.formOpen = false
-        this.$message.success('已保存（本地示例数据，未落库）')
-      }, 400)
+        this.$message.success('规则已保存；如原卷已发布，现已回草稿，请重新发布')
+        await this.reload()
+      } catch (error) {
+        // 服务端校验失败保留表单；不静默修改本地规则。
+      } finally { this.saving = false }
     },
-
-    remove (row) {
-      const index = this.allRules.findIndex(item => item.id === row.id)
-      if (index > -1) this.allRules.splice(index, 1)
-      this.$message.success('已删除（本地示例数据）')
+    async remove (row) {
+      if (this.busy) return
+      this.saving = true
+      try {
+        await deleteRule(row.id)
+        this.$message.success('规则已物理删除，请核对后重新发布')
+        await this.reload()
+      } catch (error) {
+        // request.js 负责展示后端错误；失败不移除列表行。
+      } finally { this.saving = false }
     }
   }
 }
 </script>
 
 <style scoped>
-.rule-manage__body {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-}
-
-.rule-manage__aside {
-  width: 208px;
-  flex: none;
-  position: sticky;
-  top: 16px;
-}
-
-.rule-manage__main {
-  flex: 1;
-  min-width: 0;
-}
-
-.rule-manage__q {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.rule-manage__qno {
-  flex: none;
-  font-weight: 600;
-  color: #606266;
-}
-
-.rule-manage__any {
-  font-size: 12px;
-  color: #c0c4cc;
-}
-
+.rule-manage__notice { margin-bottom: 16px; }
+.rule-manage__body { display: flex; gap: 20px; align-items: flex-start; }
+.rule-manage__aside { width: 208px; flex: none; }
+.rule-manage__main { flex: 1; min-width: 0; }
+.rule-manage__hint { font-size: 12px; color: #909399; line-height: 1.6; }
 @media (max-width: 1100px) {
-  .rule-manage__body {
-    flex-direction: column;
-  }
-
-  .rule-manage__aside {
-    width: 100%;
-    position: static;
-  }
+  .rule-manage__body { flex-direction: column; }
+  .rule-manage__aside, .rule-manage__main { width: 100%; }
 }
 </style>

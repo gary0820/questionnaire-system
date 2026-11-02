@@ -1,0 +1,54 @@
+import request from '@/utils/request'
+
+// request.js 已拆开 Result；所有浏览器请求经网关，不直接访问 /inner/**。
+export function listQuestionnaires () {
+  return request.get('/questionnaire/list')
+}
+
+export function createQuestionnaire (data) {
+  return request.post('/questionnaire', data)
+}
+
+export function updateQuestionnaire (id, data) {
+  return request.put(`/questionnaire/${id}`, data)
+}
+
+export function deleteQuestionnaire (id) {
+  return request.delete(`/questionnaire/${id}`)
+}
+
+export function publishQuestionnaire (id) {
+  return request.post(`/questionnaire/${id}/publish`)
+}
+
+export function listQuestions (questionnaireId) {
+  return request.get('/question/list', { params: { questionnaireId } })
+}
+
+export function createQuestion (data) {
+  return request.post('/question', data)
+}
+
+export function updateQuestion (id, data) {
+  return request.put(`/question/${id}`, data)
+}
+
+export function deleteQuestion (id) {
+  return request.delete(`/question/${id}`)
+}
+
+export function listRules (questionnaireId) {
+  return request.get('/rule/list', { params: { questionnaireId } })
+}
+
+export function createRule (data) {
+  return request.post('/rule', data)
+}
+
+export function updateRule (id, data) {
+  return request.put(`/rule/${id}`, data)
+}
+
+export function deleteRule (id) {
+  return request.delete(`/rule/${id}`)
+}
