@@ -1,10 +1,11 @@
-package com.guizhou.survey.question.service;
+package com.guizhou.survey.question.component;
 
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.question.domain.QuestionnaireStatus;
 import com.guizhou.survey.question.entity.Questionnaire;
+import com.guizhou.survey.question.event.QuestionnaireChangedEvent;
 import com.guizhou.survey.question.mapper.QuestionnaireMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;

@@ -1,4 +1,4 @@
-package com.guizhou.survey.question.service;
+package com.guizhou.survey.question.component;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;

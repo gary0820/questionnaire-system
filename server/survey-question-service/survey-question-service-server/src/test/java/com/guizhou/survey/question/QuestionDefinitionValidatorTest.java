@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.question.api.dto.QuestionRuleDTO;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
-import com.guizhou.survey.question.service.QuestionDefinitionValidator;
+import com.guizhou.survey.question.component.QuestionDefinitionValidator;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;
