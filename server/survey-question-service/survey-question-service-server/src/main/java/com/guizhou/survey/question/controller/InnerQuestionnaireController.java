@@ -6,6 +6,7 @@ import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import com.guizhou.survey.question.service.QuestionnairePaperService;
 import com.guizhou.survey.question.service.QuestionnaireService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ import java.util.List;
 /** 两种内部前缀不设置类级RequestMapping，避免单复数路径误拼。@author question @since 2026-10-31 */
 @RestController
 @RequiredArgsConstructor
+@Hidden
 @Tag(name = "题库内部接口", description = "仅内部凭据，不经过公网网关")
 public class InnerQuestionnaireController {
     private final QuestionnaireService questionnaireService;

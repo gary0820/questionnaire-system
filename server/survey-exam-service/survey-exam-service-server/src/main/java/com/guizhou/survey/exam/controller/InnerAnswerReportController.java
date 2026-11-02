@@ -9,6 +9,7 @@ import com.guizhou.survey.exam.api.vo.AnswerParticipantsVO;
 import com.guizhou.survey.exam.api.vo.AnswerTrendVO;
 import com.guizhou.survey.exam.service.AnswerReportService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/inner/answers")
 @RequiredArgsConstructor
+@Hidden
 @Tag(name = "答题统计（内部接口）", description = "仅供 report 服务通过内部凭据调用")
 public class InnerAnswerReportController {
 
