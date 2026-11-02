@@ -109,7 +109,8 @@ class AnswerReportServiceImplTest {
 
     @Test
     void countByCityReturnsSortedDeduplicatedPeople() {
-        when(answerReportMapper.selectSubmittedUserIds(1)).thenReturn(List.of(1L, 2L, 3L));
+        when(answerReportMapper.selectSubmittedUserIdsPage(1, null, 5000))
+                .thenReturn(List.of(1L, 2L, 3L));
         when(authUserClient.listByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
                 user(1L, "贵阳市", "云岩区"),
                 user(2L, "贵阳市", "南明区"),
@@ -125,7 +126,8 @@ class AnswerReportServiceImplTest {
 
     @Test
     void countByCountyKeepsCityCountyPairAndMissingCounty() {
-        when(answerReportMapper.selectSubmittedUserIds(1)).thenReturn(List.of(1L, 2L, 3L));
+        when(answerReportMapper.selectSubmittedUserIdsPage(1, null, 5000))
+                .thenReturn(List.of(1L, 2L, 3L));
         when(authUserClient.listByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
                 user(1L, "贵阳市", "云岩区"),
                 user(2L, "贵阳市", null),

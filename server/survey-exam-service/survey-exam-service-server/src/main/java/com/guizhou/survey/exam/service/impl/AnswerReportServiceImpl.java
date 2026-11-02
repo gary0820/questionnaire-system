@@ -24,6 +24,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -110,17 +111,11 @@ public class AnswerReportServiceImpl implements AnswerReportService {
     @Override
     public List<AnswerCityCountVO> countByCity(Integer questionnaireId) {
         requireQuestionnaireId(questionnaireId);
-        Map<Long, UserBriefVO> users = usersBySubmittedIds(questionnaireId);
+        SubmittedProfileCounts profiles = countSubmittedProfiles(questionnaireId);
         Map<String, Integer> counts = new TreeMap<>(Comparator.nullsFirst(String::compareTo));
-
-        for (Long userId : users.keySet()) {
-            UserBriefVO user = users.get(userId);
-            counts.merge(user.getCity(), 1, Integer::sum);
-        }
-        List<Long> submittedIds = answerReportMapper.selectSubmittedUserIds(questionnaireId);
-        long missingProfiles = submittedIds.stream().filter(id -> !users.containsKey(id)).count();
-        if (missingProfiles > 0) {
-            counts.merge(null, toInt(missingProfiles), Integer::sum);
+        counts.putAll(profiles.cityCounts());
+        if (profiles.missingProfiles() > 0) {
+            counts.merge(null, toInt(profiles.missingProfiles()), Integer::sum);
         }
 
         return counts.entrySet().stream()
@@ -157,19 +152,13 @@ public class AnswerReportServiceImpl implements AnswerReportService {
     @Override
     public List<AnswerCountyCountVO> countByCounty(Integer questionnaireId) {
         requireQuestionnaireId(questionnaireId);
-        Map<Long, UserBriefVO> users = usersBySubmittedIds(questionnaireId);
+        SubmittedProfileCounts profiles = countSubmittedProfiles(questionnaireId);
         Map<CityCounty, Integer> counts = new TreeMap<>(
                 Comparator.comparing(CityCounty::city, Comparator.nullsFirst(String::compareTo))
                         .thenComparing(CityCounty::county, Comparator.nullsFirst(String::compareTo)));
-
-        for (Long userId : users.keySet()) {
-            UserBriefVO user = users.get(userId);
-            counts.merge(new CityCounty(user.getCity(), user.getCounty()), 1, Integer::sum);
-        }
-        List<Long> submittedIds = answerReportMapper.selectSubmittedUserIds(questionnaireId);
-        long missingProfiles = submittedIds.stream().filter(id -> !users.containsKey(id)).count();
-        if (missingProfiles > 0) {
-            counts.merge(new CityCounty(null, null), toInt(missingProfiles), Integer::sum);
+        counts.putAll(profiles.countyCounts());
+        if (profiles.missingProfiles() > 0) {
+            counts.merge(new CityCounty(null, null), toInt(profiles.missingProfiles()), Integer::sum);
         }
 
         return counts.entrySet().stream()
@@ -187,13 +176,39 @@ public class AnswerReportServiceImpl implements AnswerReportService {
         return query;
     }
 
-    private Map<Long, UserBriefVO> usersBySubmittedIds(Integer questionnaireId) {
-        List<Long> submittedIds = answerReportMapper.selectSubmittedUserIds(questionnaireId);
-        if (submittedIds.isEmpty()) {
-            return Map.of();
+    /**
+     * 按用户 ID 游标分页读取已答卷用户，并增量累计城市/区县人数。
+     * 内存上限是当前 5000 个 ID、对应档案和少量地区聚合项。
+     */
+    private SubmittedProfileCounts countSubmittedProfiles(Integer questionnaireId) {
+        Map<String, Integer> cityCounts = new HashMap<>();
+        Map<CityCounty, Integer> countyCounts = new HashMap<>();
+        long missingProfiles = 0;
+        Long afterId = null;
+        while (true) {
+            List<Long> page = answerReportMapper.selectSubmittedUserIdsPage(
+                    questionnaireId, afterId, USER_PAGE_SIZE);
+            if (page.isEmpty()) {
+                break;
+            }
+            Map<Long, UserBriefVO> users = authUserClient.listByIds(page).orThrow().stream()
+                    .collect(Collectors.toMap(
+                            UserBriefVO::getId, Function.identity(), (left, right) -> left));
+            for (Long userId : page) {
+                UserBriefVO user = users.get(userId);
+                if (user == null) {
+                    missingProfiles++;
+                    continue;
+                }
+                cityCounts.merge(user.getCity(), 1, Integer::sum);
+                countyCounts.merge(new CityCounty(user.getCity(), user.getCounty()), 1, Integer::sum);
+            }
+            afterId = page.get(page.size() - 1);
+            if (page.size() < USER_PAGE_SIZE) {
+                break;
+            }
         }
-        return authUserClient.listByIds(submittedIds).orThrow().stream()
-                .collect(Collectors.toMap(UserBriefVO::getId, Function.identity(), (left, right) -> left));
+        return new SubmittedProfileCounts(cityCounts, countyCounts, missingProfiles);
     }
 
     private LocalDateTime parseTime(String raw, String fieldName) {
@@ -265,5 +280,11 @@ public class AnswerReportServiceImpl implements AnswerReportService {
     }
 
     private record CityCounty(String city, String county) {
+    }
+
+    private record SubmittedProfileCounts(
+            Map<String, Integer> cityCounts,
+            Map<CityCounty, Integer> countyCounts,
+            long missingProfiles) {
     }
 }

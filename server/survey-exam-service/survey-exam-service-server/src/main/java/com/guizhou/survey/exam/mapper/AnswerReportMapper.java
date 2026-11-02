@@ -18,6 +18,11 @@ public interface AnswerReportMapper {
 
     List<Long> selectSubmittedUserIds(@Param("questionnaireId") Integer questionnaireId);
 
+    List<Long> selectSubmittedUserIdsPage(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("afterId") Long afterId,
+            @Param("limit") int limit);
+
     List<AnswerTrendPoint> selectTrendByHour(
             @Param("questionnaireId") Integer questionnaireId,
             @Param("from") LocalDateTime from,

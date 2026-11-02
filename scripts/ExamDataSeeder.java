@@ -420,6 +420,9 @@ public final class ExamDataSeeder {
     }
 
     private static void ensureAnswerIndexes(Connection connection) throws SQLException {
+        addIndexIfMissing(connection, "survey_exam", "answer", "idx_questionnaire_user",
+                "ALTER TABLE survey_exam.answer"
+                        + " ADD INDEX idx_questionnaire_user (questionnaire_id, user_id)");
         addIndexIfMissing(connection, "survey_exam", "answer", "idx_questionnaire_user_time",
                 "ALTER TABLE survey_exam.answer"
                         + " ADD INDEX idx_questionnaire_user_time"

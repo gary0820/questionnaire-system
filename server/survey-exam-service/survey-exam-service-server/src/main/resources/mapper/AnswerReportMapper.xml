@@ -51,6 +51,15 @@
     ORDER BY a.user_id
   </select>
 
+  <select id="selectSubmittedUserIdsPage" resultType="java.lang.Long">
+    SELECT DISTINCT a.user_id
+    FROM answer AS a
+    WHERE a.questionnaire_id = #{questionnaireId}
+      AND a.user_id &gt; #{afterId}
+    ORDER BY a.user_id
+    LIMIT #{limit}
+  </select>
+
   <select id="selectTrendByHour" resultMap="trendPointMap">
     SELECT
       DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00') AS bucket,

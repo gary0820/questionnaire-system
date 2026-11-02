@@ -335,6 +335,16 @@ FROM answer AS a
 WHERE a.questionnaire_id = 10
 ORDER BY a.user_id;
 
+-- 城市/区县报表使用的键集分页版本：每页最多 5000 个去重用户。
+-- idx_questionnaire_user(questionnaire_id, user_id) 让这一页走覆盖索引范围扫描。
+EXPLAIN ANALYZE
+SELECT DISTINCT a.user_id
+FROM answer AS a
+WHERE a.questionnaire_id = 10
+  AND a.user_id > 1000000000000000000
+ORDER BY a.user_id
+LIMIT 5000;
+
 -- ============================================================================
 -- 12. 提交趋势：按小时
 -- 来源：AnswerReportMapper.xml selectTrendByHour
