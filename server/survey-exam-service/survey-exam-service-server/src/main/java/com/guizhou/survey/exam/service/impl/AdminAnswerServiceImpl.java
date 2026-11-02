@@ -2,6 +2,8 @@ package com.guizhou.survey.exam.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
@@ -12,11 +14,14 @@ import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
+import com.guizhou.survey.exam.api.vo.AnswerDetailVO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
 import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.service.AdminAnswerService;
+import com.guizhou.survey.question.api.client.QuestionClient;
+import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -36,6 +41,8 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
 
     private final AnswerMapper answerMapper;
     private final AuthUserClient authUserClient;
+    private final QuestionClient questionClient;
+    private final ObjectMapper objectMapper;
 
     @Override
     public AnswerPageVO page(AnswerPageRequestDTO query) {
@@ -111,32 +118,108 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             throw new BizException(ResultCode.FORBIDDEN, "仅管理员可查询未答卷人员");
         }
 
-        // TODO 待 auth 接口到位后实现，步骤如下：
-        //
-        // 1. 取应答名单：调 authUserClient.listIdsByCondition，入参带上
-        //    questionnaireId / city / county / realName（去首尾空格）。
-        //    依赖 auth 扩展 ExamUserIdQueryDTO.questionnaireId：传了它时只返回 status = 1、
-        //    且角色经 exam_role_questionnaire 映射到这套卷的人。
-        //    命中超过 5000 人 auth 会报错，原样抛给前端（提示补充区县或姓名），不要降级成空结果。
-        //    命中 0 人直接返回 new UnsubmittedPageVO(0, List.of())。
-        //
-        // 2. 取已交名单：在本服务 answer 表里查 questionnaire_id = ? 且 user_id IN (应答名单) 的
-        //    去重 user_id，只 select user_id 一列，不取 answers 大字段。
-        //    单表查询，用 LambdaQueryWrapper 即可，不需要写 XML。
-        //
-        // 3. 求差集：应答名单 − 已交名单 = 未答卷人员 id。
-        //    按 id 升序排列，保证翻页顺序稳定；total = 差集大小。
-        //
-        // 4. 内存分页：按 page / size 从差集中截取当前页的 id。
-        //    差集上限 5000 人（受第 1 步限制），内存分页可以接受；截取结果为空时返回空 rows。
-        //
-        // 5. 补摘要：只对当前页的 id 调 authUserClient.listByIds，拼成 UnsubmittedPageVO.Item：
-        //    account = username，name = realName，schoolName 原样，
-        //    regionName = 市 / 区县（各自为空时跳过，与 page() 里的拼法一致），
-        //    roleName 依赖 auth 给 UserBriefVO 补 roleName 字段；auth 不补的话这一列留空。
-        //    auth 侧查不到的 id（已被删除）保留该行、字段留空。
-        //
-        // 6. 返回 new UnsubmittedPageVO(差集大小, 当前页 rows)。
-        return new UnsubmittedPageVO(0, List.of());
+        // 1. 取应答名单：auth 按问卷+地区筛，只返回 status=1 且角色映射到该卷的人
+        ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
+        userQuery.setQuestionnaireId(query.getQuestionnaireId());
+        userQuery.setCity(StringUtils.trimWhitespace(query.getCity()));
+        userQuery.setCounty(StringUtils.trimWhitespace(query.getCounty()));
+        userQuery.setRealName(StringUtils.trimWhitespace(query.getRealName()));
+        List<Long> shouldAnswerIds = authUserClient.listIdsByCondition(userQuery).orThrow();
+        if (shouldAnswerIds.isEmpty()) {
+            return new UnsubmittedPageVO(0, List.of());
+        }
+
+        // 2. 取已交名单：该卷里已交过的人（去重）
+        List<Long> submittedIds = answerMapper.selectList(new LambdaQueryWrapper<Answer>()
+                        .select(Answer::getUserId)
+                        .eq(Answer::getQuestionnaireId, query.getQuestionnaireId())
+                        .in(Answer::getUserId, shouldAnswerIds))
+                .stream().map(Answer::getUserId).distinct().toList();
+
+        // 3. 求差集：未答卷 = 应答 - 已交，按 id 升序保证翻页稳定
+        List<Long> unsubmittedIds = shouldAnswerIds.stream()
+                .filter(id -> !submittedIds.contains(id))
+                .sorted()
+                .toList();
+        long total = unsubmittedIds.size();
+        if (total == 0) {
+            return new UnsubmittedPageVO(0, List.of());
+        }
+
+        // 4. 内存分页：差集上限 5000（auth 限制），可内存分页
+        int start = (query.getPage() - 1) * query.getSize();
+        if (start >= total) {
+            return new UnsubmittedPageVO(total, List.of());
+        }
+        List<Long> pageIds = unsubmittedIds.stream()
+                .skip(start)
+                .limit(query.getSize())
+                .toList();
+
+        // 5. 补摘要：只取当前页的人
+        List<UserBriefVO> userBriefs = authUserClient.listByIds(pageIds).orThrow();
+        Map<Long, UserBriefVO> userById = userBriefs.stream()
+                .collect(Collectors.toMap(UserBriefVO::getId, Function.identity()));
+
+        List<UnsubmittedPageVO.Item> rows = pageIds.stream().map(userId -> {
+            UnsubmittedPageVO.Item item = new UnsubmittedPageVO.Item();
+            item.setUserId(userId);
+            UserBriefVO brief = userById.get(userId);
+            if (brief != null) {
+                item.setAccount(brief.getUsername());
+                item.setName(brief.getRealName());
+                item.setSchoolName(brief.getSchoolName());
+                String regionName = Stream.of(brief.getCity(), brief.getCounty())
+                        .filter(StringUtils::hasText)
+                        .collect(Collectors.joining(" / "));
+                item.setRegionName(StringUtils.hasText(regionName) ? regionName : null);
+            }
+            return item;
+        }).toList();
+
+        return new UnsubmittedPageVO(total, rows);
+    }
+
+    @Override
+    public AnswerDetailVO getDetail(Long answerId) {
+        LoginUser user = UserContext.require();
+        if (!Roles.ADMIN.equals(user.getRole())) {
+            throw new BizException(ResultCode.FORBIDDEN, "仅管理员可查看答卷详情");
+        }
+
+        Answer answer = answerMapper.selectById(answerId);
+        if (answer == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "答卷不存在");
+        }
+
+        UserBriefVO userBrief = authUserClient.listByIds(List.of(answer.getUserId())).orThrow()
+                .stream().findFirst().orElse(null);
+        QuestionnairePaperDTO paper = questionClient.paper(answer.getQuestionnaireId()).orThrow();
+
+        List<AnswerDetailVO.AnswerItem> answerItems = List.of();
+        if (StringUtils.hasText(answer.getAnswers())) {
+            try {
+                answerItems = objectMapper.readValue(answer.getAnswers(),
+                        new TypeReference<List<AnswerDetailVO.AnswerItem>>() {});
+            } catch (Exception e) {
+                throw new BizException(ResultCode.SERVER_ERROR, "答案解析失败");
+            }
+        }
+
+        AnswerDetailVO detail = new AnswerDetailVO();
+        detail.setAnswerId(answer.getId());
+        detail.setUserId(answer.getUserId());
+        detail.setQuestionnaireId(answer.getQuestionnaireId());
+        detail.setCreateTime(answer.getCreateTime());
+        detail.setPaper(paper);
+        detail.setAnswers(answerItems);
+        if (userBrief != null) {
+            detail.setUsername(userBrief.getUsername());
+            detail.setRealName(userBrief.getRealName());
+        }
+        if (paper != null) {
+            detail.setQuestionnaireName(paper.getName());
+        }
+        return detail;
     }
 }

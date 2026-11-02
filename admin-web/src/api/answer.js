@@ -16,3 +16,12 @@ export function getAnswerPage (params) {
 export function getUnsubmittedPage (params) {
     return request.get('/exam/answer/unsubmitted', { params })
 }
+
+/**
+ * 查看答卷详情
+ * @param {number} id 答卷 ID
+ * @returns {Promise<Object>}
+ */
+export function getAnswerDetail (id) {
+    return request.get(`/exam/answer/${id}`)
+}

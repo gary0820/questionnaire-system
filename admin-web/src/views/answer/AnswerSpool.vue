@@ -1,9 +1,6 @@
 <template>
   <div class="query-page">
-    <page-header
-      title="交卷补投"
-      desc="投递 RabbitMQ 失败的交卷消息会暂存在 Redis（ZSET），后台每 3 秒扫描补投，指数退避、20 次后转死信。这里是监控与人工干预入口；正常时列表应为空。"
-    />
+    <page-header title="交卷补投" />
 
     <query-bar :loading="loading" @search="search" @reset="reset">
       <el-form-item label="状态">

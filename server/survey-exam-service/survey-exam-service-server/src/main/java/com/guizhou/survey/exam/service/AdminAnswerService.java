@@ -2,6 +2,7 @@ package com.guizhou.survey.exam.service;
 
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
+import com.guizhou.survey.exam.api.vo.AnswerDetailVO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
 import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 
@@ -25,4 +26,12 @@ public interface AdminAnswerService {
      * @return 未答卷总人数与当前页人员，无数据时 rows 为空列表
      */
     UnsubmittedPageVO pageUnsubmitted(UnsubmittedPageRequestDTO query);
+
+    /**
+     * 查看答卷详情：答卷者信息、问卷结构、作答内容。
+     *
+     * @param answerId 答卷 ID
+     * @return 答卷详情
+     */
+    AnswerDetailVO getDetail(Long answerId);
 }

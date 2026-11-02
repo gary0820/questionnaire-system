@@ -69,14 +69,31 @@
       </el-tab-pane>
     </el-tabs>
 
-    <!-- 答卷详情：整卷答案的明细接口待接入，先占位 -->
+    <!-- 答卷详情 -->
     <el-drawer
       :visible.sync="detailVisible"
       :title="detailTitle"
       size="720px"
       destroy-on-close
     >
-      <el-empty description="答卷明细接口待接入，暂无法展示作答内容" />
+      <div v-if="detailLoading" style="text-align: center; padding: 40px;">
+        <i class="el-icon-loading" style="font-size: 32px;"></i>
+      </div>
+      <div v-else-if="detailData" style="padding: 0 20px 20px;">
+        <el-descriptions :column="2" border>
+          <el-descriptions-item label="答卷者">{{ detailData.realName || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="账号">{{ detailData.username || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="问卷" :span="2">{{ detailData.questionnaireName || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="提交时间" :span="2">{{ fmtTime(detailData.createTime) }}</el-descriptions-item>
+        </el-descriptions>
+
+        <div v-if="detailData.paper && detailData.paper.questions" style="margin-top: 20px;">
+          <div v-for="(q, idx) in detailData.paper.questions" :key="q.id" style="margin-bottom: 20px;">
+            <div style="font-weight: bold; margin-bottom: 8px;">{{ idx + 1 }}. {{ q.content }}</div>
+            <div style="color: #606266;">答案：{{ getAnswerText(q) }}</div>
+          </div>
+        </div>
+      </div>
     </el-drawer>
   </div>
 </template>
@@ -96,7 +113,7 @@ import PageHeader from '@/components/base/PageHeader.vue'
 import QueryBar from '@/components/base/QueryBar.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import AreaCascader from '@/components/biz/AreaCascader.vue'
-import { getAnswerPage } from '@/api/answer'
+import { getAnswerPage, getAnswerDetail } from '@/api/answer'
 import { AREA_OPTIONS } from '@/utils/areas'
 import UnsubmittedPanel from './UnsubmittedPanel.vue'
 
@@ -120,8 +137,7 @@ export default {
 
       query: { questionnaireId: null, realName: '', city: '', county: '' },
 
-      // TODO 接 question 的 POST /inner/questionnaire/names（经 exam 补到出参里）——
-      //      这 14 条与 sql/ 里 questionnaire 初始数据一致；后台不过滤草稿，历史答卷也要能对上名字
+      // 问卷列表暂用固定数据，待 question 服务提供 /questionnaire/list 接口后改为动态加载
       questionnaires: [
         { id: 1, name: '小学学生问卷' },
         { id: 2, name: '小学体育与心理问卷' },
@@ -142,7 +158,9 @@ export default {
       areas: AREA_OPTIONS,
 
       detailVisible: false,
-      detailRow: null
+      detailLoading: false,
+      detailRow: null,
+      detailData: null
     }
   },
 
@@ -161,6 +179,16 @@ export default {
     questionnaireName (id) {
       const item = this.questionnaires.find(q => q.id === id)
       return item ? item.name : `问卷 #${id}`
+    },
+
+    getAnswerText (question) {
+      if (!this.detailData || !this.detailData.answers) return '未作答'
+      const answer = this.detailData.answers.find(a => a.questionId === question.id)
+      if (!answer) return '未作答'
+      if (Array.isArray(answer.value)) {
+        return answer.value.join(', ')
+      }
+      return answer.value || '未作答'
     },
 
     async loadPage () {
@@ -214,9 +242,31 @@ export default {
       this.loadPage()
     },
 
-    openDetail (row) {
+    async openDetail (row) {
       this.detailRow = row
       this.detailVisible = true
+      this.detailLoading = true
+      this.detailData = null
+      try {
+        this.detailData = await getAnswerDetail(row.id)
+      } catch (error) {
+        this.$message.error('加载答卷详情失败')
+      } finally {
+        this.detailLoading = false
+      }
+    },
+
+    fmtTime (ts) {
+      if (!ts) return '—'
+      return new Date(ts).toLocaleString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false
+      }).replace(/\//g, '-')
     }
   },
 
@@ -224,6 +274,7 @@ export default {
     this.loadPage()
   }
 }
+
 </script>
 
 <style scoped>
