@@ -6,6 +6,7 @@ node_modules/
 # ---------- IDE ----------
 .idea/
 *.iml
+.claude/
 # VSCode：子工程里的推荐插件配置（Vetur）按需保留，
 # 但个人的 settings.json 不该跟着仓库走
 .vscode/

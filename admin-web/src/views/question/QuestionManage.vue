@@ -1,6 +1,6 @@
 <template>
   <div class="q-manage">
-    <page-header title="题目管理" desc="左侧选问卷，右侧维护题目顺序和六种题型；选项跟着题目一起保存，跳转规则在「跳转规则管理」维护。">
+    <page-header title="题目管理">
       <template #actions>
         <el-button size="small" type="primary" icon="el-icon-plus" :disabled="busy || !currentId || !!loadError" @click="openCreate">新增题目</el-button>
         <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="reload">刷新</el-button>

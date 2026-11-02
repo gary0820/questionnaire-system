@@ -1,9 +1,6 @@
 <template>
   <div class="roster">
-    <page-header
-      title="名单管理"
-      desc="名单决定谁能登录答题，也是完成率统计的分母。停用不删数据，已交的答卷全部保留。"
-    >
+    <page-header title="名单管理">
       <template #actions>
         <el-button size="small" icon="el-icon-upload2" @click="importOpen = true">批量导入</el-button>
         <el-button size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增</el-button>

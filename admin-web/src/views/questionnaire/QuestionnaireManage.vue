@@ -1,6 +1,6 @@
 <template>
   <div class="qn-manage">
-    <page-header title="问卷管理" desc="一行 = 一套卷。新建为草稿，在「题目管理」录入题目并配置规则后发布；问卷分配在「角色管理」维护。">
+    <page-header title="问卷管理">
       <template #actions>
         <el-button size="small" type="primary" icon="el-icon-plus" :disabled="busy" @click="openCreate">新增问卷</el-button>
         <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="loadData">刷新</el-button>

@@ -1,9 +1,7 @@
 <template>
   <div class="home">
-    <page-header
-      title="首页"
-      desc="数据分析总入口。统计口径默认取每人每卷最后一次提交；答卷逐条查看在「答卷管理」。"
-    />
+    <!-- 页头的灰字说明按团队统一规范已去掉；业务说明留在下面组件注释里 -->
+    <page-header title="首页" />
 
     <overview-panel />
   </div>

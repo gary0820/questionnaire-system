@@ -3,10 +3,10 @@ package com.guizhou.survey.question;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.question.mapper.QuestionnaireMapper;
-import com.guizhou.survey.question.service.QuestionnaireCache;
-import com.guizhou.survey.question.service.QuestionnaireCacheListener;
-import com.guizhou.survey.question.service.QuestionnaireChangedEvent;
-import com.guizhou.survey.question.service.QuestionnaireLifecycle;
+import com.guizhou.survey.question.component.QuestionnaireCache;
+import com.guizhou.survey.question.component.QuestionnaireCacheListener;
+import com.guizhou.survey.question.component.QuestionnaireLifecycle;
+import com.guizhou.survey.question.event.QuestionnaireChangedEvent;
 import com.guizhou.survey.question.service.QuestionnairePaperService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,7 +18,6 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -38,8 +37,6 @@ class QuestionnaireCacheTransactionTest {
         context.registerBean(QuestionnaireCacheListener.class);
         context.registerBean(org.springframework.transaction.event.TransactionalEventListenerFactory.class);
         context.refresh();
-        // Spring 会调用 mock 上的 @PostConstruct；只验证业务阶段的交互。
-        clearInvocations(papers);
         transaction = new TransactionTemplate(new TestTransactionManager());
     }
 

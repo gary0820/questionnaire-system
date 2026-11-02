@@ -1,4 +1,4 @@
-package com.guizhou.survey.question.service;
+package com.guizhou.survey.question.component;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.guizhou.survey.question.entity.QuestionRule;

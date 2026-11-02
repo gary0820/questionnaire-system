@@ -13,11 +13,11 @@ import com.guizhou.survey.question.entity.Questionnaire;
 import com.guizhou.survey.question.mapper.QuestionMapper;
 import com.guizhou.survey.question.mapper.QuestionRuleMapper;
 import com.guizhou.survey.question.mapper.QuestionnaireMapper;
-import com.guizhou.survey.question.service.QuestionDefinitionValidator;
-import com.guizhou.survey.question.service.QuestionMapping;
-import com.guizhou.survey.question.service.QuestionnaireCache;
-import com.guizhou.survey.question.service.QuestionnaireLifecycle;
-import com.guizhou.survey.question.service.QuestionnairePaperService;
+import com.guizhou.survey.question.component.QuestionDefinitionValidator;
+import com.guizhou.survey.question.component.QuestionMapping;
+import com.guizhou.survey.question.component.QuestionnaireCache;
+import com.guizhou.survey.question.component.QuestionnaireLifecycle;
+import com.guizhou.survey.question.service.impl.QuestionnairePaperServiceImpl;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;
@@ -72,7 +72,7 @@ class QuestionnairePaperServiceTest {
     @Mock private PlatformTransactionManager transactions;
     private QuestionCacheProperties properties;
     private final ObjectMapper json = QuestionTestFixtures.mapper();
-    private QuestionnairePaperService service;
+    private QuestionnairePaperServiceImpl service;
     private QuestionnairePaperDTO paper;
     private Questionnaire questionnaire;
 
@@ -97,7 +97,7 @@ class QuestionnairePaperServiceTest {
         questionnaire.setAllowMultiple(paper.getAllowMultiple());
         questionnaire.setSortNo(paper.getSortNo());
         properties = new QuestionCacheProperties();
-        service = new QuestionnairePaperService(mapper, questions, rules,
+        service = new QuestionnairePaperServiceImpl(mapper, questions, rules,
                 new QuestionnaireLifecycle(mapper, events, cache), new QuestionMapping(json),
                 new QuestionDefinitionValidator(factory.getValidator(), json), cache, transactions, properties);
         service.initialize();

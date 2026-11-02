@@ -3,7 +3,7 @@ package com.guizhou.survey.question;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.question.config.QuestionCacheProperties;
-import com.guizhou.survey.question.service.QuestionnaireCache;
+import com.guizhou.survey.question.component.QuestionnaireCache;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

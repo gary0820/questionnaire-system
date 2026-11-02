@@ -36,7 +36,16 @@
       @size-change="handlePageSizeChange"
     >
       <template #toolbar>
-        <span class="query-page__count">共 {{ total }} 条记录</span>
+        <div class="query-page__toolbar">
+          <span class="query-page__count">共 {{ total }} 条记录</span>
+          <el-button
+            size="small"
+            icon="el-icon-download"
+            :loading="exporting"
+            :disabled="loading"
+            @click="exportAnswers"
+          >导出已答卷</el-button>
+        </div>
       </template>
 
       <el-table-column label="账号" min-width="130">
@@ -87,12 +96,12 @@
           <el-descriptions-item label="提交时间" :span="2">{{ fmtTime(detailData.createTime) }}</el-descriptions-item>
         </el-descriptions>
 
-        <div v-if="detailData.paper && detailData.paper.questions" style="margin-top: 20px;">
-          <div v-for="(q, idx) in detailData.paper.questions" :key="q.id" style="margin-bottom: 20px;">
-            <div style="font-weight: bold; margin-bottom: 8px;">{{ idx + 1 }}. {{ q.content }}</div>
-            <div style="color: #606266;">答案：{{ getAnswerText(q) }}</div>
-          </div>
-        </div>
+        <answer-sheet-viewer
+          v-if="detailData.paper && detailData.paper.questions"
+          class="answer-detail__sheet"
+          :questions="detailData.paper.questions"
+          :answers="detailData.answers"
+        />
       </div>
     </el-drawer>
   </div>
@@ -106,26 +115,30 @@
  * 表格的一行 = answer 表一次提交，同一个人多次提交会出现多行，
  * 提交先后以 answer.id 大小判断（id 大 = 提交晚）。
  *
- * 当前仅加载服务端分页数据；「查看答卷」入口已恢复，
- * 但分页接口不返回整卷答案，明细内容待后端接口接入后展示。
+ * 列表只加载服务端分页数据；「查看答卷」再请求单条详情，
+ * 使用共享 QuestionRenderer 按题型只读回显，避免原始 key/JSON 直接展示。
  */
 import PageHeader from '@/components/base/PageHeader.vue'
 import QueryBar from '@/components/base/QueryBar.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import AreaCascader from '@/components/biz/AreaCascader.vue'
-import { getAnswerPage, getAnswerDetail } from '@/api/answer'
+import AnswerSheetViewer from '@/components/biz/AnswerSheetViewer.vue'
+import { getAnswerPage, getAnswerDetail, exportAnswerCsv } from '@/api/answer'
+import { getQuestionnaireList } from '@/api/questionnaire'
 import { AREA_OPTIONS } from '@/utils/areas'
+import { fileTimestamp, saveBlob } from '@/utils/download'
 import UnsubmittedPanel from './UnsubmittedPanel.vue'
 
 export default {
   name: 'AnswerManageView',
 
-  components: { PageHeader, QueryBar, ProTable, AreaCascader, UnsubmittedPanel },
+  components: { PageHeader, QueryBar, ProTable, AreaCascader, AnswerSheetViewer, UnsubmittedPanel },
 
   data () {
     return {
       activeTab: 'submitted',
       loading: false,
+      exporting: false,
       page: 1,
       pageSize: 10,
       total: 0,
@@ -137,23 +150,7 @@ export default {
 
       query: { questionnaireId: null, realName: '', city: '', county: '' },
 
-      // 问卷列表暂用固定数据，待 question 服务提供 /questionnaire/list 接口后改为动态加载
-      questionnaires: [
-        { id: 1, name: '小学学生问卷' },
-        { id: 2, name: '小学体育与心理问卷' },
-        { id: 3, name: '初中学生问卷' },
-        { id: 4, name: '初中体育与心理问卷' },
-        { id: 5, name: '小学数学教师问卷' },
-        { id: 6, name: '小学科学教师问卷' },
-        { id: 7, name: '小学体育教师问卷' },
-        { id: 8, name: '小学心理教师问卷' },
-        { id: 9, name: '初中数学教师问卷' },
-        { id: 10, name: '初中物理教师问卷' },
-        { id: 11, name: '小学校长问卷' },
-        { id: 12, name: '初中校长问卷' },
-        { id: 13, name: '优质均衡（教学点）' },
-        { id: 14, name: '【草稿】测试问卷' }
-      ],
+      questionnaires: [],
 
       areas: AREA_OPTIONS,
 
@@ -181,25 +178,30 @@ export default {
       return item ? item.name : `问卷 #${id}`
     },
 
-    getAnswerText (question) {
-      if (!this.detailData || !this.detailData.answers) return '未作答'
-      const answer = this.detailData.answers.find(a => a.questionId === question.id)
-      if (!answer) return '未作答'
-      if (Array.isArray(answer.value)) {
-        return answer.value.join(', ')
+    async loadQuestionnaires () {
+      try {
+        const result = await getQuestionnaireList()
+        this.questionnaires = Array.isArray(result) ? result : []
+      } catch (error) {
+        console.error('加载问卷列表失败', error)
+        this.questionnaires = []
       }
-      return answer.value || '未作答'
+    },
+
+    filterParams () {
+      const params = {}
+      if (this.appliedRealName) params.realName = this.appliedRealName
+      if (this.appliedQuestionnaireId !== null) params.questionnaireId = this.appliedQuestionnaireId
+      if (this.appliedCity) params.city = this.appliedCity
+      if (this.appliedCounty) params.county = this.appliedCounty
+      return params
     },
 
     async loadPage () {
       this.loading = true
       this.pageRows = []
       try {
-        const params = { page: this.page, size: this.pageSize }
-        if (this.appliedRealName) params.realName = this.appliedRealName
-        if (this.appliedQuestionnaireId !== null) params.questionnaireId = this.appliedQuestionnaireId
-        if (this.appliedCity) params.city = this.appliedCity
-        if (this.appliedCounty) params.county = this.appliedCounty
+        const params = { ...this.filterParams(), page: this.page, size: this.pageSize }
         const result = await getAnswerPage(params)
         this.pageRows = Array.isArray(result && result.rows) ? result.rows : []
         this.total = Number(result && result.total) || 0
@@ -256,6 +258,22 @@ export default {
       }
     },
 
+    async exportAnswers () {
+      this.exporting = true
+      try {
+        const blob = await exportAnswerCsv(this.filterParams())
+        const stamp = fileTimestamp()
+        const questionnaire = this.appliedQuestionnaireId
+          ? this.questionnaireName(this.appliedQuestionnaireId)
+          : '全部问卷'
+        await saveBlob(blob, `已答卷_${questionnaire}_${stamp}.csv`)
+      } catch (error) {
+        this.$message.error(error.message || '导出已答卷失败')
+      } finally {
+        this.exporting = false
+      }
+    },
+
     fmtTime (ts) {
       if (!ts) return '—'
       return new Date(ts).toLocaleString('zh-CN', {
@@ -271,6 +289,7 @@ export default {
   },
 
   mounted () {
+    this.loadQuestionnaires()
     this.loadPage()
   }
 }
@@ -281,6 +300,17 @@ export default {
 .query-page__count {
   font-size: 12px;
   color: #909399;
+}
+
+.query-page__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.answer-detail__sheet {
+  margin-top: 20px;
 }
 
 </style>

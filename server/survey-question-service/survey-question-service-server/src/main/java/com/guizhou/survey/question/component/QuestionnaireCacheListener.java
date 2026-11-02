@@ -1,5 +1,7 @@
-package com.guizhou.survey.question.service;
+package com.guizhou.survey.question.component;
 
+import com.guizhou.survey.question.event.QuestionnaireChangedEvent;
+import com.guizhou.survey.question.service.QuestionnairePaperService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;

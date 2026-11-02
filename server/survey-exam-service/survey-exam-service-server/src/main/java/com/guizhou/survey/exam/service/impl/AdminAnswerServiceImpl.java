@@ -20,6 +20,7 @@ import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.service.AdminAnswerService;
+import com.guizhou.survey.exam.service.MojibakeRepair;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import lombok.RequiredArgsConstructor;
@@ -201,6 +202,10 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             try {
                 answerItems = objectMapper.readValue(answer.getAnswers(),
                         new TypeReference<List<AnswerDetailVO.AnswerItem>>() {});
+                answerItems = answerItems.stream()
+                        .map(item -> new AnswerDetailVO.AnswerItem(
+                                item.getQuestionId(), MojibakeRepair.repairValue(item.getValue())))
+                        .toList();
             } catch (Exception e) {
                 throw new BizException(ResultCode.SERVER_ERROR, "答案解析失败");
             }
