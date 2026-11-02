@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 /**
@@ -29,6 +30,10 @@ public class AnswerPageRequestDTO {
 
     @Schema(description = "答卷者姓名，模糊匹配；空白 = 不限")
     private String realName;
+
+    @Schema(description = "学校名称，模糊匹配；空白 = 不限")
+    @Size(max = 200, message = "学校名称不能超过200字符")
+    private String schoolName;
 
     @Schema(description = "市/州，精确匹配；空白 = 不限")
     private String city;

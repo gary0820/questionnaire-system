@@ -10,15 +10,15 @@ import com.guizhou.survey.question.api.dto.QuestionOptionDTO;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import org.junit.jupiter.api.Test;
 
-import java.io.StringWriter;
 import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class AnswerCsvRendererTest {
-    private final AnswerCsvRenderer renderer = new AnswerCsvRenderer(new ObjectMapper());
+class AnswerExportRowRendererTest {
+    private final AnswerExportRowRenderer renderer = new AnswerExportRowRenderer(new ObjectMapper());
 
     @Test
     void rendersReadableAnswersAndRepairsLegacyMojibake() throws Exception {
@@ -36,27 +36,33 @@ class AnswerCsvRendererTest {
         UserBriefVO user = new UserBriefVO(10L, "gy001_s01", "张伟",
                 "贵阳市第一中学", "贵阳市", "云岩区");
 
-        StringWriter writer = new StringWriter();
-        renderer.writeSubmittedHeader(writer);
-        renderer.writeSubmittedRow(writer, answer, user, paper());
-        String csv = writer.toString();
+        QuestionnairePaperDTO paper = paper();
+        AnswerExportRowRenderer.SubmittedLayout layout = renderer.buildSubmittedLayout(List.of(paper));
+        List<Object> values = renderer.submittedRowValues(answer, user, paper, layout);
 
-        assertTrue(csv.startsWith("\uFEFF"));
-        assertTrue(csv.contains("8453268127938050048"));
-        assertTrue(csv.contains("男 [A]"));
-        assertTrue(csv.contains("美术 [A]；音乐 [B]"));
-        assertTrue(csv.contains("我感到快乐：经常 [2]"));
-        assertTrue(csv.contains("希望能有更多的课外活动"));
+        assertTrue(layout.questionHeaders().contains("A1 你的性别是？"));
+        assertTrue(values.contains("男"));
+        assertTrue(values.contains("美术；音乐"));
+        assertTrue(values.contains("我感到快乐：经常"));
+        assertTrue(values.contains("希望能有更多的课外活动"));
+        assertFalse(values.contains("8453268127938050048"));
     }
 
     @Test
-    void preventsSpreadsheetFormulaInjection() throws Exception {
-        StringWriter writer = new StringWriter();
-        renderer.writeUnsubmittedHeader(writer);
-        renderer.writeUnsubmittedRow(writer, 20L, new UserBriefVO(
-                20L, "=HYPERLINK(\"https://example.com\")", "测试", "学校", "市", "区县"));
+    void leavesOtherQuestionnaireColumnsBlankInsteadOfUnanswered() throws Exception {
+        QuestionnairePaperDTO studentPaper = paper();
+        QuestionnairePaperDTO teacherPaper = new QuestionnairePaperDTO();
+        teacherPaper.setName("教师问卷");
+        teacherPaper.setQuestions(List.of(question(99, "A1", "您的性别？", 1,
+                option("A", "男"), option("B", "女"))));
+        Answer answer = new Answer();
+        answer.setAnswers("[{\"questionId\":1,\"value\":\"A\"}]");
+        UserBriefVO user = new UserBriefVO(10L, "student", "张伟", "学校", "市", "区县");
 
-        assertTrue(writer.toString().contains("\"'=HYPERLINK(\"\"https://example.com\"\")\""));
+        AnswerExportRowRenderer.SubmittedLayout layout = renderer.buildSubmittedLayout(
+                List.of(studentPaper, teacherPaper));
+        List<Object> values = renderer.submittedRowValues(answer, user, studentPaper, layout);
+        assertEquals("", values.getLast());
     }
 
     @Test

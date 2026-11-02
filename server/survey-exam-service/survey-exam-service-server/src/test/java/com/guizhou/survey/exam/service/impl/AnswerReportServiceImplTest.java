@@ -1,0 +1,182 @@
+package com.guizhou.survey.exam.service.impl;
+
+import com.guizhou.survey.auth.api.client.AuthUserClient;
+import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
+import com.guizhou.survey.auth.api.vo.UserBriefVO;
+import com.guizhou.survey.common.api.BizException;
+import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.exam.api.dto.AnswerStatQueryDTO;
+import com.guizhou.survey.exam.api.dto.AnswerTrendQueryDTO;
+import com.guizhou.survey.exam.api.vo.AnswerCityCountVO;
+import com.guizhou.survey.exam.api.vo.AnswerCountyCountVO;
+import com.guizhou.survey.exam.api.vo.AnswerParticipantsVO;
+import com.guizhou.survey.exam.api.vo.AnswerTrendVO;
+import com.guizhou.survey.exam.mapper.AnswerReportMapper;
+import com.guizhou.survey.exam.mapper.model.AnswerParticipantAggregate;
+import com.guizhou.survey.exam.mapper.model.AnswerTrendPoint;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class AnswerReportServiceImplTest {
+    @Mock private AnswerReportMapper answerReportMapper;
+    @Mock private AuthUserClient authUserClient;
+    private AnswerReportServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        service = new AnswerReportServiceImpl(answerReportMapper, authUserClient);
+    }
+
+    @Test
+    void participantsKeepsRowsAndDeduplicatedPeopleSeparate() {
+        AnswerParticipantAggregate aggregate = aggregate(6, 3, 2);
+        when(answerReportMapper.selectParticipants(1, null)).thenReturn(aggregate);
+
+        AnswerParticipantsVO result = service.participants(statQuery());
+
+        assertEquals(6, result.getSubmittedRows());
+        assertEquals(3, result.getSubmittedPeople());
+        assertEquals(2, result.getRepeatPeople());
+        assertEquals(aggregate.getFirstSubmitTime(), result.getFirstSubmitTime());
+        assertEquals(aggregate.getLastSubmitTime(), result.getLastSubmitTime());
+    }
+
+    @Test
+    void participantsCombinesAreaUserBatchesAndEmptyAreaReturnsZero() {
+        when(authUserClient.listIdsByCondition(any())).thenReturn(Result.ok(List.of(10L, 20L)));
+        when(answerReportMapper.selectParticipants(1, List.of(10L, 20L)))
+                .thenReturn(aggregate(4, 2, 1));
+        AnswerStatQueryDTO query = statQuery();
+        query.setCity(" 贵阳市 ");
+        query.setCounty("云岩区");
+
+        AnswerParticipantsVO result = service.participants(query);
+        assertEquals(4, result.getSubmittedRows());
+
+        ArgumentCaptor<ExamUserIdQueryDTO> captor = ArgumentCaptor.forClass(ExamUserIdQueryDTO.class);
+        verify(authUserClient).listIdsByCondition(captor.capture());
+        assertEquals("贵阳市", captor.getValue().getCity());
+        assertEquals("云岩区", captor.getValue().getCounty());
+
+        when(authUserClient.listIdsByCondition(any())).thenReturn(Result.ok(List.of()));
+        AnswerParticipantsVO empty = service.participants(query);
+        assertEquals(0, empty.getSubmittedPeople());
+        verify(answerReportMapper, never()).selectParticipants(1, List.of());
+    }
+
+    @Test
+    void countByCityReturnsSortedDeduplicatedPeople() {
+        when(answerReportMapper.selectSubmittedUserIds(1)).thenReturn(List.of(1L, 2L, 3L));
+        when(authUserClient.listByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
+                user(1L, "贵阳市", "云岩区"),
+                user(2L, "贵阳市", "南明区"),
+                user(3L, "遵义市", "红花岗区"))));
+
+        List<AnswerCityCountVO> result = service.countByCity(1);
+
+        assertEquals(List.of(
+                new AnswerCityCountVO("贵阳市", 2),
+                new AnswerCityCountVO("遵义市", 1)
+        ), result);
+    }
+
+    @Test
+    void countByCountyKeepsCityCountyPairAndMissingCounty() {
+        when(answerReportMapper.selectSubmittedUserIds(1)).thenReturn(List.of(1L, 2L, 3L));
+        when(authUserClient.listByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
+                user(1L, "贵阳市", "云岩区"),
+                user(2L, "贵阳市", null),
+                user(3L, "遵义市", "红花岗区"))));
+
+        List<AnswerCountyCountVO> result = service.countByCounty(1);
+
+        assertEquals(List.of(
+                new AnswerCountyCountVO("贵阳市", null, 1),
+                new AnswerCountyCountVO("贵阳市", "云岩区", 1),
+                new AnswerCountyCountVO("遵义市", "红花岗区", 1)
+        ), result);
+    }
+
+    @Test
+    void trendSupportsHourAndDayAndValidatesRange() {
+        AnswerTrendPoint point = new AnswerTrendPoint();
+        point.setBucket("2026-11-02 10:00");
+        point.setCount(4L);
+        when(answerReportMapper.selectTrendByHour(1,
+                LocalDateTime.of(2026, 11, 2, 0, 0),
+                LocalDateTime.of(2026, 11, 3, 0, 0)))
+                .thenReturn(List.of(point));
+
+        AnswerTrendQueryDTO query = trendQuery();
+        List<AnswerTrendVO> result = service.trend(query);
+        assertEquals(List.of(new AnswerTrendVO("2026-11-02 10:00", 4)), result);
+
+        query.setBucket("invalid");
+        assertThrows(BizException.class, () -> service.trend(query));
+
+        query.setBucket("day");
+        query.setFrom("2026-11-04 00:00:00");
+        assertThrows(BizException.class, () -> service.trend(query));
+        verify(answerReportMapper, never()).selectTrendByDay(any(), any(), any());
+    }
+
+    @Test
+    void rejectsInvalidQuestionnaireAndKeepsNullFirstAndLastTime() {
+        AnswerStatQueryDTO query = statQuery();
+        query.setQuestionnaireId(0);
+        assertThrows(BizException.class, () -> service.participants(query));
+
+        AnswerParticipantAggregate empty = aggregate(0, 0, 0);
+        empty.setFirstSubmitTime(null);
+        empty.setLastSubmitTime(null);
+        when(answerReportMapper.selectParticipants(1, null)).thenReturn(empty);
+        AnswerParticipantsVO result = service.participants(statQuery());
+        assertNull(result.getFirstSubmitTime());
+        assertNull(result.getLastSubmitTime());
+    }
+
+    private AnswerStatQueryDTO statQuery() {
+        AnswerStatQueryDTO query = new AnswerStatQueryDTO();
+        query.setQuestionnaireId(1);
+        return query;
+    }
+
+    private AnswerTrendQueryDTO trendQuery() {
+        AnswerTrendQueryDTO query = new AnswerTrendQueryDTO();
+        query.setQuestionnaireId(1);
+        query.setFrom("2026-11-02 00:00:00");
+        query.setTo("2026-11-03 00:00:00");
+        query.setBucket("hour");
+        return query;
+    }
+
+    private AnswerParticipantAggregate aggregate(long rows, long people, long repeat) {
+        AnswerParticipantAggregate aggregate = new AnswerParticipantAggregate();
+        aggregate.setSubmittedRows(rows);
+        aggregate.setSubmittedPeople(people);
+        aggregate.setRepeatPeople(repeat);
+        aggregate.setFirstSubmitTime(LocalDateTime.of(2026, 11, 2, 8, 0));
+        aggregate.setLastSubmitTime(LocalDateTime.of(2026, 11, 2, 9, 0));
+        return aggregate;
+    }
+
+    private UserBriefVO user(long id, String city, String county) {
+        return new UserBriefVO(id, "u" + id, "姓名" + id, "学校", city, county);
+    }
+}

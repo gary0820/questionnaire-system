@@ -2,8 +2,6 @@ package com.guizhou.survey.exam.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.guizhou.survey.auth.api.client.AuthUserClient;
-import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -15,23 +13,21 @@ import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.service.AdminAnswerExportService;
-import com.guizhou.survey.exam.service.AnswerCsvRenderer;
+import com.guizhou.survey.exam.service.AdminAnswerQuerySupport;
+import com.guizhou.survey.exam.service.AdminAnswerQuerySupport.UnsubmittedAssignment;
+import com.guizhou.survey.exam.service.AnswerExportRowRenderer;
+import com.guizhou.survey.exam.service.AnswerXlsxRenderer;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 
 import java.io.IOException;
-import java.io.Writer;
+import java.io.OutputStream;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 /** 管理端导出：数据库分批读取，跨服务用户摘要也按批补齐。 */
 @Service
@@ -41,72 +37,79 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     private static final int USER_BATCH_SIZE = 1000;
 
     private final AnswerMapper answerMapper;
-    private final AuthUserClient authUserClient;
+    private final AdminAnswerQuerySupport querySupport;
     private final QuestionClient questionClient;
-    private final AnswerCsvRenderer csvRenderer;
+    private final AnswerExportRowRenderer rowRenderer;
+    private final AnswerXlsxRenderer xlsxRenderer;
 
     @Override
-    public void exportSubmitted(AnswerPageRequestDTO query, Writer writer) throws IOException {
+    public void exportSubmittedWorkbook(AnswerPageRequestDTO query, OutputStream outputStream) throws IOException {
         requireAdmin();
-        List<Long> matchedUserIds = matchedUserIds(query);
-        if (matchedUserIds != null && matchedUserIds.isEmpty()) {
-            csvRenderer.writeSubmittedHeader(writer);
-            writer.flush();
-            return;
-        }
+        List<Long> matchedUserIds = querySupport.matchedSubmittedUserIds(query);
+        List<Integer> questionnaireIds = query.getQuestionnaireId() != null
+                ? List.of(query.getQuestionnaireId())
+                : matchedUserIds != null && matchedUserIds.isEmpty()
+                        ? List.of()
+                        : submittedQuestionnaireIds(query, matchedUserIds);
 
-        csvRenderer.writeSubmittedHeader(writer);
-        Map<Integer, QuestionnairePaperDTO> papers = new HashMap<>();
-        int pageNumber = 1;
-        while (true) {
-            Page<Answer> page = answerMapper.selectPage(
-                    new Page<>(pageNumber, ANSWER_BATCH_SIZE, false),
-                    submittedWrapper(query, matchedUserIds));
-            List<Answer> records = page.getRecords();
-            if (records == null || records.isEmpty()) {
-                break;
+        try (SXSSFWorkbook workbook = xlsxRenderer.newWorkbook()) {
+            if (questionnaireIds.isEmpty()) {
+                AnswerExportRowRenderer.SubmittedLayout emptyLayout = rowRenderer.buildSubmittedLayout(List.of());
+                var sheet = xlsxRenderer.createSheet(
+                        workbook, "已答卷", emptyLayout, xlsxRenderer.newSheetNameSet());
+                xlsxRenderer.finish(sheet, 1);
+            } else {
+                var usedNames = xlsxRenderer.newSheetNameSet();
+                for (Integer questionnaireId : questionnaireIds) {
+                    QuestionnairePaperDTO paper = questionClient.paper(questionnaireId).orThrow();
+                    AnswerExportRowRenderer.SubmittedLayout layout = rowRenderer.buildSubmittedLayout(List.of(paper));
+                    var sheet = xlsxRenderer.createSheet(workbook, paper.getName(), layout, usedNames);
+                    int rowIndex = writeSubmittedSheetRows(
+                            sheet, query, matchedUserIds, questionnaireId, paper, layout);
+                    xlsxRenderer.finish(sheet, rowIndex);
+                }
             }
-
-            List<Long> userIds = records.stream().map(Answer::getUserId).distinct().toList();
-            Map<Long, UserBriefVO> users = usersByIds(userIds);
-            for (Answer answer : records) {
-                QuestionnairePaperDTO paper = papers.computeIfAbsent(
-                        answer.getQuestionnaireId(), id -> questionClient.paper(id).orThrow());
-                csvRenderer.writeSubmittedRow(writer, answer, users.get(answer.getUserId()), paper);
-            }
-            writer.flush();
-            if (records.size() < ANSWER_BATCH_SIZE) {
-                break;
-            }
-            pageNumber++;
+            workbook.write(outputStream);
         }
     }
 
     @Override
-    public void exportUnsubmitted(UnsubmittedPageRequestDTO query, Writer writer) throws IOException {
+    public void exportUnsubmittedWorkbook(UnsubmittedPageRequestDTO query, OutputStream outputStream)
+            throws IOException {
         requireAdmin();
-        ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
-        userQuery.setQuestionnaireId(query.getQuestionnaireId());
-        userQuery.setCity(StringUtils.trimWhitespace(query.getCity()));
-        userQuery.setCounty(StringUtils.trimWhitespace(query.getCounty()));
-        userQuery.setRealName(StringUtils.trimWhitespace(query.getRealName()));
+        List<UnsubmittedAssignment> assignments = querySupport.unsubmittedAssignments(query);
+        Map<Integer, String> questionnaireNames = querySupport.questionnaireNames(
+                querySupport.questionnaireIds(query));
 
-        List<Long> shouldAnswerIds = authUserClient.listIdsByCondition(userQuery).orThrow();
-        Set<Long> submittedIds = findSubmittedUserIds(query.getQuestionnaireId(), shouldAnswerIds);
-        List<Long> unsubmittedIds = shouldAnswerIds.stream()
-                .filter(id -> !submittedIds.contains(id))
-                .sorted()
-                .toList();
-
-        csvRenderer.writeUnsubmittedHeader(writer);
-        for (int from = 0; from < unsubmittedIds.size(); from += USER_BATCH_SIZE) {
-            List<Long> batch = unsubmittedIds.subList(from,
-                    Math.min(from + USER_BATCH_SIZE, unsubmittedIds.size()));
-            Map<Long, UserBriefVO> users = usersByIds(batch);
-            for (Long userId : batch) {
-                csvRenderer.writeUnsubmittedRow(writer, userId, users.get(userId));
+        try (SXSSFWorkbook workbook = xlsxRenderer.newWorkbook()) {
+            List<String> headers = List.of(
+                    "用户ID", "账号", "姓名", "学校", "市/州", "区县", "问卷ID", "问卷名称");
+            int[] widths = {18, 18, 12, 28, 18, 14, 18, 24};
+            var sheet = xlsxRenderer.createSheet(
+                    workbook, "未答卷人员", headers, widths, xlsxRenderer.newSheetNameSet());
+            int rowIndex = 1;
+            for (int from = 0; from < assignments.size(); from += USER_BATCH_SIZE) {
+                List<UnsubmittedAssignment> batch = assignments.subList(from,
+                        Math.min(from + USER_BATCH_SIZE, assignments.size()));
+                Map<Long, UserBriefVO> users = querySupport.usersByIds(
+                        batch.stream().map(UnsubmittedAssignment::userId).distinct().toList());
+                for (UnsubmittedAssignment assignment : batch) {
+                    UserBriefVO user = users.get(assignment.userId());
+                    List<Object> values = new ArrayList<>(8);
+                    values.add(assignment.userId());
+                    values.add(user == null ? null : user.getUsername());
+                    values.add(user == null ? null : user.getRealName());
+                    values.add(user == null ? null : user.getSchoolName());
+                    values.add(user == null ? null : user.getCity());
+                    values.add(user == null ? null : user.getCounty());
+                    values.add(assignment.questionnaireId());
+                    values.add(questionnaireNames.getOrDefault(
+                            assignment.questionnaireId(), "问卷 #" + assignment.questionnaireId()));
+                    xlsxRenderer.writeRow(sheet, rowIndex++, values);
+                }
             }
-            writer.flush();
+            xlsxRenderer.finish(sheet, rowIndex);
+            workbook.write(outputStream);
         }
     }
 
@@ -117,49 +120,64 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
         }
     }
 
-    private List<Long> matchedUserIds(AnswerPageRequestDTO query) {
-        if (!StringUtils.hasText(query.getRealName()) && !StringUtils.hasText(query.getCity())
-                && !StringUtils.hasText(query.getCounty())) {
-            return null;
-        }
-        ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
-        userQuery.setRealName(StringUtils.trimWhitespace(query.getRealName()));
-        userQuery.setCity(StringUtils.trimWhitespace(query.getCity()));
-        userQuery.setCounty(StringUtils.trimWhitespace(query.getCounty()));
-        return authUserClient.listIdsByCondition(userQuery).orThrow();
-    }
-
-    private LambdaQueryWrapper<Answer> submittedWrapper(AnswerPageRequestDTO query, List<Long> matchedUserIds) {
-        return new LambdaQueryWrapper<Answer>()
+    private LambdaQueryWrapper<Answer> submittedWrapper(
+            AnswerPageRequestDTO query, List<Long> matchedUserIds, Integer questionnaireId) {
+        return submittedFilter(query, matchedUserIds)
                 .select(Answer::getId, Answer::getUserId, Answer::getQuestionnaireId,
                         Answer::getAnswers, Answer::getCreateTime)
-                .eq(query.getUserId() != null, Answer::getUserId, query.getUserId())
-                .eq(query.getQuestionnaireId() != null, Answer::getQuestionnaireId, query.getQuestionnaireId())
-                .in(matchedUserIds != null, Answer::getUserId, matchedUserIds)
+                .eq(questionnaireId != null, Answer::getQuestionnaireId, questionnaireId)
                 .orderByDesc(Answer::getCreateTime, Answer::getId);
     }
 
-    private Set<Long> findSubmittedUserIds(Integer questionnaireId, List<Long> shouldAnswerIds) {
-        Set<Long> submittedIds = new HashSet<>();
-        for (int from = 0; from < shouldAnswerIds.size(); from += USER_BATCH_SIZE) {
-            List<Long> batch = shouldAnswerIds.subList(
-                    from, Math.min(from + USER_BATCH_SIZE, shouldAnswerIds.size()));
-            answerMapper.selectList(new LambdaQueryWrapper<Answer>()
-                            .select(Answer::getUserId)
-                            .eq(Answer::getQuestionnaireId, questionnaireId)
-                            .in(Answer::getUserId, batch))
-                    .stream()
-                    .map(Answer::getUserId)
-                    .forEach(submittedIds::add);
-        }
-        return submittedIds;
+    private LambdaQueryWrapper<Answer> submittedFilter(AnswerPageRequestDTO query, List<Long> matchedUserIds) {
+        return new LambdaQueryWrapper<Answer>()
+                .eq(query.getUserId() != null, Answer::getUserId, query.getUserId())
+                .in(matchedUserIds != null, Answer::getUserId, matchedUserIds);
     }
 
-    private Map<Long, UserBriefVO> usersByIds(List<Long> userIds) {
-        if (userIds.isEmpty()) {
-            return Map.of();
-        }
-        List<UserBriefVO> users = authUserClient.listByIds(new ArrayList<>(userIds)).orThrow();
-        return users.stream().collect(Collectors.toMap(UserBriefVO::getId, Function.identity()));
+    private List<Integer> submittedQuestionnaireIds(AnswerPageRequestDTO query, List<Long> matchedUserIds) {
+        return answerMapper.selectList(submittedFilter(query, matchedUserIds)
+                        .select(Answer::getQuestionnaireId)
+                        .groupBy(Answer::getQuestionnaireId))
+                .stream()
+                .map(Answer::getQuestionnaireId)
+                .distinct()
+                .sorted()
+                .toList();
     }
+
+    private int writeSubmittedSheetRows(
+            org.apache.poi.ss.usermodel.Sheet sheet,
+            AnswerPageRequestDTO query,
+            List<Long> matchedUserIds,
+            Integer questionnaireId,
+            QuestionnairePaperDTO paper,
+            AnswerExportRowRenderer.SubmittedLayout layout) {
+        if (matchedUserIds != null && matchedUserIds.isEmpty()) {
+            return 1;
+        }
+        int rowIndex = 1;
+        int pageNumber = 1;
+        while (true) {
+            Page<Answer> page = answerMapper.selectPage(
+                    new Page<>(pageNumber, ANSWER_BATCH_SIZE, false),
+                    submittedWrapper(query, matchedUserIds, questionnaireId));
+            List<Answer> records = page.getRecords();
+            if (records == null || records.isEmpty()) {
+                break;
+            }
+            Map<Long, UserBriefVO> users = querySupport.usersByIds(
+                    records.stream().map(Answer::getUserId).distinct().toList());
+            for (Answer answer : records) {
+                xlsxRenderer.writeRow(sheet, rowIndex++,
+                        rowRenderer.submittedRowValues(answer, users.get(answer.getUserId()), paper, layout));
+            }
+            if (records.size() < ANSWER_BATCH_SIZE) {
+                break;
+            }
+            pageNumber++;
+        }
+        return rowIndex;
+    }
+
 }

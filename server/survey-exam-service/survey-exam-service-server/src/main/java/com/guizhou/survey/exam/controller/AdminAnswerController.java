@@ -22,8 +22,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
-import java.io.OutputStreamWriter;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -57,14 +55,15 @@ public class AdminAnswerController {
     }
 
     /**
-     * 某套问卷的未答卷人员：应答名单（启用中、角色映射到该卷）减去已交过该卷的人。
+     * 分页查询未答卷人员。
+     * <p>每行代表一个“用户 × 问卷”组合，问卷、地区、姓名和学校条件均可选。
      *
-     * @param query 分页参数、问卷与地区（必填）、可选姓名
-     * @return 统一包装的分页结果
+     * @param query 分页参数与可选筛选条件
+     * @return 统一包装的未答卷人员分页结果
      */
     @GetMapping("/unsubmitted")
     @Operation(summary = "未答卷人员分页查询",
-            description = "仅 admin；问卷和市必填，依赖 auth 按问卷筛应答名单，待 auth 接口到位后实现")
+            description = "仅 admin；默认查询全部问卷的应签未交组合，支持问卷、地区、姓名和学校筛选")
     public Result<UnsubmittedPageVO> unsubmitted(@Valid @ParameterObject UnsubmittedPageRequestDTO query) {
         return Result.ok(adminAnswerService.pageUnsubmitted(query));
     }
@@ -75,34 +74,37 @@ public class AdminAnswerController {
         return Result.ok(adminAnswerService.getDetail(id));
     }
 
-    /** 导出当前筛选条件下的全部已答卷，不受分页大小限制。 */
-    @GetMapping(value = "/export", produces = "text/csv;charset=UTF-8")
-    @Operation(summary = "导出已答卷", description = "仅 admin；按当前筛选条件导出全部提交记录")
-    public void export(@Valid @ParameterObject AnswerPageRequestDTO query,
-                       HttpServletResponse response) throws IOException {
-        prepareDownload(response, "submitted-answers");
-        Writer writer = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8);
-        adminAnswerExportService.exportSubmitted(query, writer);
-        writer.flush();
+    /** 导出已答卷 Excel；全部问卷时每个问卷写入独立 Sheet。 */
+    @GetMapping(value = "/export/xlsx",
+            produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    @Operation(summary = "导出已答卷 Excel",
+            description = "仅 admin；全部问卷时每个问卷一个 Sheet，选中单卷时只导出该卷")
+    public void exportXlsx(@Valid @ParameterObject AnswerPageRequestDTO query,
+                           HttpServletResponse response) throws IOException {
+        prepareDownload(response, "submitted-answers",
+                "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        adminAnswerExportService.exportSubmittedWorkbook(query, response.getOutputStream());
     }
 
-    /** 导出当前问卷和地区条件下的全部未答卷人员。 */
-    @GetMapping(value = "/unsubmitted/export", produces = "text/csv;charset=UTF-8")
-    @Operation(summary = "导出未答卷人员", description = "仅 admin；按当前问卷、地区、姓名条件导出全部未答卷人员")
-    public void exportUnsubmitted(@Valid @ParameterObject UnsubmittedPageRequestDTO query,
-                                  HttpServletResponse response) throws IOException {
-        prepareDownload(response, "unsubmitted-users");
-        Writer writer = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8);
-        adminAnswerExportService.exportUnsubmitted(query, writer);
-        writer.flush();
+    /** 导出当前筛选条件下的全部未答卷人员 Excel。 */
+    @GetMapping(value = "/unsubmitted/export/xlsx",
+            produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    @Operation(summary = "导出未答卷人员 Excel",
+            description = "仅 admin；按当前问卷、地区、姓名条件导出全部未答卷人员")
+    public void exportUnsubmittedXlsx(@Valid @ParameterObject UnsubmittedPageRequestDTO query,
+                                      HttpServletResponse response) throws IOException {
+        prepareDownload(response, "unsubmitted-users",
+                "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        adminAnswerExportService.exportUnsubmittedWorkbook(query, response.getOutputStream());
     }
 
-    private void prepareDownload(HttpServletResponse response, String prefix) {
+    private void prepareDownload(HttpServletResponse response, String prefix, String extension,
+                                 String contentType) {
         String timestamp = LocalDateTime.now(ZoneId.of("Asia/Shanghai"))
                 .format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
-        response.setContentType(MediaType.parseMediaType("text/csv;charset=UTF-8").toString());
+        response.setContentType(MediaType.parseMediaType(contentType).toString());
         response.setHeader("Content-Disposition", ContentDisposition.attachment()
-                .filename(prefix + "-" + timestamp + ".csv", StandardCharsets.UTF_8)
+                .filename(prefix + "-" + timestamp + "." + extension, StandardCharsets.UTF_8)
                 .build()
                 .toString());
     }

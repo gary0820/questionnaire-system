@@ -3,13 +3,16 @@ package com.guizhou.survey.exam.api.dto;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
+
+import java.util.List;
 
 /**
  * 管理端未答卷人员分页查询入参。
- * <p>问卷和市必填：一套卷的应答名单可达数万人，不限定地区时差集过大。
+ * <p>所有筛选均可选；问卷列表为空时由服务端拒绝，避免无意义的全量扫描。
  */
 @Data
 @Schema(description = "管理端未答卷人员分页查询入参")
@@ -26,12 +29,14 @@ public class UnsubmittedPageRequestDTO {
     @Max(value = 200, message = "size 最大为 200")
     private Integer size = 10;
 
-    @Schema(description = "问卷 ID", example = "5", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotNull(message = "请选择问卷")
+    @Schema(description = "单问卷 ID；为兼容旧调用保留，设置后等价于单元素问卷列表")
     private Integer questionnaireId;
 
-    @Schema(description = "市/州，精确匹配", example = "贵阳市", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "请选择地区（至少到市）")
+    @Schema(description = "问卷 ID 列表；与 questionnaireId 同时出现时以本字段为准")
+    @Size(max = 100, message = "一次最多查询100份问卷")
+    private List<@Positive(message = "问卷 ID 必须为正整数") Integer> questionnaireIds;
+
+    @Schema(description = "市/州，精确匹配；空白 = 不限", example = "贵阳市")
     private String city;
 
     @Schema(description = "区县，精确匹配；空白 = 不限", example = "云岩区")
@@ -39,4 +44,8 @@ public class UnsubmittedPageRequestDTO {
 
     @Schema(description = "姓名，模糊匹配；空白 = 不限", example = "赵")
     private String realName;
+
+    @Schema(description = "学校名称，模糊匹配；空白 = 不限")
+    @Size(max = 200, message = "学校名称不能超过200字符")
+    private String schoolName;
 }

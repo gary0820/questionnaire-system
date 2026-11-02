@@ -94,7 +94,7 @@ export default {
 
     selection: { type: Boolean, default: false },
     index: { type: Boolean, default: true },
-    rowKey: { type: String, default: '' },
+    rowKey: { type: [String, Function], default: '' },
     border: { type: Boolean, default: true },
     stripe: { type: Boolean, default: false },
     height: { type: [Number, String], default: null },

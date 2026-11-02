@@ -13,6 +13,9 @@
       <el-form-item label="姓名">
         <el-input v-model="query.realName" size="small" placeholder="模糊匹配" style="width: 140px" clearable />
       </el-form-item>
+      <el-form-item label="学校">
+        <el-input v-model="query.schoolName" size="small" placeholder="学校名称" style="width: 180px" clearable />
+      </el-form-item>
       <el-form-item label="地区">
         <area-cascader
           :city.sync="query.city"
@@ -123,7 +126,7 @@ import QueryBar from '@/components/base/QueryBar.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import AreaCascader from '@/components/biz/AreaCascader.vue'
 import AnswerSheetViewer from '@/components/biz/AnswerSheetViewer.vue'
-import { getAnswerPage, getAnswerDetail, exportAnswerCsv } from '@/api/answer'
+import { getAnswerPage, getAnswerDetail, exportAnswerExcel } from '@/api/answer'
 import { getQuestionnaireList } from '@/api/questionnaire'
 import { AREA_OPTIONS } from '@/utils/areas'
 import { fileTimestamp, saveBlob } from '@/utils/download'
@@ -144,11 +147,12 @@ export default {
       total: 0,
       pageRows: [],
       appliedRealName: '',
+      appliedSchoolName: '',
       appliedQuestionnaireId: null,
       appliedCity: '',
       appliedCounty: '',
 
-      query: { questionnaireId: null, realName: '', city: '', county: '' },
+      query: { questionnaireId: null, realName: '', schoolName: '', city: '', county: '' },
 
       questionnaires: [],
 
@@ -191,6 +195,7 @@ export default {
     filterParams () {
       const params = {}
       if (this.appliedRealName) params.realName = this.appliedRealName
+      if (this.appliedSchoolName) params.schoolName = this.appliedSchoolName
       if (this.appliedQuestionnaireId !== null) params.questionnaireId = this.appliedQuestionnaireId
       if (this.appliedCity) params.city = this.appliedCity
       if (this.appliedCounty) params.county = this.appliedCounty
@@ -228,6 +233,7 @@ export default {
     search () {
       this.page = 1
       this.appliedRealName = this.query.realName.trim()
+      this.appliedSchoolName = this.query.schoolName.trim()
       this.appliedQuestionnaireId = this.query.questionnaireId || null
       this.appliedCity = this.query.city
       this.appliedCounty = this.query.county
@@ -235,9 +241,10 @@ export default {
     },
 
     reset () {
-      this.query = { questionnaireId: null, realName: '', city: '', county: '' }
+      this.query = { questionnaireId: null, realName: '', schoolName: '', city: '', county: '' }
       this.page = 1
       this.appliedRealName = ''
+      this.appliedSchoolName = ''
       this.appliedQuestionnaireId = null
       this.appliedCity = ''
       this.appliedCounty = ''
@@ -261,12 +268,12 @@ export default {
     async exportAnswers () {
       this.exporting = true
       try {
-        const blob = await exportAnswerCsv(this.filterParams())
+        const blob = await exportAnswerExcel(this.filterParams())
         const stamp = fileTimestamp()
         const questionnaire = this.appliedQuestionnaireId
           ? this.questionnaireName(this.appliedQuestionnaireId)
           : '全部问卷'
-        await saveBlob(blob, `已答卷_${questionnaire}_${stamp}.csv`)
+        await saveBlob(blob, `已答卷_${questionnaire}_${stamp}.xlsx`)
       } catch (error) {
         this.$message.error(error.message || '导出已答卷失败')
       } finally {
