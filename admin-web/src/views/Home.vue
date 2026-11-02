@@ -1,9 +1,6 @@
 <template>
   <div class="home">
-    <page-header
-      title="首页"
-      desc="数据分析总入口：总览、单题分析、数据导出。答卷逐条查看在「答卷管理」。统计口径默认取每人每卷最后一次提交。"
-    />
+    <page-header title="首页" />
 
     <el-tabs v-model="activeTab" class="home__tabs">
       <el-tab-pane label="总览" name="overview" lazy>
