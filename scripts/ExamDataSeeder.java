@@ -423,6 +423,9 @@ public final class ExamDataSeeder {
         addIndexIfMissing(connection, "survey_exam", "answer", "idx_questionnaire_user",
                 "ALTER TABLE survey_exam.answer"
                         + " ADD INDEX idx_questionnaire_user (questionnaire_id, user_id)");
+        addIndexIfMissing(connection, "survey_exam", "answer", "idx_questionnaire_time",
+                "ALTER TABLE survey_exam.answer"
+                        + " ADD INDEX idx_questionnaire_time (questionnaire_id, create_time)");
         addIndexIfMissing(connection, "survey_exam", "answer", "idx_questionnaire_user_time",
                 "ALTER TABLE survey_exam.answer"
                         + " ADD INDEX idx_questionnaire_user_time"

@@ -50,5 +50,6 @@ CREATE TABLE answer (
   create_time      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '本次提交的时刻（= 这次作答完成时间）',
   update_time      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后修改时间（本行被改时刷新；正常不被改）',
   PRIMARY KEY (id),
-  KEY idx_questionnaire_user (questionnaire_id, user_id)
+  KEY idx_questionnaire_user (questionnaire_id, user_id),
+  KEY idx_questionnaire_time (questionnaire_id, create_time)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='答题数据（一人一卷可多次提交，每次提交一行，整卷答案以 JSON 存储）';
