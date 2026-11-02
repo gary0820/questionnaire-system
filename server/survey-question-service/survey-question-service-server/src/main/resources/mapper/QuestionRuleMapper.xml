@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.guizhou.survey.question.mapper.QuestionRuleMapper">
+    <resultMap id="ruleMap" type="com.guizhou.survey.question.entity.QuestionRule">
+        <id property="id" column="id"/>
+        <result property="sourceQuestionId" column="source_question_id"/>
+        <result property="triggerValue" column="trigger_value"/>
+        <result property="targetQuestionId" column="target_question_id"/>
+        <result property="action" column="action"/>
+    </resultMap>
+    <select id="selectByQuestionnaireId" resultMap="ruleMap">
+        SELECT r.id, r.source_question_id, r.trigger_value, r.target_question_id, r.action
+        FROM question_rule AS r
+        JOIN question AS q ON q.id = r.source_question_id
+        WHERE q.questionnaire_id = #{questionnaireId}
+        ORDER BY r.id
+    </select>
+</mapper>

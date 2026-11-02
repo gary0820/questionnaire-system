@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.guizhou.survey.question.mapper.QuestionnaireMapper">
+    <resultMap id="questionnaireMap" type="com.guizhou.survey.question.entity.Questionnaire">
+        <id property="id" column="id"/>
+        <result property="name" column="name"/>
+        <result property="allowMultiple" column="allow_multiple"/>
+        <result property="status" column="status"/>
+        <result property="sortNo" column="sort_no"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+    <resultMap id="listMap" type="com.guizhou.survey.question.api.vo.QuestionnaireVO">
+        <constructor>
+            <idArg column="id" javaType="java.lang.Integer"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="allow_multiple" javaType="java.lang.Integer"/>
+            <arg column="status" javaType="java.lang.Integer"/>
+            <arg column="sort_no" javaType="java.lang.Integer"/>
+            <arg column="qn_count" javaType="java.lang.Long"/>
+            <arg column="create_time" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+    <select id="selectListWithCounts" resultMap="listMap">
+        SELECT qn.id, qn.name, qn.allow_multiple, qn.status, qn.sort_no, qn.create_time, COUNT(q.id) AS qn_count
+        FROM questionnaire AS qn
+        LEFT JOIN question AS q ON q.questionnaire_id = qn.id
+        GROUP BY qn.id, qn.name, qn.allow_multiple, qn.status, qn.sort_no, qn.create_time
+        ORDER BY qn.sort_no, qn.id
+    </select>
+    <select id="selectForUpdate" resultMap="questionnaireMap">
+        SELECT id, name, allow_multiple, status, sort_no, create_time, update_time
+        FROM questionnaire WHERE id = #{id} FOR UPDATE
+    </select>
+</mapper>

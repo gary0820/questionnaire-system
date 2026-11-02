@@ -1,0 +1,124 @@
+{
+  "id": 1001,
+  "name": "六种题型与条件显示示例问卷",
+  "status": 1,
+  "allowMultiple": 1,
+  "sortNo": 10,
+  "questions": [
+    {
+      "id": 100101,
+      "questionnaireId": 1001,
+      "orderNo": 1,
+      "qNo": "A1",
+      "section": "第一部分 基本情况",
+      "title": "你通常通过什么方式上学？",
+      "qType": 1,
+      "isRequired": 1,
+      "scoreType": null,
+      "options": [
+        {"key": "A", "label": "步行", "score": null, "isOther": false},
+        {"key": "B", "label": "乘坐公交车", "score": null, "isOther": false},
+        {"key": "OTHER", "label": "其他", "score": null, "isOther": true}
+      ],
+      "matrixCfg": null
+    },
+    {
+      "id": 100102,
+      "questionnaireId": 1001,
+      "orderNo": 2,
+      "qNo": "A2",
+      "section": "第一部分 基本情况",
+      "title": "你经常参加哪些课外体育活动？（可多选）",
+      "qType": 2,
+      "isRequired": 1,
+      "scoreType": null,
+      "options": [
+        {"key": "A", "label": "跳绳", "score": null, "isOther": false},
+        {"key": "B", "label": "跑步", "score": null, "isOther": false},
+        {"key": "OTHER", "label": "其他", "score": null, "isOther": true}
+      ],
+      "matrixCfg": null
+    },
+    {
+      "id": 100103,
+      "questionnaireId": 1001,
+      "orderNo": 3,
+      "qNo": "B1",
+      "section": "第二部分 学习与生活",
+      "title": "我每天上课时都能保持良好的精神状态。",
+      "qType": 3,
+      "isRequired": 1,
+      "scoreType": "positive",
+      "options": [
+        {"key": "1", "label": "完全不符合", "score": 1, "isOther": false},
+        {"key": "2", "label": "比较不符合", "score": 2, "isOther": false},
+        {"key": "3", "label": "一般", "score": 3, "isOther": false},
+        {"key": "4", "label": "比较符合", "score": 4, "isOther": false},
+        {"key": "5", "label": "完全符合", "score": 5, "isOther": false}
+      ],
+      "matrixCfg": null
+    },
+    {
+      "id": 100104,
+      "questionnaireId": 1001,
+      "orderNo": 4,
+      "qNo": "B2",
+      "section": "第二部分 学习与生活",
+      "title": "请说明其他课外体育活动的频率和时长。",
+      "qType": 4,
+      "isRequired": 1,
+      "scoreType": null,
+      "options": [],
+      "matrixCfg": null
+    },
+    {
+      "id": 100105,
+      "questionnaireId": 1001,
+      "orderNo": 5,
+      "qNo": "B3",
+      "section": "第二部分 学习与生活",
+      "title": "以下生活习惯与你的实际情况相符的频率是？",
+      "qType": 5,
+      "isRequired": 1,
+      "scoreType": null,
+      "options": [],
+      "matrixCfg": {
+        "rows": [
+          {"key": "r1", "label": "我能按时睡觉"},
+          {"key": "r2", "label": "我能按时起床"}
+        ],
+        "cols": [
+          {"key": "A", "label": "很少"},
+          {"key": "B", "label": "有时"},
+          {"key": "C", "label": "经常"}
+        ]
+      }
+    },
+    {
+      "id": 100106,
+      "questionnaireId": 1001,
+      "orderNo": 6,
+      "qNo": "B4",
+      "section": "第二部分 学习与生活",
+      "title": "请仔细阅读本题，并选择“比较同意”。",
+      "qType": 6,
+      "isRequired": 1,
+      "scoreType": "attention",
+      "options": [
+        {"key": "A", "label": "不同意", "score": 0, "isOther": false},
+        {"key": "B", "label": "比较同意", "score": 1, "isOther": false},
+        {"key": "C", "label": "非常同意", "score": 0, "isOther": false}
+      ],
+      "matrixCfg": null
+    }
+  ],
+  "rules": [
+    {
+      "id": 200101,
+      "sourceQuestionId": 100102,
+      "triggerValue": "OTHER",
+      "targetQuestionId": 100104,
+      "action": 1
+    }
+  ]
+}

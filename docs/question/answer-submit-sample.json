@@ -1,0 +1,10 @@
+{
+  "answers": [
+    {"questionId": 100101, "value": "other:家长接送"},
+    {"questionId": 100102, "value": ["A", "other:游泳"]},
+    {"questionId": 100103, "value": "4"},
+    {"questionId": 100104, "value": "每周游泳两次，每次四十分钟"},
+    {"questionId": 100105, "value": {"r1": "B", "r2": "C"}},
+    {"questionId": 100106, "value": "B"}
+  ]
+}
