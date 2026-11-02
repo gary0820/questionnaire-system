@@ -2,7 +2,7 @@
   <div class="rule-manage">
     <page-header
       title="跳转规则管理"
-      desc="question_rule 表：源题选了某个选项后，对目标题做 显示 / 隐藏 / 必答 / 免答。按左侧问卷筛选源题。"
+      desc="源题选了某个选项后，对目标题做 显示 / 隐藏 / 必答 / 免答。按左侧问卷筛选源题。"
     >
       <template #actions>
         <el-button size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增规则</el-button>

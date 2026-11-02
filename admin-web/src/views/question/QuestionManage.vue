@@ -2,7 +2,7 @@
   <div class="q-manage">
     <page-header
       title="题目管理"
-      desc="question 表：左侧选问卷，右侧维护这套卷的题目与选项。选项以 JSON 存在题目行里，不单独建表。跳转规则在「跳转规则管理」。"
+      desc="左侧选问卷，右侧维护这套卷的题目与选项。选项跟着题目一起保存，不单独维护。跳转规则在「跳转规则管理」。"
     >
       <template #actions>
         <el-button size="small" icon="el-icon-plus" @click="openCreate">新增题目</el-button>
@@ -267,7 +267,7 @@ export default {
     questionnaireDesc () {
       const q = this.currentQuestionnaire
       const mode = q.allowMultiple ? '允许多次提交' : '仅可提交一次'
-      return '题目顺序按 order_no 排列 · ' + mode
+      return '题目按设定顺序排列 · ' + mode
     },
 
     questions () {

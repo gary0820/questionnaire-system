@@ -2,7 +2,7 @@
   <div class="qn-manage">
     <page-header
       title="问卷管理"
-      desc="questionnaire 表：一行 = 一套卷。只有「已发布」的问卷会出现在考生登录页；题目在「题目管理」维护。"
+      desc="一行 = 一套卷。只有「已发布」的问卷会出现在考生登录页；题目在「题目管理」维护。"
     >
       <template #actions>
         <el-button size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增问卷</el-button>
