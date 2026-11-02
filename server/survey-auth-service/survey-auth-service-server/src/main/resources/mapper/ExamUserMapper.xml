@@ -44,50 +44,65 @@
       改了一处忘了另一处，最后一页会莫名其妙空掉）。
     -->
     <select id="selectPageWithRole" resultMap="PageItemMap">
-        SELECT u.id,
-               u.username,
-               u.real_name,
-               u.school_name,
-               u.city,
-               u.county,
-               u.grade,
-               u.role_id,
+        <!--
+          先在派生表中完成筛选、排序和 LIMIT，再关联只有 7 行的角色字典。
+          这样无筛选分页只读取主键末尾的 size 行；若先 LEFT JOIN 整表，
+          优化器会哈希整张 exam_user，ORDER BY + LIMIT 无法提前停止。
+        -->
+        SELECT p.id,
+               p.username,
+               p.real_name,
+               p.school_name,
+               p.city,
+               p.county,
+               p.grade,
+               p.role_id,
                r.code AS role_code,
                r.name AS role_name,
-               u.status,
-               u.create_time
-        FROM exam_user u
-        LEFT JOIN exam_role r ON r.id = u.role_id
-        <where>
-            <if test="dto.city != null and dto.city != ''">
-                AND u.city = #{dto.city}
-            </if>
-            <if test="dto.county != null and dto.county != ''">
-                AND u.county = #{dto.county}
-            </if>
-            <if test="dto.roleId != null">
-                AND u.role_id = #{dto.roleId}
-            </if>
-            <!--
-              keyword 同时模糊账号与姓名，必须用括号包住 OR，
-              否则 AND 的优先级会把 city/county 条件吃掉一半。
-              这里用 #{} 预编译，不拼字符串，不存在注入。
-            -->
-            <if test="dto.keyword != null and dto.keyword != ''">
-                AND (u.username LIKE CONCAT('%', #{dto.keyword}, '%')
-                     OR u.real_name LIKE CONCAT('%', #{dto.keyword}, '%'))
-            </if>
-            <!-- 校名没有字典表也没有下拉，只能手输，所以是模糊匹配 -->
-            <if test="dto.schoolName != null and dto.schoolName != ''">
-                AND u.school_name LIKE CONCAT('%', #{dto.schoolName}, '%')
-            </if>
-            <!-- status 是下拉的固定值（1 启用 / 0 停用），必须精确匹配 -->
-            <if test="dto.status != null">
-                AND u.status = #{dto.status}
-            </if>
-        </where>
-        ORDER BY u.id DESC
-        LIMIT #{size} OFFSET #{offset}
+               p.status,
+               p.create_time
+        FROM (
+            SELECT u.id,
+                   u.username,
+                   u.real_name,
+                   u.school_name,
+                   u.city,
+                   u.county,
+                   u.grade,
+                   u.role_id,
+                   u.status,
+                   u.create_time
+            FROM exam_user u
+            <where>
+                <if test="dto.city != null and dto.city != ''">
+                    AND u.city = #{dto.city}
+                </if>
+                <if test="dto.county != null and dto.county != ''">
+                    AND u.county = #{dto.county}
+                </if>
+                <if test="dto.roleId != null">
+                    AND u.role_id = #{dto.roleId}
+                </if>
+                <!--
+                  keyword 同时模糊账号与姓名，必须用括号包住 OR，
+                  否则 AND 的优先级会把 city/county 条件吃掉一半。
+                -->
+                <if test="dto.keyword != null and dto.keyword != ''">
+                    AND (u.username LIKE CONCAT('%', #{dto.keyword}, '%')
+                         OR u.real_name LIKE CONCAT('%', #{dto.keyword}, '%'))
+                </if>
+                <if test="dto.schoolName != null and dto.schoolName != ''">
+                    AND u.school_name LIKE CONCAT('%', #{dto.schoolName}, '%')
+                </if>
+                <if test="dto.status != null">
+                    AND u.status = #{dto.status}
+                </if>
+            </where>
+            ORDER BY u.id DESC
+            LIMIT #{size} OFFSET #{offset}
+        ) AS p
+        LEFT JOIN exam_role r ON r.id = p.role_id
+        ORDER BY p.id DESC
     </select>
 
     <!--

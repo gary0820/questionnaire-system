@@ -8,6 +8,49 @@
 --
 -- 示例参数来自当前数据库。EXPLAIN ANALYZE 会真实执行查询。
 -- INSERT/UPDATE 默认注释，防止整文件执行时修改现有数据。
+--
+-- 本轮优化前后对比（同机、同数据集、热缓存，单位 ms）：
+--
+-- 查询                                    优化前    优化后
+-- 按 username 登录                        4361      0.041
+-- 无问卷：姓名 + 市 + 区县                8013       479
+-- 无问卷：仅姓名                          7564      1858
+-- 无问卷：仅市                             533      1090*
+-- 无问卷：仅区县                           146       212*
+-- 问卷：姓名 + 市 + 区县                  2581        25
+-- 问卷：仅 questionnaireId                 327       130
+-- 问卷：姓名                               757        54
+-- 问卷：市                                2380        32
+-- 问卷：区县                               891        10
+-- 管理员无筛选分页                        9522      0.95
+-- 城市应签汇总                             309       309
+-- 区县应签汇总                             250       250
+--
+-- * 市/区县索引增加了 real_name/county 等覆盖列，单独查询的时间会受缓存波动影响；
+--   增加这些列是为了让“姓名 + 地区”查询完全在索引内完成，避免逐行回表。
+--
+-- 主要优化手段：
+-- 1. exam_user.username 建 uk_username；
+-- 2. 应签查询建 role_id + status + 地区 + id + real_name 覆盖索引；
+-- 3. exam_role_questionnaire 建 (role_id, questionnaire_id) 唯一索引，
+--    删除 SELECT DISTINCT 和 COUNT(DISTINCT)，消除临时表去重；
+-- 4. 管理员分页先在派生表中完成过滤、ORDER BY 和 LIMIT，再关联角色字典，
+--    避免 LEFT JOIN 导致先扫描整张 exam_user。
+--
+-- 接口级对比（直接调用旧实例 8191 与新实例 8291，单位 ms）：
+--
+-- 接口                                              优化前    优化后
+-- GET /api/user/page（无筛选）                        7497      1264
+-- GET /api/user/page?city=贵阳市                      4308       303
+-- GET /inner/user/count-by-city?questionnaireId=13    269       125
+-- GET /inner/user/count-by-county?questionnaireId=13  246       151
+-- POST /inner/user/brief（3 个用户）                   12        14
+-- POST /inner/user/ids?questionnaireId=13          1964~2428  2219~2525
+-- POST /inner/user/ids?questionnaireId=13&city=贵阳   429~462    580~594
+--
+-- 说明：管理员分页和汇总接口提升明显；/inner/user/ids 的整卷响应约 8 MB、
+-- 城市响应约 2 MB，耗时已由 JSON 序列化和传输主导，SQL 优化无法体现。
+-- 该接口要获得数量级改善，下一步需要改为游标分页或只返回聚合结果。
 -- ============================================================================
 
 USE survey_auth;
@@ -134,11 +177,13 @@ ORDER BY id ASC;
 -- 来源：ExamUserMapper.xml selectIdsByQuestionnaire
 -- 即使 exam 只传 questionnaireId，下面姓名/市/区县条件也可能按请求动态增加。
 -- 这里给完整条件版本；只传 questionnaireId 时删除三个可选条件。
--- 优化
+-- 优化：uk_role_questionnaire 保证角色与问卷最多一条映射，因此不需要 DISTINCT。
+-- 角色覆盖索引把应签用户限定到一个角色范围，并在索引内过滤 real_name。
+-- EXPLAIN ANALYZE 已达到 10~130 ms，但 HTTP 接口仍受返回 ID 数量影响。
 -- ============================================================================
 
 EXPLAIN ANALYZE
-SELECT DISTINCT u.id
+SELECT u.id
 FROM exam_user AS u
 JOIN exam_role_questionnaire AS m
   ON m.role_id = u.role_id
@@ -151,7 +196,7 @@ ORDER BY u.id;
 
 -- exam 生成“整卷应签名单”时通常只传 questionnaireId。
 EXPLAIN ANALYZE
-SELECT DISTINCT u.id
+SELECT u.id
 FROM exam_user AS u
 JOIN exam_role_questionnaire AS m
   ON m.role_id = u.role_id
@@ -161,7 +206,7 @@ ORDER BY u.id;
 
 -- 只加姓名：
 EXPLAIN ANALYZE
-SELECT DISTINCT u.id
+SELECT u.id
 FROM exam_user AS u
 JOIN exam_role_questionnaire AS m
   ON m.role_id = u.role_id
@@ -172,7 +217,7 @@ ORDER BY u.id;
 
 -- 只加市：
 EXPLAIN ANALYZE
-SELECT DISTINCT u.id
+SELECT u.id
 FROM exam_user AS u
 JOIN exam_role_questionnaire AS m
   ON m.role_id = u.role_id
@@ -183,7 +228,7 @@ ORDER BY u.id;
 
 -- 只加区县：
 EXPLAIN ANALYZE
-SELECT DISTINCT u.id
+SELECT u.id
 FROM exam_user AS u
 JOIN exam_role_questionnaire AS m
   ON m.role_id = u.role_id
@@ -225,7 +270,7 @@ ORDER BY id ASC;
 EXPLAIN ANALYZE
 SELECT
   u.city AS city,
-  COUNT(DISTINCT u.id) AS cnt
+  COUNT(*) AS cnt
 FROM exam_user AS u
 JOIN exam_role_questionnaire AS m
   ON m.role_id = u.role_id
@@ -243,7 +288,7 @@ EXPLAIN ANALYZE
 SELECT
   u.city AS city,
   u.county AS county,
-  COUNT(DISTINCT u.id) AS cnt
+  COUNT(*) AS cnt
 FROM exam_user AS u
 JOIN exam_role_questionnaire AS m
   ON m.role_id = u.role_id
@@ -287,57 +332,84 @@ FROM exam_user AS u;
 --
 -- 完整筛选条件版本。offset=(page-1)*size，size 由 Service 限制为最大 200。
 -- 删除不参与本次请求的可选条件即可得到其他组合。
+-- 优化：先在派生表中完成过滤、排序和 LIMIT，再关联 7 行角色字典。
+-- 优化前无筛选第一页会哈希整张 1000 万用户表，实测约 9522 ms；
+-- 优化后只对主键倒序读取 20 行，再补角色名，实测约 0.95 ms。
 -- ============================================================================
 
 EXPLAIN ANALYZE
-SELECT
-  u.id,
-  u.username,
-  u.real_name,
-  u.school_name,
-  u.city,
-  u.county,
-  u.grade,
-  u.role_id,
-  r.code AS role_code,
-  r.name AS role_name,
-  u.status,
-  u.create_time
-FROM exam_user AS u
+SELECT p.id,
+       p.username,
+       p.real_name,
+       p.school_name,
+       p.city,
+       p.county,
+       p.grade,
+       p.role_id,
+       r.code AS role_code,
+       r.name AS role_name,
+       p.status,
+       p.create_time
+FROM (
+  SELECT u.id,
+         u.username,
+         u.real_name,
+         u.school_name,
+         u.city,
+         u.county,
+         u.grade,
+         u.role_id,
+         u.status,
+         u.create_time
+  FROM exam_user AS u
+  WHERE u.city = '贵阳市'
+    AND u.county = '云岩区'
+    AND u.role_id = 1
+    AND (
+      u.username LIKE CONCAT('%', '孙', '%')
+      OR u.real_name LIKE CONCAT('%', '孙', '%')
+    )
+    AND u.school_name LIKE CONCAT('%', '观山湖', '%')
+    AND u.status = 1
+  ORDER BY u.id DESC
+  LIMIT 20 OFFSET 0
+) AS p
 LEFT JOIN exam_role AS r
-  ON r.id = u.role_id
-WHERE u.city = '贵阳市'
-  AND u.county = '云岩区'
-  AND u.role_id = 1
-  AND (
-    u.username LIKE CONCAT('%', '孙', '%')
-    OR u.real_name LIKE CONCAT('%', '孙', '%')
-  )
-  AND u.school_name LIKE CONCAT('%', '观山湖', '%')
-  AND u.status = 1
-ORDER BY u.id DESC
-LIMIT 20 OFFSET 0;
+  ON r.id = p.role_id
+ORDER BY p.id DESC;
 
 -- 无筛选的第一页。
 EXPLAIN ANALYZE
-SELECT
-  u.id,
-  u.username,
-  u.real_name,
-  u.school_name,
-  u.city,
-  u.county,
-  u.grade,
-  u.role_id,
-  r.code AS role_code,
-  r.name AS role_name,
-  u.status,
-  u.create_time
-FROM exam_user AS u
+SELECT p.id,
+       p.username,
+       p.real_name,
+       p.school_name,
+       p.city,
+       p.county,
+       p.grade,
+       p.role_id,
+       r.code AS role_code,
+       r.name AS role_name,
+       p.status,
+       p.create_time
+FROM (
+  SELECT u.id,
+         u.username,
+         u.real_name,
+         u.school_name,
+         u.city,
+         u.county,
+         u.grade,
+         u.role_id,
+         u.status,
+         u.create_time
+  FROM exam_user AS u
+  ORDER BY u.id DESC
+  LIMIT 20 OFFSET 0
+) AS p
 LEFT JOIN exam_role AS r
-  ON r.id = u.role_id
-ORDER BY u.id DESC
-LIMIT 20 OFFSET 0;
+  ON r.id = p.role_id
+ORDER BY p.id DESC;
 
 -- ============================================================================
 -- 9. 管理员新增用户：账号查重 + 插入

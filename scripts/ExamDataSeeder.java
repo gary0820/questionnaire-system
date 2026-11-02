@@ -376,12 +376,17 @@ public final class ExamDataSeeder {
 
     private static void ensureUserLookupIndexes(Connection connection) throws SQLException {
         addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_city_id",
-                "ALTER TABLE survey_auth.exam_user ADD INDEX idx_user_city_id (city, id)");
+                "ALTER TABLE survey_auth.exam_user ADD INDEX"
+                        + " idx_user_city_id (city, id, real_name, county)");
         addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_county_id",
-                "ALTER TABLE survey_auth.exam_user ADD INDEX idx_user_county_id (county, id)");
+                "ALTER TABLE survey_auth.exam_user ADD INDEX"
+                        + " idx_user_county_id (county, id, real_name, city)");
         addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_city_county_id",
                 "ALTER TABLE survey_auth.exam_user ADD INDEX"
-                        + " idx_user_city_county_id (city, county, id)");
+                        + " idx_user_city_county_id (city, county, id, real_name)");
+        addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_id_real_name",
+                "ALTER TABLE survey_auth.exam_user ADD INDEX"
+                        + " idx_user_id_real_name (id, real_name)");
         addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_role_status_id",
                 "ALTER TABLE survey_auth.exam_user ADD INDEX"
                         + " idx_user_role_status_id (role_id, status, id, real_name)");
