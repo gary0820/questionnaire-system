@@ -6,16 +6,28 @@ import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerDetailVO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
 import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
+import com.guizhou.survey.exam.service.AdminAnswerExportService;
 import com.guizhou.survey.exam.service.AdminAnswerService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 
 /**
  * 管理端答题记录查询接口，仅管理员可查询已提交记录。
@@ -29,6 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminAnswerController {
 
     private final AdminAnswerService adminAnswerService;
+    private final AdminAnswerExportService adminAnswerExportService;
 
     /**
      * 按答卷者和问卷精确筛选提交记录，未传筛选条件时查询全部提交。
@@ -60,5 +73,37 @@ public class AdminAnswerController {
     @Operation(summary = "查看答卷详情", description = "仅 admin；返回答卷者信息、问卷结构、作答内容")
     public Result<AnswerDetailVO> getDetail(@PathVariable("id") Long id) {
         return Result.ok(adminAnswerService.getDetail(id));
+    }
+
+    /** 导出当前筛选条件下的全部已答卷，不受分页大小限制。 */
+    @GetMapping(value = "/export", produces = "text/csv;charset=UTF-8")
+    @Operation(summary = "导出已答卷", description = "仅 admin；按当前筛选条件导出全部提交记录")
+    public void export(@Valid @ParameterObject AnswerPageRequestDTO query,
+                       HttpServletResponse response) throws IOException {
+        prepareDownload(response, "submitted-answers");
+        Writer writer = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8);
+        adminAnswerExportService.exportSubmitted(query, writer);
+        writer.flush();
+    }
+
+    /** 导出当前问卷和地区条件下的全部未答卷人员。 */
+    @GetMapping(value = "/unsubmitted/export", produces = "text/csv;charset=UTF-8")
+    @Operation(summary = "导出未答卷人员", description = "仅 admin；按当前问卷、地区、姓名条件导出全部未答卷人员")
+    public void exportUnsubmitted(@Valid @ParameterObject UnsubmittedPageRequestDTO query,
+                                  HttpServletResponse response) throws IOException {
+        prepareDownload(response, "unsubmitted-users");
+        Writer writer = new OutputStreamWriter(response.getOutputStream(), StandardCharsets.UTF_8);
+        adminAnswerExportService.exportUnsubmitted(query, writer);
+        writer.flush();
+    }
+
+    private void prepareDownload(HttpServletResponse response, String prefix) {
+        String timestamp = LocalDateTime.now(ZoneId.of("Asia/Shanghai"))
+                .format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        response.setContentType(MediaType.parseMediaType("text/csv;charset=UTF-8").toString());
+        response.setHeader("Content-Disposition", ContentDisposition.attachment()
+                .filename(prefix + "-" + timestamp + ".csv", StandardCharsets.UTF_8)
+                .build()
+                .toString());
     }
 }

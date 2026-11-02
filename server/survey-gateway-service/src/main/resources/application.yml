@@ -18,6 +18,7 @@ spring:
         password: ${NACOS_PASSWORD:highway123}
         group: ${NACOS_GROUP:survey}
         namespace: ${NACOS_NAMESPACE:survey-dev}
+        cluster-name: DEFAULT
       config:
         server-addr: ${NACOS_ADDR:127.0.0.1:8848}
         username: ${NACOS_USERNAME:nacos}

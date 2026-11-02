@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
@@ -17,6 +18,7 @@ import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
+import com.guizhou.survey.question.api.client.QuestionClient;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -37,6 +39,7 @@ import static org.mockito.Mockito.*;
 class AdminAnswerServiceImplTest {
     @Mock private AnswerMapper mapper;
     @Mock private AuthUserClient auth;
+    @Mock private QuestionClient questionClient;
     private AdminAnswerServiceImpl service;
 
     @BeforeAll
@@ -46,7 +49,7 @@ class AdminAnswerServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new AdminAnswerServiceImpl(mapper, auth);
+        service = new AdminAnswerServiceImpl(mapper, auth, questionClient, new ObjectMapper());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
 

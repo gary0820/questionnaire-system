@@ -1,5 +1,7 @@
 package com.guizhou.survey.exam.api.vo;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -29,7 +31,8 @@ public class UnsubmittedPageVO {
     @Schema(description = "未答卷人员：一行代表一个人")
     public static class Item {
 
-        @Schema(description = "答卷者 ID（exam_user.id）")
+        @Schema(description = "答卷者 ID（exam_user.id，字符串形式，避免前端精度丢失）")
+        @JsonSerialize(using = ToStringSerializer.class)
         private Long userId;
 
         @Schema(description = "账号")
