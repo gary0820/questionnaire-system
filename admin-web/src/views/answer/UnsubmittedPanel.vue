@@ -30,7 +30,16 @@
       @size-change="handlePageSizeChange"
     >
       <template #toolbar>
-        <span class="unsubmitted__count">{{ searched ? `共 ${total} 人未答卷` : '请选择问卷和地区后查询' }}</span>
+        <div class="unsubmitted__toolbar">
+          <span class="unsubmitted__count">{{ searched ? `共 ${total} 人未答卷` : '请选择问卷和地区后查询' }}</span>
+          <el-button
+            size="small"
+            icon="el-icon-download"
+            :loading="exporting"
+            :disabled="!searched || loading"
+            @click="exportUnsubmitted"
+          >导出未答卷人员</el-button>
+        </div>
       </template>
 
       <el-table-column label="账号" min-width="130">
@@ -57,8 +66,9 @@
 import QueryBar from '@/components/base/QueryBar.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import AreaCascader from '@/components/biz/AreaCascader.vue'
-import { getUnsubmittedPage } from '@/api/answer'
+import { getUnsubmittedPage, exportUnsubmittedCsv } from '@/api/answer'
 import { AREA_OPTIONS } from '@/utils/areas'
+import { fileTimestamp, saveBlob } from '@/utils/download'
 
 export default {
   name: 'UnsubmittedPanel',
@@ -72,6 +82,7 @@ export default {
   data () {
     return {
       loading: false,
+      exporting: false,
       searched: false,
       page: 1,
       pageSize: 10,
@@ -104,6 +115,25 @@ export default {
       } finally {
         this.loading = false
         this.searched = true
+      }
+    },
+
+    async exportUnsubmitted () {
+      if (!this.applied) return
+      this.exporting = true
+      try {
+        const params = { questionnaireId: this.applied.questionnaireId, city: this.applied.city }
+        if (this.applied.county) params.county = this.applied.county
+        if (this.applied.realName) params.realName = this.applied.realName
+        const blob = await exportUnsubmittedCsv(params)
+        const stamp = fileTimestamp()
+        const questionnaire = this.questionnaires.find(item => item.id === params.questionnaireId)
+        const name = questionnaire ? questionnaire.name : `问卷${params.questionnaireId}`
+        await saveBlob(blob, `未答卷人员_${name}_${stamp}.csv`)
+      } catch (error) {
+        this.$message.error(error.message || '导出未答卷人员失败')
+      } finally {
+        this.exporting = false
       }
     },
 
@@ -148,5 +178,12 @@ export default {
 .unsubmitted__count {
   font-size: 12px;
   color: #909399;
+}
+
+.unsubmitted__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
 }
 </style>

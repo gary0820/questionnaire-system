@@ -1,5 +1,7 @@
 package com.guizhou.survey.exam.api.vo;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -14,10 +16,12 @@ import java.util.List;
 @Schema(description = "答卷详情：答卷者信息、问卷结构、作答内容")
 public class AnswerDetailVO {
 
-    @Schema(description = "答卷 ID")
+    @Schema(description = "答卷 ID（字符串形式，避免前端精度丢失）")
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long answerId;
 
-    @Schema(description = "答卷者 ID")
+    @Schema(description = "答卷者 ID（字符串形式，避免前端精度丢失）")
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long userId;
 
     @Schema(description = "答卷者账号")

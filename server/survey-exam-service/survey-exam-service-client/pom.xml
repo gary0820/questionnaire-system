@@ -38,5 +38,12 @@
       <artifactId>lombok</artifactId>
       <optional>true</optional>
     </dependency>
+    <!-- 出参里的 Long ID 用 ToStringSerializer 输出成字符串，避免超出 JS 安全整数范围；
+         运行期由依赖 client 的 Web 服务提供 Jackson Databind。 -->
+    <dependency>
+      <groupId>com.fasterxml.jackson.core</groupId>
+      <artifactId>jackson-databind</artifactId>
+      <scope>provided</scope>
+    </dependency>
   </dependencies>
 </project>

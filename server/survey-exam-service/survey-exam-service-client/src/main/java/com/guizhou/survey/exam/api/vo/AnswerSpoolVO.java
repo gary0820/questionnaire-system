@@ -1,5 +1,7 @@
 package com.guizhou.survey.exam.api.vo;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Data;
@@ -16,7 +18,8 @@ public class AnswerSpoolVO {
     @Schema(description = "条目 ID，手动补投/转死信按它定位")
     private String spoolId;
 
-    @Schema(description = "答卷者 exam_user.id", example = "1001")
+    @Schema(description = "答卷者 exam_user.id（字符串形式，避免前端精度丢失）", example = "1001")
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long userId;
 
     @Schema(description = "问卷 questionnaire.id", example = "3")

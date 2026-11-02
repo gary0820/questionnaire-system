@@ -19,9 +19,35 @@ export function getUnsubmittedPage (params) {
 
 /**
  * 查看答卷详情
- * @param {number} id 答卷 ID
+ * @param {string} id 答卷 ID（后端以字符串下发，避免超过 JS 安全整数范围）
  * @returns {Promise<Object>}
  */
 export function getAnswerDetail (id) {
     return request.get(`/exam/answer/${id}`)
+}
+
+/**
+ * 导出当前筛选条件下的全部已答卷。
+ * @param {{userId?:number,realName?:string,city?:string,county?:string,questionnaireId?:number}} params
+ * @returns {Promise<Blob>}
+ */
+export function exportAnswerCsv (params) {
+    return request.get('/exam/answer/export', {
+      params,
+      responseType: 'blob',
+      timeout: 120000
+    })
+}
+
+/**
+ * 导出当前筛选条件下的全部未答卷人员。
+ * @param {{questionnaireId:number,city:string,county?:string,realName?:string}} params
+ * @returns {Promise<Blob>}
+ */
+export function exportUnsubmittedCsv (params) {
+    return request.get('/exam/answer/unsubmitted/export', {
+      params,
+      responseType: 'blob',
+      timeout: 120000
+    })
 }
