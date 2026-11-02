@@ -36,6 +36,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AnswerReportServiceImpl implements AnswerReportService {
     private static final int USER_BATCH_SIZE = 1000;
+    private static final int USER_PAGE_SIZE = 5000;
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
 
     private final AnswerReportMapper answerReportMapper;
@@ -44,18 +45,15 @@ public class AnswerReportServiceImpl implements AnswerReportService {
     @Override
     public AnswerParticipantsVO participants(AnswerStatQueryDTO query) {
         requireQuestionnaireId(query.getQuestionnaireId());
-        List<Long> areaUserIds = areaUserIds(query.getCity(), query.getCounty());
-        if (areaUserIds != null && areaUserIds.isEmpty()) {
-            return emptyParticipants();
-        }
-
         long submittedRows = 0;
         long submittedPeople = 0;
         long repeatPeople = 0;
         LocalDateTime firstSubmitTime = null;
         LocalDateTime lastSubmitTime = null;
 
-        if (areaUserIds == null) {
+        boolean hasAreaFilter = StringUtils.hasText(query.getCity())
+                || StringUtils.hasText(query.getCounty());
+        if (!hasAreaFilter) {
             AnswerParticipantAggregate aggregate = answerReportMapper.selectParticipants(
                     query.getQuestionnaireId(), null);
             submittedRows = longValue(aggregate.getSubmittedRows());
@@ -64,16 +62,39 @@ public class AnswerReportServiceImpl implements AnswerReportService {
             firstSubmitTime = aggregate.getFirstSubmitTime();
             lastSubmitTime = aggregate.getLastSubmitTime();
         } else {
-            for (int from = 0; from < areaUserIds.size(); from += USER_BATCH_SIZE) {
-                List<Long> batch = areaUserIds.subList(
-                        from, Math.min(from + USER_BATCH_SIZE, areaUserIds.size()));
-                AnswerParticipantAggregate aggregate = answerReportMapper.selectParticipants(
-                        query.getQuestionnaireId(), batch);
-                submittedRows += longValue(aggregate.getSubmittedRows());
-                submittedPeople += longValue(aggregate.getSubmittedPeople());
-                repeatPeople += longValue(aggregate.getRepeatPeople());
-                firstSubmitTime = earlier(firstSubmitTime, aggregate.getFirstSubmitTime());
-                lastSubmitTime = later(lastSubmitTime, aggregate.getLastSubmitTime());
+            /*
+             * 地区可能命中几十万甚至上百万用户。这里用 afterId 分批拉取，
+             * 每页最多 5000 个 ID，再按 1000 个用户做答题聚合；本页处理完即释放。
+             * 不能再用一次全量接口把整个地区放进 JVM。
+             */
+            Long afterId = null;
+            boolean hasAnyUser = false;
+            while (true) {
+                ExamUserIdQueryDTO userQuery = newAreaQuery(
+                        query.getCity(), query.getCounty(), afterId);
+                List<Long> page = authUserClient.listIdsByCondition(userQuery).orThrow();
+                if (page.isEmpty()) {
+                    break;
+                }
+                hasAnyUser = true;
+                for (int from = 0; from < page.size(); from += USER_BATCH_SIZE) {
+                    List<Long> batch = page.subList(
+                            from, Math.min(from + USER_BATCH_SIZE, page.size()));
+                    AnswerParticipantAggregate aggregate = answerReportMapper.selectParticipants(
+                            query.getQuestionnaireId(), batch);
+                    submittedRows += longValue(aggregate.getSubmittedRows());
+                    submittedPeople += longValue(aggregate.getSubmittedPeople());
+                    repeatPeople += longValue(aggregate.getRepeatPeople());
+                    firstSubmitTime = earlier(firstSubmitTime, aggregate.getFirstSubmitTime());
+                    lastSubmitTime = later(lastSubmitTime, aggregate.getLastSubmitTime());
+                }
+                afterId = page.get(page.size() - 1);
+                if (page.size() < USER_PAGE_SIZE) {
+                    break;
+                }
+            }
+            if (!hasAnyUser) {
+                return emptyParticipants();
             }
         }
 
@@ -157,14 +178,13 @@ public class AnswerReportServiceImpl implements AnswerReportService {
                 .toList();
     }
 
-    private List<Long> areaUserIds(String city, String county) {
-        if (!StringUtils.hasText(city) && !StringUtils.hasText(county)) {
-            return null;
-        }
+    private ExamUserIdQueryDTO newAreaQuery(String city, String county, Long afterId) {
         ExamUserIdQueryDTO query = new ExamUserIdQueryDTO();
         query.setCity(normalize(city));
         query.setCounty(normalize(county));
-        return authUserClient.listIdsByCondition(query).orThrow();
+        query.setAfterId(afterId);
+        query.setLimit(USER_PAGE_SIZE);
+        return query;
     }
 
     private Map<Long, UserBriefVO> usersBySubmittedIds(Integer questionnaireId) {

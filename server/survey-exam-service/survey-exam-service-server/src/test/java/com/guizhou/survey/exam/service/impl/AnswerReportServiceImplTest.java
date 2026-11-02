@@ -23,11 +23,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -73,11 +75,36 @@ class AnswerReportServiceImplTest {
         verify(authUserClient).listIdsByCondition(captor.capture());
         assertEquals("贵阳市", captor.getValue().getCity());
         assertEquals("云岩区", captor.getValue().getCounty());
+        assertEquals(5000, captor.getValue().getLimit());
+        assertNull(captor.getValue().getAfterId());
 
         when(authUserClient.listIdsByCondition(any())).thenReturn(Result.ok(List.of()));
         AnswerParticipantsVO empty = service.participants(query);
         assertEquals(0, empty.getSubmittedPeople());
         verify(answerReportMapper, never()).selectParticipants(1, List.of());
+    }
+
+    @Test
+    void participantsStreamsAreaUsersAcrossCursorPages() {
+        List<Long> firstPage = LongStream.rangeClosed(1, 5000).boxed().toList();
+        when(authUserClient.listIdsByCondition(any()))
+                .thenReturn(Result.ok(firstPage), Result.ok(List.of(6000L)));
+        when(answerReportMapper.selectParticipants(any(), anyList()))
+                .thenReturn(aggregate(0, 0, 0));
+        when(answerReportMapper.selectParticipants(1, List.of(6000L)))
+                .thenReturn(aggregate(1, 1, 0));
+        AnswerStatQueryDTO query = statQuery();
+        query.setCity("贵阳市");
+
+        AnswerParticipantsVO result = service.participants(query);
+
+        assertEquals(1, result.getSubmittedRows());
+        ArgumentCaptor<ExamUserIdQueryDTO> captor = ArgumentCaptor.forClass(ExamUserIdQueryDTO.class);
+        verify(authUserClient, org.mockito.Mockito.times(2))
+                .listIdsByCondition(captor.capture());
+        assertNull(captor.getAllValues().get(0).getAfterId());
+        assertEquals(5000L, captor.getAllValues().get(1).getAfterId());
+        assertEquals(5000, captor.getAllValues().get(1).getLimit());
     }
 
     @Test
