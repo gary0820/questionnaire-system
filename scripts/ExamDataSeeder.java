@@ -387,6 +387,23 @@ public final class ExamDataSeeder {
         addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_id_real_name",
                 "ALTER TABLE survey_auth.exam_user ADD INDEX"
                         + " idx_user_id_real_name (id, real_name)");
+        addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_real_name_id",
+                "ALTER TABLE survey_auth.exam_user ADD INDEX"
+                        + " idx_user_real_name_id (real_name, id)");
+        addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_school_name_id",
+                "ALTER TABLE survey_auth.exam_user ADD INDEX"
+                        + " idx_user_school_name_id (school_name, id)");
+        addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_city_real_name_id",
+                "ALTER TABLE survey_auth.exam_user ADD INDEX"
+                        + " idx_user_city_real_name_id (city, real_name, id)");
+        addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_county_real_name_id",
+                "ALTER TABLE survey_auth.exam_user ADD INDEX"
+                        + " idx_user_county_real_name_id (county, real_name, id)");
+        addIndexIfMissing(connection, "survey_auth", "exam_user",
+                "idx_user_city_county_real_name_id",
+                "ALTER TABLE survey_auth.exam_user ADD INDEX"
+                        + " idx_user_city_county_real_name_id"
+                        + " (city, county, real_name, id)");
         addIndexIfMissing(connection, "survey_auth", "exam_user", "idx_user_role_status_id",
                 "ALTER TABLE survey_auth.exam_user ADD INDEX"
                         + " idx_user_role_status_id (role_id, status, id, real_name)");

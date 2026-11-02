@@ -179,7 +179,7 @@ public class ExamUserController {
     // ==================================================================================
 
     @Operation(summary = "名单分页",
-            description = "按市/区县/角色筛选 + 账号姓名模糊搜索；五个条件全是可选的，不传 = 不限")
+            description = "按市/区县/角色筛选 + 账号姓名前缀搜索；五个条件全是可选的，不传 = 不限")
     @SentinelResource(value = "userPage", blockHandler = "blockPage")
     @GetMapping("/api/user/page")
     public Result<ExamUserPageVO> page(ExamUserPageDTO dto) {

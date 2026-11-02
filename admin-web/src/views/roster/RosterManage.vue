@@ -9,7 +9,7 @@
 
     <query-bar :loading="loading" @search="search" @reset="reset">
       <el-form-item label="姓名">
-        <el-input v-model="query.realName" size="small" placeholder="模糊匹配" style="width: 150px" clearable />
+        <el-input v-model="query.realName" size="small" placeholder="姓名前缀" style="width: 150px" clearable />
       </el-form-item>
       <el-form-item label="账号">
         <el-input v-model="query.username" size="small" placeholder="学号 / 教师编号" style="width: 170px" clearable />
@@ -18,7 +18,7 @@
         <role-select v-model="query.roleId" :roles="roles" placeholder="全部" clearable style="width: 150px" />
       </el-form-item>
       <el-form-item label="学校">
-        <el-input v-model="query.schoolName" size="small" placeholder="模糊匹配" style="width: 180px" clearable />
+        <el-input v-model="query.schoolName" size="small" placeholder="学校名前缀" style="width: 180px" clearable />
       </el-form-item>
       <el-form-item label="状态">
         <el-select v-model="query.status" size="small" placeholder="全部" clearable style="width: 120px">
@@ -235,8 +235,8 @@ export default {
      * 组装分页参数。
      *
      * 后端 keyword 同时模糊 username 和 real_name：
-     *   · 只填账号 → keyword = 账号
-     *   · 只填姓名 → keyword = 姓名（也能命中，只是可能连带匹配账号里含该串的）
+     *   · 只填账号 → keyword = 账号前缀
+     *   · 只填姓名 → keyword = 姓名前缀（也可能命中账号前缀相同的人）
      *   · 两个都填 → 只能取账号，姓名被忽略（后端没有分离的两个参数）
      */
     buildParams () {
@@ -245,9 +245,13 @@ export default {
       if (q.roleId) {
         params.roleId = q.roleId
       }
-      const kw = q.username || q.realName
-      if (kw) {
-        params.keyword = kw
+      // 账号和姓名分开传给后端，分别命中唯一索引和姓名前缀索引。
+      // 旧后端仍支持 keyword，但合并成 OR 会降低千万级名单的查询效率。
+      if (q.username) {
+        params.username = q.username
+      }
+      if (q.realName) {
+        params.realName = q.realName
       }
       if (q.schoolName) {
         params.schoolName = q.schoolName

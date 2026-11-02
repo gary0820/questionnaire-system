@@ -29,8 +29,16 @@ public class ExamUserPageDTO {
     @Schema(description = "角色 id 筛选，空 = 不限")
     private Integer roleId;
 
-    @Schema(description = "账号或姓名模糊搜索", example = "赵")
+    @Schema(description = "账号或姓名前缀搜索", example = "赵")
     private String keyword;
+
+    /** 独立账号前缀查询；新前端优先使用，避免与姓名 OR 后无法走单列索引。 */
+    @Schema(description = "账号前缀", example = "gy001_s01")
+    private String username;
+
+    /** 独立姓名前缀查询；与账号同时填写时按 AND 组合，提高筛选精度。 */
+    @Schema(description = "姓名前缀", example = "张")
+    private String realName;
 
     @Schema(description = "学校名称模糊搜索，空 = 不限（校名没下拉可选，只能手输）", example = "贵阳市第一中学")
     private String schoolName;

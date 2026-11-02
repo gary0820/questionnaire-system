@@ -121,6 +121,11 @@ CREATE TABLE exam_user (
   KEY idx_user_county_id (county, id, real_name, city),
   KEY idx_user_city_county_id (city, county, id, real_name),
   KEY idx_user_id_real_name (id, real_name),
+  KEY idx_user_real_name_id (real_name, id),
+  KEY idx_user_school_name_id (school_name, id),
+  KEY idx_user_city_real_name_id (city, real_name, id),
+  KEY idx_user_county_real_name_id (county, real_name, id),
+  KEY idx_user_city_county_real_name_id (city, county, real_name, id),
   KEY idx_user_role_status_id (role_id, status, id, real_name),
   KEY idx_user_role_status_city_id (role_id, status, city, id, real_name, county),
   KEY idx_user_role_status_county_id (role_id, status, county, id, real_name, city)

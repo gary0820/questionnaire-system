@@ -848,7 +848,8 @@ public class ExamUserServiceImpl implements ExamUserService {
         return examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
                         // 只取主键一列：要摘要请另调 /inner/user/brief，password 连查都不查
                         .select(ExamUser::getId)
-                        .like(StringUtils.hasText(dto.getRealName()), ExamUser::getRealName, dto.getRealName())
+                        .likeRight(StringUtils.hasText(dto.getRealName()),
+                                ExamUser::getRealName, dto.getRealName())
                         .eq(StringUtils.hasText(dto.getCity()), ExamUser::getCity, dto.getCity())
                         .eq(StringUtils.hasText(dto.getCounty()), ExamUser::getCounty, dto.getCounty())
                         .orderByAsc(ExamUser::getId))

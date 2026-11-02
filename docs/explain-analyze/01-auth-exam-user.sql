@@ -13,8 +13,8 @@
 --
 -- 查询                                    优化前    优化后
 -- 按 username 登录                        4361      0.041
--- 无问卷：姓名 + 市 + 区县                8013       479
--- 无问卷：仅姓名                          7564      1858
+-- 无问卷：姓名前缀 + 市 + 区县            8013       119
+-- 无问卷：仅姓名前缀                      7564       202
 -- 无问卷：仅市                             533      1090*
 -- 无问卷：仅区县                           146       212*
 -- 问卷：姓名 + 市 + 区县                  2581        25
@@ -36,6 +36,10 @@
 --    删除 SELECT DISTINCT 和 COUNT(DISTINCT)，消除临时表去重；
 -- 4. 管理员分页先在派生表中完成过滤、ORDER BY 和 LIMIT，再关联角色字典，
 --    避免 LEFT JOIN 导致先扫描整张 exam_user。
+-- 5. 账号、姓名、学校搜索从前导通配符改为前缀匹配，并建立前缀索引；
+--    real_name/username/schoolName 均只匹配“以关键字开头”的数据。
+-- 6. 管理员名单将 username/realName 分开传给后端，避免 OR 让优化器放弃单列索引；
+--    旧 keyword 参数仍保留，保证已有调用方兼容。
 --
 -- 接口级对比（直接调用旧实例 8191 与新实例 8291，单位 ms）：
 --
@@ -44,6 +48,9 @@
 -- GET /api/user/page?city=贵阳市                      4308       303
 -- 经前端代理 8091 → 网关 8190：无筛选                  -        1014
 -- 经前端代理 8091 → 网关 8190：贵阳市                  -         309
+-- 经前端代理 8091 → 网关 8190：账号前缀                -          23
+-- 经前端代理 8091 → 网关 8190：姓名前缀                -         100
+-- 经前端代理 8091 → 网关 8190：学校名前缀              -         558
 -- GET /inner/user/count-by-city?questionnaireId=13    269       125
 -- GET /inner/user/count-by-county?questionnaireId=13  246       151
 -- POST /inner/user/brief（3 个用户）                   12        14
@@ -148,7 +155,7 @@ WHERE id = 1;
 EXPLAIN ANALYZE
 SELECT id
 FROM exam_user
-WHERE real_name LIKE CONCAT('%', '孙', '%')
+WHERE real_name LIKE CONCAT('孙', '%')
   AND city = '贵阳市'
   AND county = '云岩区'
 ORDER BY id ASC;
@@ -157,7 +164,7 @@ ORDER BY id ASC;
 EXPLAIN ANALYZE
 SELECT id
 FROM exam_user
-WHERE real_name LIKE CONCAT('%', '孙', '%')
+WHERE real_name LIKE CONCAT('孙', '%')
 ORDER BY id ASC;
 
 -- 仅按市：
@@ -191,7 +198,7 @@ JOIN exam_role_questionnaire AS m
   ON m.role_id = u.role_id
  AND m.questionnaire_id = 13
 WHERE u.status = 1
-  AND u.real_name LIKE CONCAT('%', '孙', '%')
+  AND u.real_name LIKE CONCAT('孙', '%')
   AND u.city = '贵阳市'
   AND u.county = '云岩区'
 ORDER BY u.id;
@@ -214,7 +221,7 @@ JOIN exam_role_questionnaire AS m
   ON m.role_id = u.role_id
  AND m.questionnaire_id = 13
 WHERE u.status = 1
-  AND u.real_name LIKE CONCAT('%', '孙', '%')
+  AND u.real_name LIKE CONCAT('孙', '%')
 ORDER BY u.id;
 
 -- 只加市：
@@ -317,10 +324,10 @@ WHERE u.city = '贵阳市'
   AND u.county = '云岩区'
   AND u.role_id = 1
   AND (
-    u.username LIKE CONCAT('%', '孙', '%')
-    OR u.real_name LIKE CONCAT('%', '孙', '%')
+    u.username LIKE CONCAT('孙', '%')
+    OR u.real_name LIKE CONCAT('孙', '%')
   )
-  AND u.school_name LIKE CONCAT('%', '观山湖', '%')
+  AND u.school_name LIKE CONCAT('观山湖', '%')
   AND u.status = 1;
 
 -- 管理员不传条件时会执行下面这条。
@@ -368,10 +375,10 @@ FROM (
     AND u.county = '云岩区'
     AND u.role_id = 1
     AND (
-      u.username LIKE CONCAT('%', '孙', '%')
-      OR u.real_name LIKE CONCAT('%', '孙', '%')
+      u.username LIKE CONCAT('孙', '%')
+      OR u.real_name LIKE CONCAT('孙', '%')
     )
-    AND u.school_name LIKE CONCAT('%', '观山湖', '%')
+    AND u.school_name LIKE CONCAT('观山湖', '%')
     AND u.status = 1
   ORDER BY u.id DESC
   LIMIT 20 OFFSET 0

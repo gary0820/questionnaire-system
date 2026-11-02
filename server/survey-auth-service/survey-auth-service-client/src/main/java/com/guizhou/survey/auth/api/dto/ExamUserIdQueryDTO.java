@@ -17,7 +17,7 @@ import lombok.Data;
 @Schema(description = "按姓名/地区/问卷筛答卷者 id 的入参（四个条件至少填一个）")
 public class ExamUserIdQueryDTO {
 
-    @Schema(description = "姓名，模糊匹配（手输，记不全也能搜到）", example = "赵")
+    @Schema(description = "姓名前缀（手输，按开头匹配）", example = "赵")
     private String realName;
 
     @Schema(description = "市/州，精确匹配（下拉选，值固定）", example = "贵阳市")

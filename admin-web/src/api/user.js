@@ -10,12 +10,13 @@ import request from '@/utils/request'
 /**
  * 分页查询。
  *
- * 后端支持六个筛选：keyword / roleId / schoolName / status / city / county。
- * keyword 会同时模糊匹配 username 和 real_name —— 所以页面上「姓名」和「账号」
- * 两个输入框最终都映射到同一个 keyword（见 RosterManage.buildParams）。
+ * 后端支持 username / realName / keyword / roleId / schoolName / status /
+ * city / county。新前端分别传 username 和 realName 以前缀匹配；keyword
+ * 仅保留给旧调用方兼容。
  *
- * @param {{page:number,size:number,keyword?:string,roleId?:number,schoolName?:string,
- *          status?:number,city?:string,county?:string}} params
+ * @param {{page:number,size:number,username?:string,realName?:string,keyword?:string,
+ *          roleId?:number,schoolName?:string,status?:number,city?:string,
+ *          county?:string}} params
  * @returns {Promise<{total:number,list:Array}>}
  */
 export function pageUser (params) {

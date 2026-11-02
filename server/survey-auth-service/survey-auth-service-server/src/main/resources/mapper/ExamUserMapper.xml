@@ -83,16 +83,22 @@
                 <if test="dto.roleId != null">
                     AND u.role_id = #{dto.roleId}
                 </if>
+                <if test="dto.username != null and dto.username != ''">
+                    AND u.username LIKE CONCAT(#{dto.username}, '%')
+                </if>
+                <if test="dto.realName != null and dto.realName != ''">
+                    AND u.real_name LIKE CONCAT(#{dto.realName}, '%')
+                </if>
                 <!--
-                  keyword 同时模糊账号与姓名，必须用括号包住 OR，
-                  否则 AND 的优先级会把 city/county 条件吃掉一半。
+                  keyword 保留给旧调用方，同时前缀匹配账号与姓名。
+                  新前端分别传 username / realName，避免 OR 阻止索引定位。
                 -->
                 <if test="dto.keyword != null and dto.keyword != ''">
-                    AND (u.username LIKE CONCAT('%', #{dto.keyword}, '%')
-                         OR u.real_name LIKE CONCAT('%', #{dto.keyword}, '%'))
+                    AND (u.username LIKE CONCAT(#{dto.keyword}, '%')
+                         OR u.real_name LIKE CONCAT(#{dto.keyword}, '%'))
                 </if>
                 <if test="dto.schoolName != null and dto.schoolName != ''">
-                    AND u.school_name LIKE CONCAT('%', #{dto.schoolName}, '%')
+                    AND u.school_name LIKE CONCAT(#{dto.schoolName}, '%')
                 </if>
                 <if test="dto.status != null">
                     AND u.status = #{dto.status}
@@ -127,18 +133,23 @@
             <if test="dto.roleId != null">
                 AND u.role_id = #{dto.roleId}
             </if>
+            <if test="dto.username != null and dto.username != ''">
+                AND u.username LIKE CONCAT(#{dto.username}, '%')
+            </if>
+            <if test="dto.realName != null and dto.realName != ''">
+                AND u.real_name LIKE CONCAT(#{dto.realName}, '%')
+            </if>
             <!--
-              keyword 同时模糊账号与姓名，必须用括号包住 OR，
-              否则 AND 的优先级会把 city/county 条件吃掉一半。
-              这里用 #{} 预编译，不拼字符串，不存在注入。
+              keyword 保留给旧调用方，同时前缀匹配账号与姓名。
+              新前端分别传 username / realName，避免 OR 阻止索引定位。
             -->
             <if test="dto.keyword != null and dto.keyword != ''">
-                AND (u.username LIKE CONCAT('%', #{dto.keyword}, '%')
-                     OR u.real_name LIKE CONCAT('%', #{dto.keyword}, '%'))
+                AND (u.username LIKE CONCAT(#{dto.keyword}, '%')
+                     OR u.real_name LIKE CONCAT(#{dto.keyword}, '%'))
             </if>
-            <!-- 校名没有字典表也没有下拉，只能手输，所以是模糊匹配 -->
+            <!-- 校名没有字典表也没有下拉，只能手输，所以是前缀匹配 -->
             <if test="dto.schoolName != null and dto.schoolName != ''">
-                AND u.school_name LIKE CONCAT('%', #{dto.schoolName}, '%')
+                AND u.school_name LIKE CONCAT(#{dto.schoolName}, '%')
             </if>
             <!-- status 是下拉的固定值（1 启用 / 0 停用），必须精确匹配 -->
             <if test="dto.status != null">
@@ -180,7 +191,7 @@
         <where>
             AND u.status = 1
             <if test="dto.realName != null and dto.realName != ''">
-                AND u.real_name LIKE CONCAT('%', #{dto.realName}, '%')
+                AND u.real_name LIKE CONCAT(#{dto.realName}, '%')
             </if>
             <if test="dto.city != null and dto.city != ''">
                 AND u.city = #{dto.city}
