@@ -4,8 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.guizhou.survey.auth.api.client.AuthUserClient;
-import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -20,6 +18,8 @@ import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.service.AdminAnswerService;
+import com.guizhou.survey.exam.service.AdminAnswerQuerySupport;
+import com.guizhou.survey.exam.service.AdminAnswerQuerySupport.UnsubmittedAssignment;
 import com.guizhou.survey.exam.service.MojibakeRepair;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
@@ -29,7 +29,6 @@ import org.springframework.util.StringUtils;
 
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -41,7 +40,7 @@ import java.util.stream.Stream;
 public class AdminAnswerServiceImpl implements AdminAnswerService {
 
     private final AnswerMapper answerMapper;
-    private final AuthUserClient authUserClient;
+    private final AdminAnswerQuerySupport querySupport;
     private final QuestionClient questionClient;
     private final ObjectMapper objectMapper;
 
@@ -53,21 +52,9 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             throw new BizException(ResultCode.FORBIDDEN, "仅管理员可查询答题记录");
         }
 
-        // answer 表只有 userId，姓名/地区存在 auth 库。按这两条筛选时先经 auth 算出
-        // 命中的用户 ID 集合，再回头分页 answer —— 不在本服务里 JOIN 别人的表（微服务硬约束）。
-        // auth 侧对空白条件按「不限」处理，所以这里只需去掉首尾空格，不用 blank 转 null。
-        List<Long> matchedUserIds = null;
-        if (StringUtils.hasText(query.getRealName()) || StringUtils.hasText(query.getCity())
-                || StringUtils.hasText(query.getCounty())) {
-            ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
-            userQuery.setRealName(StringUtils.trimWhitespace(query.getRealName()));
-            userQuery.setCity(StringUtils.trimWhitespace(query.getCity()));
-            userQuery.setCounty(StringUtils.trimWhitespace(query.getCounty()));
-            matchedUserIds = authUserClient.listIdsByCondition(userQuery).orThrow();
-            // 命中 0 人 = 任何答卷都不可能匹配，直接短路返回
-            if (matchedUserIds.isEmpty()) {
-                return new AnswerPageVO(0, List.of());
-            }
+        List<Long> matchedUserIds = querySupport.matchedSubmittedUserIds(query);
+        if (matchedUserIds != null && matchedUserIds.isEmpty()) {
+            return new AnswerPageVO(0, List.of());
         }
 
         LambdaQueryWrapper<Answer> wrapper = new LambdaQueryWrapper<>();
@@ -88,9 +75,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         // 分页后再批量取用户摘要：一次 RPC 拿全页的人，而不是每行一次（N+1）。
         // 用户可能在 auth 侧被删除，取不到就保留该行、字段留空，属于正常数据而非异常。
         List<Long> userIds = records.stream().map(Answer::getUserId).distinct().toList();
-        List<UserBriefVO> userBriefs = authUserClient.listByIds(userIds).orThrow();
-        Map<Long, UserBriefVO> userById = userBriefs.stream()
-                .collect(Collectors.toMap(UserBriefVO::getId, Function.identity()));
+        Map<Long, UserBriefVO> userById = querySupport.usersByIds(userIds);
 
         List<AnswerPageVO.Item> rows = records.stream().map(answer -> {
             AnswerPageVO.Item item = new AnswerPageVO.Item(
@@ -119,53 +104,34 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             throw new BizException(ResultCode.FORBIDDEN, "仅管理员可查询未答卷人员");
         }
 
-        // 1. 取应答名单：auth 按问卷+地区筛，只返回 status=1 且角色映射到该卷的人
-        ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
-        userQuery.setQuestionnaireId(query.getQuestionnaireId());
-        userQuery.setCity(StringUtils.trimWhitespace(query.getCity()));
-        userQuery.setCounty(StringUtils.trimWhitespace(query.getCounty()));
-        userQuery.setRealName(StringUtils.trimWhitespace(query.getRealName()));
-        List<Long> shouldAnswerIds = authUserClient.listIdsByCondition(userQuery).orThrow();
-        if (shouldAnswerIds.isEmpty()) {
-            return new UnsubmittedPageVO(0, List.of());
-        }
-
-        // 2. 取已交名单：该卷里已交过的人（去重）
-        List<Long> submittedIds = answerMapper.selectList(new LambdaQueryWrapper<Answer>()
-                        .select(Answer::getUserId)
-                        .eq(Answer::getQuestionnaireId, query.getQuestionnaireId())
-                        .in(Answer::getUserId, shouldAnswerIds))
-                .stream().map(Answer::getUserId).distinct().toList();
-
-        // 3. 求差集：未答卷 = 应答 - 已交，按 id 升序保证翻页稳定
-        List<Long> unsubmittedIds = shouldAnswerIds.stream()
-                .filter(id -> !submittedIds.contains(id))
-                .sorted()
-                .toList();
-        long total = unsubmittedIds.size();
+        List<UnsubmittedAssignment> assignments = querySupport.unsubmittedAssignments(query);
+        long total = assignments.size();
         if (total == 0) {
             return new UnsubmittedPageVO(0, List.of());
         }
 
-        // 4. 内存分页：差集上限 5000（auth 限制），可内存分页
         int start = (query.getPage() - 1) * query.getSize();
         if (start >= total) {
             return new UnsubmittedPageVO(total, List.of());
         }
-        List<Long> pageIds = unsubmittedIds.stream()
+        List<UnsubmittedAssignment> pageAssignments = assignments.stream()
                 .skip(start)
                 .limit(query.getSize())
                 .toList();
 
-        // 5. 补摘要：只取当前页的人
-        List<UserBriefVO> userBriefs = authUserClient.listByIds(pageIds).orThrow();
-        Map<Long, UserBriefVO> userById = userBriefs.stream()
-                .collect(Collectors.toMap(UserBriefVO::getId, Function.identity()));
+        List<Long> pageUserIds = pageAssignments.stream().map(UnsubmittedAssignment::userId).distinct().toList();
+        Map<Long, UserBriefVO> userById = querySupport.usersByIds(pageUserIds);
+        List<Integer> pageQuestionnaireIds = pageAssignments.stream()
+                .map(UnsubmittedAssignment::questionnaireId).distinct().toList();
+        Map<Integer, String> questionnaireNames = querySupport.questionnaireNames(pageQuestionnaireIds);
 
-        List<UnsubmittedPageVO.Item> rows = pageIds.stream().map(userId -> {
+        List<UnsubmittedPageVO.Item> rows = pageAssignments.stream().map(assignment -> {
             UnsubmittedPageVO.Item item = new UnsubmittedPageVO.Item();
-            item.setUserId(userId);
-            UserBriefVO brief = userById.get(userId);
+            item.setUserId(assignment.userId());
+            item.setQuestionnaireId(assignment.questionnaireId());
+            item.setQuestionnaireName(questionnaireNames.getOrDefault(
+                    assignment.questionnaireId(), "问卷 #" + assignment.questionnaireId()));
+            UserBriefVO brief = userById.get(assignment.userId());
             if (brief != null) {
                 item.setAccount(brief.getUsername());
                 item.setName(brief.getRealName());
@@ -193,8 +159,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             throw new BizException(ResultCode.NOT_FOUND, "答卷不存在");
         }
 
-        UserBriefVO userBrief = authUserClient.listByIds(List.of(answer.getUserId())).orThrow()
-                .stream().findFirst().orElse(null);
+        UserBriefVO userBrief = querySupport.usersByIds(List.of(answer.getUserId())).get(answer.getUserId());
         QuestionnairePaperDTO paper = questionClient.paper(answer.getQuestionnaireId()).orThrow();
 
         List<AnswerDetailVO.AnswerItem> answerItems = List.of();

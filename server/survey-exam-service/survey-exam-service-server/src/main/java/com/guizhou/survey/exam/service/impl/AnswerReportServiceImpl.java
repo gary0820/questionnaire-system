@@ -1,0 +1,249 @@
+package com.guizhou.survey.exam.service.impl;
+
+import com.guizhou.survey.auth.api.client.AuthUserClient;
+import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
+import com.guizhou.survey.auth.api.vo.UserBriefVO;
+import com.guizhou.survey.common.api.BizException;
+import com.guizhou.survey.common.api.ResultCode;
+import com.guizhou.survey.exam.api.dto.AnswerStatQueryDTO;
+import com.guizhou.survey.exam.api.dto.AnswerTrendQueryDTO;
+import com.guizhou.survey.exam.api.vo.AnswerCityCountVO;
+import com.guizhou.survey.exam.api.vo.AnswerCountyCountVO;
+import com.guizhou.survey.exam.api.vo.AnswerParticipantsVO;
+import com.guizhou.survey.exam.api.vo.AnswerTrendVO;
+import com.guizhou.survey.exam.mapper.AnswerReportMapper;
+import com.guizhou.survey.exam.mapper.model.AnswerParticipantAggregate;
+import com.guizhou.survey.exam.mapper.model.AnswerTrendPoint;
+import com.guizhou.survey.exam.service.AnswerReportService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/** exam 侧报表聚合：只返回原始计数，不计算百分比。 */
+@Service
+@RequiredArgsConstructor
+public class AnswerReportServiceImpl implements AnswerReportService {
+    private static final int USER_BATCH_SIZE = 1000;
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
+
+    private final AnswerReportMapper answerReportMapper;
+    private final AuthUserClient authUserClient;
+
+    @Override
+    public AnswerParticipantsVO participants(AnswerStatQueryDTO query) {
+        requireQuestionnaireId(query.getQuestionnaireId());
+        List<Long> areaUserIds = areaUserIds(query.getCity(), query.getCounty());
+        if (areaUserIds != null && areaUserIds.isEmpty()) {
+            return emptyParticipants();
+        }
+
+        long submittedRows = 0;
+        long submittedPeople = 0;
+        long repeatPeople = 0;
+        LocalDateTime firstSubmitTime = null;
+        LocalDateTime lastSubmitTime = null;
+
+        if (areaUserIds == null) {
+            AnswerParticipantAggregate aggregate = answerReportMapper.selectParticipants(
+                    query.getQuestionnaireId(), null);
+            submittedRows = longValue(aggregate.getSubmittedRows());
+            submittedPeople = longValue(aggregate.getSubmittedPeople());
+            repeatPeople = longValue(aggregate.getRepeatPeople());
+            firstSubmitTime = aggregate.getFirstSubmitTime();
+            lastSubmitTime = aggregate.getLastSubmitTime();
+        } else {
+            for (int from = 0; from < areaUserIds.size(); from += USER_BATCH_SIZE) {
+                List<Long> batch = areaUserIds.subList(
+                        from, Math.min(from + USER_BATCH_SIZE, areaUserIds.size()));
+                AnswerParticipantAggregate aggregate = answerReportMapper.selectParticipants(
+                        query.getQuestionnaireId(), batch);
+                submittedRows += longValue(aggregate.getSubmittedRows());
+                submittedPeople += longValue(aggregate.getSubmittedPeople());
+                repeatPeople += longValue(aggregate.getRepeatPeople());
+                firstSubmitTime = earlier(firstSubmitTime, aggregate.getFirstSubmitTime());
+                lastSubmitTime = later(lastSubmitTime, aggregate.getLastSubmitTime());
+            }
+        }
+
+        AnswerParticipantsVO result = new AnswerParticipantsVO();
+        result.setSubmittedRows(toInt(submittedRows));
+        result.setSubmittedPeople(toInt(submittedPeople));
+        result.setRepeatPeople(toInt(repeatPeople));
+        result.setFirstSubmitTime(firstSubmitTime);
+        result.setLastSubmitTime(lastSubmitTime);
+        return result;
+    }
+
+    @Override
+    public List<AnswerCityCountVO> countByCity(Integer questionnaireId) {
+        requireQuestionnaireId(questionnaireId);
+        Map<Long, UserBriefVO> users = usersBySubmittedIds(questionnaireId);
+        Map<String, Integer> counts = new TreeMap<>(Comparator.nullsFirst(String::compareTo));
+
+        for (Long userId : users.keySet()) {
+            UserBriefVO user = users.get(userId);
+            counts.merge(user.getCity(), 1, Integer::sum);
+        }
+        List<Long> submittedIds = answerReportMapper.selectSubmittedUserIds(questionnaireId);
+        long missingProfiles = submittedIds.stream().filter(id -> !users.containsKey(id)).count();
+        if (missingProfiles > 0) {
+            counts.merge(null, toInt(missingProfiles), Integer::sum);
+        }
+
+        return counts.entrySet().stream()
+                .map(entry -> new AnswerCityCountVO(entry.getKey(), entry.getValue()))
+                .toList();
+    }
+
+    @Override
+    public List<AnswerTrendVO> trend(AnswerTrendQueryDTO query) {
+        requireQuestionnaireId(query.getQuestionnaireId());
+        String bucket = StringUtils.hasText(query.getBucket())
+                ? query.getBucket().trim().toLowerCase(Locale.ROOT) : "hour";
+        if (!"hour".equals(bucket) && !"day".equals(bucket)) {
+            throw new BizException(ResultCode.BIZ_ERROR, "趋势粒度只支持 hour 或 day");
+        }
+
+        LocalDateTime from = parseTime(query.getFrom(), "from");
+        LocalDateTime to = parseTime(query.getTo(), "to");
+        if (to == null) {
+            to = LocalDateTime.now(BUSINESS_ZONE);
+        }
+        if (from != null && from.isAfter(to)) {
+            throw new BizException(ResultCode.BIZ_ERROR, "from 不能晚于 to");
+        }
+
+        List<AnswerTrendPoint> points = "day".equals(bucket)
+                ? answerReportMapper.selectTrendByDay(query.getQuestionnaireId(), from, to)
+                : answerReportMapper.selectTrendByHour(query.getQuestionnaireId(), from, to);
+        return points.stream()
+                .map(point -> new AnswerTrendVO(point.getBucket(), toInt(longValue(point.getCount()))))
+                .toList();
+    }
+
+    @Override
+    public List<AnswerCountyCountVO> countByCounty(Integer questionnaireId) {
+        requireQuestionnaireId(questionnaireId);
+        Map<Long, UserBriefVO> users = usersBySubmittedIds(questionnaireId);
+        Map<CityCounty, Integer> counts = new TreeMap<>(
+                Comparator.comparing(CityCounty::city, Comparator.nullsFirst(String::compareTo))
+                        .thenComparing(CityCounty::county, Comparator.nullsFirst(String::compareTo)));
+
+        for (Long userId : users.keySet()) {
+            UserBriefVO user = users.get(userId);
+            counts.merge(new CityCounty(user.getCity(), user.getCounty()), 1, Integer::sum);
+        }
+        List<Long> submittedIds = answerReportMapper.selectSubmittedUserIds(questionnaireId);
+        long missingProfiles = submittedIds.stream().filter(id -> !users.containsKey(id)).count();
+        if (missingProfiles > 0) {
+            counts.merge(new CityCounty(null, null), toInt(missingProfiles), Integer::sum);
+        }
+
+        return counts.entrySet().stream()
+                .map(entry -> new AnswerCountyCountVO(
+                        entry.getKey().city(), entry.getKey().county(), entry.getValue()))
+                .toList();
+    }
+
+    private List<Long> areaUserIds(String city, String county) {
+        if (!StringUtils.hasText(city) && !StringUtils.hasText(county)) {
+            return null;
+        }
+        ExamUserIdQueryDTO query = new ExamUserIdQueryDTO();
+        query.setCity(normalize(city));
+        query.setCounty(normalize(county));
+        return authUserClient.listIdsByCondition(query).orThrow();
+    }
+
+    private Map<Long, UserBriefVO> usersBySubmittedIds(Integer questionnaireId) {
+        List<Long> submittedIds = answerReportMapper.selectSubmittedUserIds(questionnaireId);
+        if (submittedIds.isEmpty()) {
+            return Map.of();
+        }
+        return authUserClient.listByIds(submittedIds).orThrow().stream()
+                .collect(Collectors.toMap(UserBriefVO::getId, Function.identity(), (left, right) -> left));
+    }
+
+    private LocalDateTime parseTime(String raw, String fieldName) {
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        String value = raw.trim();
+        try {
+            if (value.length() == 10) {
+                return LocalDate.parse(value).atStartOfDay();
+            }
+            if (value.indexOf(' ') > 0) {
+                value = value.replace(' ', 'T');
+            }
+            return LocalDateTime.parse(value);
+        } catch (DateTimeParseException exception) {
+            throw new BizException(ResultCode.BIZ_ERROR,
+                    fieldName + " 时间格式应为 yyyy-MM-dd HH:mm:ss");
+        }
+    }
+
+    private AnswerParticipantsVO emptyParticipants() {
+        AnswerParticipantsVO result = new AnswerParticipantsVO();
+        result.setSubmittedRows(0);
+        result.setSubmittedPeople(0);
+        result.setRepeatPeople(0);
+        return result;
+    }
+
+    private void requireQuestionnaireId(Integer questionnaireId) {
+        if (questionnaireId == null || questionnaireId <= 0) {
+            throw new BizException(ResultCode.BIZ_ERROR, "问卷 ID 必须为正整数");
+        }
+    }
+
+    private String normalize(String value) {
+        return StringUtils.trimWhitespace(value);
+    }
+
+    private long longValue(Long value) {
+        return value == null ? 0 : value;
+    }
+
+    private int toInt(long value) {
+        if (value > Integer.MAX_VALUE) {
+            throw new BizException(ResultCode.SERVER_ERROR, "统计结果超出整型范围");
+        }
+        return (int) value;
+    }
+
+    private LocalDateTime earlier(LocalDateTime left, LocalDateTime right) {
+        if (left == null) {
+            return right;
+        }
+        if (right == null) {
+            return left;
+        }
+        return left.isBefore(right) ? left : right;
+    }
+
+    private LocalDateTime later(LocalDateTime left, LocalDateTime right) {
+        if (left == null) {
+            return right;
+        }
+        if (right == null) {
+            return left;
+        }
+        return left.isAfter(right) ? left : right;
+    }
+
+    private record CityCounty(String city, String county) {
+    }
+}

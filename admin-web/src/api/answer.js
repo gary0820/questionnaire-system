@@ -1,7 +1,7 @@
 import request from '@/utils/request'
 /**
  * 查询管理端已提交的答卷
- * @param {{page:number,size:number,userId?:number,realName?:string,city?:string,county?:string,questionnaireId?:number}} params
+ * @param {{page:number,size:number,userId?:number,realName?:string,schoolName?:string,city?:string,county?:string,questionnaireId?:number}} params
  * @returns {Promise<{total:number,rows:Array}>}
  */
 export function getAnswerPage (params) {
@@ -10,11 +10,14 @@ export function getAnswerPage (params) {
 
 /**
  * 查询某套问卷的未答卷人员（应答名单 − 已交答卷，后端待做）
- * @param {{page:number,size:number,questionnaireId:number,city:string,county?:string,realName?:string}} params
+ * @param {{page:number,size:number,questionnaireIds:number[],city?:string,county?:string,realName?:string,schoolName?:string}} params
  * @returns {Promise<{total:number,rows:Array}>}
  */
 export function getUnsubmittedPage (params) {
-    return request.get('/exam/answer/unsubmitted', { params })
+    return request.get('/exam/answer/unsubmitted', {
+      params,
+      paramsSerializer: { indexes: null }
+    })
 }
 
 /**
@@ -27,12 +30,12 @@ export function getAnswerDetail (id) {
 }
 
 /**
- * 导出当前筛选条件下的全部已答卷。
- * @param {{userId?:number,realName?:string,city?:string,county?:string,questionnaireId?:number}} params
+ * 导出当前筛选条件下的全部已答卷 Excel。
+ * @param {{userId?:number,realName?:string,schoolName?:string,city?:string,county?:string,questionnaireId?:number}} params
  * @returns {Promise<Blob>}
  */
-export function exportAnswerCsv (params) {
-    return request.get('/exam/answer/export', {
+export function exportAnswerExcel (params) {
+    return request.get('/exam/answer/export/xlsx', {
       params,
       responseType: 'blob',
       timeout: 120000
@@ -40,13 +43,14 @@ export function exportAnswerCsv (params) {
 }
 
 /**
- * 导出当前筛选条件下的全部未答卷人员。
- * @param {{questionnaireId:number,city:string,county?:string,realName?:string}} params
+ * 导出当前筛选条件下的全部未答卷人员 Excel。
+ * @param {{questionnaireIds:number[],city?:string,county?:string,realName?:string,schoolName?:string}} params
  * @returns {Promise<Blob>}
  */
-export function exportUnsubmittedCsv (params) {
-    return request.get('/exam/answer/unsubmitted/export', {
+export function exportUnsubmittedExcel (params) {
+    return request.get('/exam/answer/unsubmitted/export/xlsx', {
       params,
+      paramsSerializer: { indexes: null },
       responseType: 'blob',
       timeout: 120000
     })

@@ -15,10 +15,14 @@ import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
+import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
+import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
+import com.guizhou.survey.exam.service.AdminAnswerQuerySupport;
 import com.guizhou.survey.question.api.client.QuestionClient;
+import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -49,7 +53,9 @@ class AdminAnswerServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new AdminAnswerServiceImpl(mapper, auth, questionClient, new ObjectMapper());
+        service = new AdminAnswerServiceImpl(mapper,
+                new AdminAnswerQuerySupport(mapper, auth, questionClient),
+                questionClient, new ObjectMapper());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
 
@@ -132,6 +138,29 @@ class AdminAnswerServiceImplTest {
         BizException error = assertThrows(BizException.class, () -> service.page(new AnswerPageRequestDTO()));
         assertEquals(ResultCode.FORBIDDEN.getCode(), error.getCode());
         verifyNoInteractions(mapper, auth);
+    }
+
+    @Test
+    void unsubmittedPageIncludesQuestionnaireIdentity() {
+        when(auth.listIdsByCondition(any())).thenReturn(Result.ok(List.of(10L, 20L)));
+        Answer submitted = answer(1, 10);
+        submitted.setQuestionnaireId(1);
+        when(mapper.selectList(any())).thenReturn(List.of(submitted));
+        QuestionnaireBriefDTO brief = new QuestionnaireBriefDTO();
+        brief.setId(1);
+        brief.setName("小学学生问卷");
+        when(questionClient.names(List.of(1))).thenReturn(Result.ok(List.of(brief)));
+        when(auth.listByIds(List.of(20L))).thenReturn(Result.ok(List.of(
+                new UserBriefVO(20L, "student20", "李静", "实验中学", "贵阳市", "云岩区"))));
+
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setQuestionnaireIds(List.of(1));
+        UnsubmittedPageVO result = service.pageUnsubmitted(query);
+
+        assertEquals(1, result.getTotal());
+        assertEquals(1, result.getRows().getFirst().getQuestionnaireId());
+        assertEquals("小学学生问卷", result.getRows().getFirst().getQuestionnaireName());
+        assertEquals("student20", result.getRows().getFirst().getAccount());
     }
 
     private void stubPage(List<Answer> records, long total) {

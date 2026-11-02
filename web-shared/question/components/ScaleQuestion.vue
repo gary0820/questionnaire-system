@@ -85,6 +85,20 @@ export default {
   font-size: 13px;
 }
 
+/* 只读详情使用 disabled 态，Element 默认会把已选项也变灰；这里必须保留明确的选中视觉。 */
+.q-scale__item.is-checked,
+.q-scale__item.is-checked.is-disabled {
+  border-color: #409eff;
+  background: #ecf5ff;
+  box-shadow: 0 0 0 1px #409eff inset;
+}
+
+.q-scale__item.is-checked ::v-deep .el-radio__label,
+.q-scale__item.is-checked.is-disabled ::v-deep .el-radio__label {
+  color: #409eff;
+  font-weight: 600;
+}
+
 /* 手机上两项一行，避免文字被压成竖排 */
 @media (max-width: 640px) {
   .q-scale__item {

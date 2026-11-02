@@ -1,0 +1,30 @@
+package com.guizhou.survey.exam.mapper;
+
+import com.guizhou.survey.exam.mapper.model.AnswerParticipantAggregate;
+import com.guizhou.survey.exam.mapper.model.AnswerTrendPoint;
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/** 报表聚合查询；单表但需要数据库聚合，因此使用显式 XML。 */
+@Mapper
+public interface AnswerReportMapper {
+
+    AnswerParticipantAggregate selectParticipants(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("userIds") List<Long> userIds);
+
+    List<Long> selectSubmittedUserIds(@Param("questionnaireId") Integer questionnaireId);
+
+    List<AnswerTrendPoint> selectTrendByHour(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
+
+    List<AnswerTrendPoint> selectTrendByDay(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
+}

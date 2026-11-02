@@ -1,12 +1,12 @@
 <template>
   <div>
     <query-bar :loading="loading" @search="search" @reset="reset">
-      <el-form-item label="问卷" required>
-        <el-select v-model="query.questionnaireId" size="small" placeholder="请选择问卷" style="width: 180px" filterable>
+      <el-form-item label="问卷">
+        <el-select v-model="query.questionnaireId" size="small" placeholder="全部问卷" style="width: 180px" clearable filterable>
           <el-option v-for="item in questionnaires" :key="item.id" :label="item.name" :value="item.id" />
         </el-select>
       </el-form-item>
-      <el-form-item label="地区" required>
+      <el-form-item label="地区">
         <area-cascader
           :city.sync="query.city"
           :county.sync="query.county"
@@ -17,6 +17,9 @@
       <el-form-item label="姓名">
         <el-input v-model="query.realName" size="small" placeholder="模糊匹配" style="width: 140px" clearable />
       </el-form-item>
+      <el-form-item label="学校">
+        <el-input v-model="query.schoolName" size="small" placeholder="学校名称" style="width: 180px" clearable />
+      </el-form-item>
     </query-bar>
 
     <pro-table
@@ -25,18 +28,18 @@
       :total="total"
       :page.sync="page"
       :page-size.sync="pageSize"
-      row-key="userId"
+      :row-key="assignmentKey"
       @page-change="handlePageChange"
       @size-change="handlePageSizeChange"
     >
       <template #toolbar>
         <div class="unsubmitted__toolbar">
-          <span class="unsubmitted__count">{{ searched ? `共 ${total} 人未答卷` : '请选择问卷和地区后查询' }}</span>
+          <span class="unsubmitted__count">{{ searched ? `共 ${total} 条未答卷记录` : '正在加载全部未答卷记录' }}</span>
           <el-button
             size="small"
             icon="el-icon-download"
             :loading="exporting"
-            :disabled="!searched || loading"
+            :disabled="!applied || loading"
             @click="exportUnsubmitted"
           >导出未答卷人员</el-button>
         </div>
@@ -44,6 +47,9 @@
 
       <el-table-column label="账号" min-width="130">
         <template #default="{ row }">{{ display(row.account) }}</template>
+      </el-table-column>
+      <el-table-column label="问卷" min-width="160" show-overflow-tooltip>
+        <template #default="{ row }">{{ display(row.questionnaireName) }}</template>
       </el-table-column>
       <el-table-column label="姓名" width="100">
         <template #default="{ row }">{{ display(row.name) }}</template>
@@ -60,13 +66,13 @@
 
 <script>
 /**
- * 未答卷人员：某套问卷的应答名单（启用中、角色映射到该卷）减去已交过该卷的人。
- * 问卷和市必选：一套卷的应答名单可达数万人，不限定地区时差集太大。
+ * 未答卷人员：每个“用户 × 问卷”的应签记录减去已交记录。
+ * 默认加载全部问卷；筛选只影响查询后的列表和导出。
  */
 import QueryBar from '@/components/base/QueryBar.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import AreaCascader from '@/components/biz/AreaCascader.vue'
-import { getUnsubmittedPage, exportUnsubmittedCsv } from '@/api/answer'
+import { getUnsubmittedPage, exportUnsubmittedExcel } from '@/api/answer'
 import { AREA_OPTIONS } from '@/utils/areas'
 import { fileTimestamp, saveBlob } from '@/utils/download'
 
@@ -84,11 +90,12 @@ export default {
       loading: false,
       exporting: false,
       searched: false,
+      initialized: false,
       page: 1,
       pageSize: 10,
       total: 0,
       rows: [],
-      query: { questionnaireId: null, city: '', county: '', realName: '' },
+      query: { questionnaireId: null, city: '', county: '', realName: '', schoolName: '' },
       applied: null,
       areas: AREA_OPTIONS
     }
@@ -99,13 +106,41 @@ export default {
       return value === null || value === undefined || value === '' ? '—' : value
     },
 
+    assignmentKey (row) {
+      return `${row.questionnaireId}:${row.userId}`
+    },
+
+    allQuestionnaireIds () {
+      return this.questionnaires.map(item => item.id)
+    },
+
+    defaultApplied () {
+      return {
+        questionnaireIds: this.allQuestionnaireIds(),
+        city: '',
+        county: '',
+        realName: '',
+        schoolName: ''
+      }
+    },
+
+    appliedParams () {
+      const params = {
+        questionnaireIds: this.applied.questionnaireIds
+      }
+      if (this.applied.city) params.city = this.applied.city
+      if (this.applied.county) params.county = this.applied.county
+      if (this.applied.realName) params.realName = this.applied.realName
+      if (this.applied.schoolName) params.schoolName = this.applied.schoolName
+      return params
+    },
+
     async loadPage () {
+      if (!this.applied || !this.applied.questionnaireIds.length) return
       this.loading = true
       this.rows = []
       try {
-        const params = { page: this.page, size: this.pageSize, questionnaireId: this.applied.questionnaireId, city: this.applied.city }
-        if (this.applied.county) params.county = this.applied.county
-        if (this.applied.realName) params.realName = this.applied.realName
+        const params = { ...this.appliedParams(), page: this.page, size: this.pageSize }
         const result = await getUnsubmittedPage(params)
         this.rows = Array.isArray(result && result.rows) ? result.rows : []
         this.total = Number(result && result.total) || 0
@@ -122,14 +157,14 @@ export default {
       if (!this.applied) return
       this.exporting = true
       try {
-        const params = { questionnaireId: this.applied.questionnaireId, city: this.applied.city }
-        if (this.applied.county) params.county = this.applied.county
-        if (this.applied.realName) params.realName = this.applied.realName
-        const blob = await exportUnsubmittedCsv(params)
+        const blob = await exportUnsubmittedExcel(this.appliedParams())
         const stamp = fileTimestamp()
-        const questionnaire = this.questionnaires.find(item => item.id === params.questionnaireId)
-        const name = questionnaire ? questionnaire.name : `问卷${params.questionnaireId}`
-        await saveBlob(blob, `未答卷人员_${name}_${stamp}.csv`)
+        const ids = this.applied.questionnaireIds
+        const questionnaire = ids.length === 1
+          ? this.questionnaires.find(item => item.id === ids[0])
+          : null
+        const name = questionnaire ? questionnaire.name : '全部问卷'
+        await saveBlob(blob, `未答卷人员_${name}_${stamp}.xlsx`)
       } catch (error) {
         this.$message.error(error.message || '导出未答卷人员失败')
       } finally {
@@ -149,26 +184,43 @@ export default {
     },
 
     search () {
-      if (!this.query.questionnaireId) {
-        this.$message.warning('请选择问卷')
-        return
-      }
-      if (!this.query.city) {
-        this.$message.warning('请选择地区（至少到市）')
+      if (!this.questionnaires.length) {
+        this.$message.warning('问卷列表尚未加载')
         return
       }
       this.page = 1
-      this.applied = { ...this.query, realName: this.query.realName.trim() }
+      this.applied = {
+        questionnaireIds: this.query.questionnaireId
+          ? [this.query.questionnaireId]
+          : this.allQuestionnaireIds(),
+        city: this.query.city,
+        county: this.query.county,
+        realName: this.query.realName.trim(),
+        schoolName: this.query.schoolName.trim()
+      }
       this.loadPage()
     },
 
     reset () {
-      this.query = { questionnaireId: null, city: '', county: '', realName: '' }
-      this.applied = null
+      this.query = { questionnaireId: null, city: '', county: '', realName: '', schoolName: '' }
+      this.applied = this.defaultApplied()
       this.page = 1
       this.total = 0
       this.rows = []
       this.searched = false
+      this.loadPage()
+    }
+  },
+
+  watch: {
+    questionnaires: {
+      immediate: true,
+      handler (value) {
+        if (value.length && !this.initialized) {
+          this.initialized = true
+          this.reset()
+        }
+      }
     }
   }
 }

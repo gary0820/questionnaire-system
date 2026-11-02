@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+    PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+    "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.guizhou.survey.exam.mapper.AnswerReportMapper">
+
+  <resultMap id="participantAggregateMap"
+             type="com.guizhou.survey.exam.mapper.model.AnswerParticipantAggregate">
+    <result column="submitted_rows" property="submittedRows"/>
+    <result column="submitted_people" property="submittedPeople"/>
+    <result column="repeat_people" property="repeatPeople"/>
+    <result column="first_submit_time" property="firstSubmitTime"/>
+    <result column="last_submit_time" property="lastSubmitTime"/>
+  </resultMap>
+
+  <resultMap id="trendPointMap"
+             type="com.guizhou.survey.exam.mapper.model.AnswerTrendPoint">
+    <result column="bucket" property="bucket"/>
+    <result column="submit_count" property="count"/>
+  </resultMap>
+
+  <select id="selectParticipants" resultMap="participantAggregateMap">
+    SELECT
+      COALESCE(SUM(t.submit_count), 0) AS submitted_rows,
+      COUNT(*) AS submitted_people,
+      COALESCE(SUM(CASE WHEN t.submit_count >= 2 THEN 1 ELSE 0 END), 0) AS repeat_people,
+      MIN(t.first_submit_time) AS first_submit_time,
+      MAX(t.last_submit_time) AS last_submit_time
+    FROM (
+      SELECT
+        a.user_id,
+        COUNT(*) AS submit_count,
+        MIN(a.create_time) AS first_submit_time,
+        MAX(a.create_time) AS last_submit_time
+      FROM answer AS a
+      WHERE a.questionnaire_id = #{questionnaireId}
+      <if test="userIds != null and userIds.size() > 0">
+        AND a.user_id IN
+        <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+          #{userId}
+        </foreach>
+      </if>
+      GROUP BY a.user_id
+    ) AS t
+  </select>
+
+  <select id="selectSubmittedUserIds" resultType="java.lang.Long">
+    SELECT DISTINCT a.user_id
+    FROM answer AS a
+    WHERE a.questionnaire_id = #{questionnaireId}
+    ORDER BY a.user_id
+  </select>
+
+  <select id="selectTrendByHour" resultMap="trendPointMap">
+    SELECT
+      DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00') AS bucket,
+      COUNT(*) AS submit_count
+    FROM answer AS a
+    WHERE a.questionnaire_id = #{questionnaireId}
+    <if test="from != null">
+      AND a.create_time &gt;= #{from}
+    </if>
+    <if test="to != null">
+      AND a.create_time &lt;= #{to}
+    </if>
+    GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00')
+    ORDER BY MIN(a.create_time)
+  </select>
+
+  <select id="selectTrendByDay" resultMap="trendPointMap">
+    SELECT
+      DATE_FORMAT(a.create_time, '%Y-%m-%d') AS bucket,
+      COUNT(*) AS submit_count
+    FROM answer AS a
+    WHERE a.questionnaire_id = #{questionnaireId}
+    <if test="from != null">
+      AND a.create_time &gt;= #{from}
+    </if>
+    <if test="to != null">
+      AND a.create_time &lt;= #{to}
+    </if>
+    GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d')
+    ORDER BY MIN(a.create_time)
+  </select>
+</mapper>
