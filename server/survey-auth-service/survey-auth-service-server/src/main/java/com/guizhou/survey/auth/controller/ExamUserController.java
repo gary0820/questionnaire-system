@@ -27,6 +27,7 @@ import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -35,6 +36,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.List;
 
@@ -141,6 +144,15 @@ public class ExamUserController {
     // 签名必须与被保护方法一致：参数相同 + 末尾多一个 BlockException
 
     private Result<ExamLoginVO> blockLogin(ExamLoginRequestDTO request, BlockException ex) {
+        // 登录被限流时补一个 Retry-After：前端会按指数退避自己算，但服务端知道
+        // 限流窗口的长度（1 秒），明确告诉它「至少等 2 秒再试」比让它盲目退避更准，
+        // 也避免退避比窗口还短、重试回去仍落在同一个窗口里白试一次。
+        // 只给登录加：其他接口的前端没有重试逻辑，加了也没人读。
+        ServletRequestAttributes attributes =
+                (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        if (attributes != null && attributes.getResponse() != null) {
+            attributes.getResponse().setHeader(HttpHeaders.RETRY_AFTER, "2");
+        }
         return SentinelFallbacks.translate(ex);
     }
 
