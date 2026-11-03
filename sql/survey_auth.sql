@@ -118,6 +118,7 @@ CREATE TABLE exam_user (
   update_time   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后修改时间（数据库自动维护）',
   PRIMARY KEY (id),
   UNIQUE KEY uk_username (username),
+  KEY idx_user_count (id),
   KEY idx_user_city_id (city, id, real_name, county),
   KEY idx_user_county_id (county, id, real_name, city),
   KEY idx_user_city_county_id (city, county, id, real_name),

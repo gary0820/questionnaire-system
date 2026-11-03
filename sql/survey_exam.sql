@@ -32,7 +32,8 @@ USE survey_exam;
 --      判据没变：单条查询 >1 秒就加预聚合。
 --   2) **默认只统计每人最新一次提交**，研究历次差异时再对全表展开。
 --      多次提交会让 answer 行数 > 人数，属预期。
---   3) **表上保留 4 个查询索引**：全局时间用于全部答卷倒序分页，
+--   3) **表上保留 5 个查询索引**：全局时间用于全部答卷倒序分页，
+--      questionnaire_id 窄索引用于 COUNT(*)，
 --      问卷+用户用于参与情况和已答卷用户分页，问卷+时间用于提交趋势，
 --      用户+问卷+时间+id 用于按用户筛选和导出。
 --      写入仍以纯 INSERT 追加为主，构建索引会增加写开销，不建议继续无依据堆索引。
@@ -54,6 +55,7 @@ CREATE TABLE answer (
   update_time      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后修改时间（本行被改时刷新；正常不被改）',
   PRIMARY KEY (id),
   KEY idx_create_time_id (create_time, id),
+  KEY idx_questionnaire_count (questionnaire_id),
   KEY idx_questionnaire_user (questionnaire_id, user_id),
   KEY idx_questionnaire_time (questionnaire_id, create_time),
   KEY idx_user_questionnaire_time (user_id, questionnaire_id, create_time, id)
