@@ -3,31 +3,31 @@
     "resource": "examLogin",
     "limitApp": "default",
     "grade": 1,
-    "count": 20
+    "count": 500
   },
   {
     "resource": "adminLogin",
     "limitApp": "default",
     "grade": 1,
-    "count": 20
+    "count": 50
   },
   {
     "resource": "examQuestionnaires",
     "limitApp": "default",
     "grade": 1,
-    "count": 50
+    "count": 500
   },
   {
     "resource": "examMe",
     "limitApp": "default",
     "grade": 1,
-    "count": 50
+    "count": 500
   },
   {
     "resource": "examLogout",
     "limitApp": "default",
     "grade": 1,
-    "count": 50
+    "count": 300
   },
   {
     "resource": "adminMe",
@@ -45,18 +45,18 @@
     "resource": "innerQuestionnairePublished",
     "limitApp": "default",
     "grade": 1,
-    "count": 100
+    "count": 500
   },
   {
     "resource": "innerQuestionnaireBrief",
     "limitApp": "default",
     "grade": 1,
-    "count": 100
+    "count": 500
   },
   {
     "resource": "innerUserBrief",
     "limitApp": "default",
     "grade": 1,
-    "count": 100
+    "count": 500
   }
 ]
