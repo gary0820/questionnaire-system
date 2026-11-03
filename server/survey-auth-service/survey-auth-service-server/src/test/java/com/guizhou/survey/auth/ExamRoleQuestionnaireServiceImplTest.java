@@ -7,6 +7,7 @@ import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
+import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.service.impl.ExamRoleQuestionnaireServiceImpl;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.auth.LoginUser;
@@ -45,6 +46,8 @@ class ExamRoleQuestionnaireServiceImplTest {
     private ExamRoleMapper examRoleMapper;
     @Mock
     private ExamRoleQuestionnaireMapper examRoleQuestionnaireMapper;
+    @Mock
+    private RegionCountCache regionCountCache;
 
     @InjectMocks
     private ExamRoleQuestionnaireServiceImpl service;
@@ -89,6 +92,8 @@ class ExamRoleQuestionnaireServiceImplTest {
 
         verify(examRoleQuestionnaireMapper).delete(any());
         verify(examRoleQuestionnaireMapper, never()).insert(any(ExamRoleQuestionnaire.class));
+        // 一套都不挂同样是「变更」：该角色的应签人数归零，缓存必须清
+        verify(regionCountCache).evictAll();
     }
 
     @Test
@@ -99,6 +104,8 @@ class ExamRoleQuestionnaireServiceImplTest {
 
         verify(examRoleQuestionnaireMapper).delete(any());
         verify(examRoleQuestionnaireMapper, times(2)).insert(any(ExamRoleQuestionnaire.class));
+        // 挂卷变了，这几套卷的应签人数跟着变 —— 必须立刻清缓存，不能等 5 分钟 TTL
+        verify(regionCountCache).evictAll();
     }
 
     @Test
@@ -128,6 +135,7 @@ class ExamRoleQuestionnaireServiceImplTest {
 
         assertTrue(ex.getMessage().contains("角色不存在"));
         verify(examRoleQuestionnaireMapper, never()).delete(any());
+        verify(regionCountCache, never()).evictAll();
     }
 
     @Test
@@ -138,5 +146,6 @@ class ExamRoleQuestionnaireServiceImplTest {
 
         assertTrue(ex.getMessage().contains("只读账号"));
         verify(examRoleQuestionnaireMapper, never()).delete(any());
+        verify(regionCountCache, never()).evictAll();
     }
 }

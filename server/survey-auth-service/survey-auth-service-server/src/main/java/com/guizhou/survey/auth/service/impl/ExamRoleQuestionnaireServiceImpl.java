@@ -7,6 +7,7 @@ import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.support.AdminOnly;
+import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.service.ExamRoleQuestionnaireService;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -28,6 +29,7 @@ public class ExamRoleQuestionnaireServiceImpl implements ExamRoleQuestionnaireSe
 
     private final ExamRoleMapper examRoleMapper;
     private final ExamRoleQuestionnaireMapper examRoleQuestionnaireMapper;
+    private final RegionCountCache regionCountCache;
 
     @Override
     public List<ExamRoleQuestionnaireVO.Item> listByRole(Integer roleId) {
@@ -45,19 +47,20 @@ public class ExamRoleQuestionnaireServiceImpl implements ExamRoleQuestionnaireSe
         examRoleQuestionnaireMapper.delete(new LambdaQueryWrapper<ExamRoleQuestionnaire>()
                 .eq(ExamRoleQuestionnaire::getRoleId, roleId));
 
-        // 2. 再按新列表插入。空集合表示「一套都不挂」，到此为止
-        if (questionnaireIds == null || questionnaireIds.isEmpty()) {
-            return;
+        // 2. 再按新列表插入。空集合表示「一套都不挂」，循环自然不执行。
+        //    去重 + 去 null：前端勾选正常不会重复；数据库唯一索引
+        //    uk_role_questionnaire 是并发场景下的最终防线。
+        if (questionnaireIds != null) {
+            for (Integer questionnaireId : questionnaireIds.stream().filter(Objects::nonNull).distinct().toList()) {
+                ExamRoleQuestionnaire mapping = new ExamRoleQuestionnaire();
+                mapping.setRoleId(roleId);
+                mapping.setQuestionnaireId(questionnaireId);
+                examRoleQuestionnaireMapper.insert(mapping);
+            }
         }
 
-        // 去重 + 去 null：前端勾选正常不会重复；数据库唯一索引
-        // uk_role_questionnaire 是并发场景下的最终防线。
-        for (Integer questionnaireId : questionnaireIds.stream().filter(Objects::nonNull).distinct().toList()) {
-            ExamRoleQuestionnaire mapping = new ExamRoleQuestionnaire();
-            mapping.setRoleId(roleId);
-            mapping.setQuestionnaireId(questionnaireId);
-            examRoleQuestionnaireMapper.insert(mapping);
-        }
+        // 3. 挂卷一变，这些卷的应签人数立刻变了 —— 不清缓存，报表最多 5 分钟还显示旧的分母
+        regionCountCache.evictAll();
 
         // 不校验 questionnaireIds 里的问卷是否真实存在：
         // questionnaire 表在 survey_question 库（question 服务），auth 连不到它，
