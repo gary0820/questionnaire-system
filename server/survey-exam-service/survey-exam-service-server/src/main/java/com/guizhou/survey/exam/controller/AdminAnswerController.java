@@ -1,31 +1,36 @@
 package com.guizhou.survey.exam.controller;
 
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
+import com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerDetailVO;
+import com.guizhou.survey.exam.api.vo.AnswerExportTaskVO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
 import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
-import com.guizhou.survey.exam.service.AdminAnswerExportService;
+import com.guizhou.survey.exam.service.AdminAnswerExportTaskService;
 import com.guizhou.survey.exam.service.AdminAnswerService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 
 /**
  * 管理端答题记录查询接口，仅管理员可查询已提交记录。
@@ -39,7 +44,7 @@ import java.time.format.DateTimeFormatter;
 public class AdminAnswerController {
 
     private final AdminAnswerService adminAnswerService;
-    private final AdminAnswerExportService adminAnswerExportService;
+    private final AdminAnswerExportTaskService exportTaskService;
 
     /**
      * 按答卷者和问卷精确筛选提交记录，未传筛选条件时查询全部提交。
@@ -74,38 +79,41 @@ public class AdminAnswerController {
         return Result.ok(adminAnswerService.getDetail(id));
     }
 
-    /** 导出已答卷 Excel；全部问卷时每个问卷写入独立 Sheet。 */
-    @GetMapping(value = "/export/xlsx",
-            produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    @Operation(summary = "导出已答卷 Excel",
-            description = "仅 admin；全部问卷时每个问卷一个 Sheet，选中单卷时只导出该卷")
-    public void exportXlsx(@Valid @ParameterObject AnswerPageRequestDTO query,
-                           HttpServletResponse response) throws IOException {
-        prepareDownload(response, "submitted-answers",
-                "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        adminAnswerExportService.exportSubmittedWorkbook(query, response.getOutputStream());
+    @PostMapping("/export/tasks")
+    @Operation(summary = "创建已答卷异步导出任务",
+            description = "仅 admin；后台生成 ZIP，轮询任务接口获取进度和下载票据")
+    public Result<AnswerExportTaskVO> createSubmittedExportTask(
+            @Valid @RequestBody AnswerExportRequestDTO query) {
+        return Result.ok(exportTaskService.createSubmitted(query));
     }
 
-    /** 导出当前筛选条件下的全部未答卷人员 Excel。 */
-    @GetMapping(value = "/unsubmitted/export/xlsx",
-            produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    @Operation(summary = "导出未答卷人员 Excel",
-            description = "仅 admin；按当前问卷、地区、姓名条件导出全部未答卷人员")
-    public void exportUnsubmittedXlsx(@Valid @ParameterObject UnsubmittedPageRequestDTO query,
-                                      HttpServletResponse response) throws IOException {
-        prepareDownload(response, "unsubmitted-users",
-                "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        adminAnswerExportService.exportUnsubmittedWorkbook(query, response.getOutputStream());
+    @PostMapping("/unsubmitted/export/tasks")
+    @Operation(summary = "创建未答卷人员异步导出任务",
+            description = "仅 admin；按当前问卷、地区、姓名、学校条件后台生成 ZIP")
+    public Result<AnswerExportTaskVO> createUnsubmittedExportTask(
+            @Valid @RequestBody UnsubmittedExportRequestDTO query) {
+        return Result.ok(exportTaskService.createUnsubmitted(query));
     }
 
-    private void prepareDownload(HttpServletResponse response, String prefix, String extension,
-                                 String contentType) {
-        String timestamp = LocalDateTime.now(ZoneId.of("Asia/Shanghai"))
-                .format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
-        response.setContentType(MediaType.parseMediaType(contentType).toString());
-        response.setHeader("Content-Disposition", ContentDisposition.attachment()
-                .filename(prefix + "-" + timestamp + "." + extension, StandardCharsets.UTF_8)
-                .build()
-                .toString());
+    @GetMapping("/export/tasks/{taskId}")
+    @Operation(summary = "查询异步导出任务", description = "仅任务创建者或管理员本人可查询")
+    public Result<AnswerExportTaskVO> getExportTask(@PathVariable String taskId) {
+        return Result.ok(exportTaskService.get(taskId));
+    }
+
+    /**
+     * 使用短期随机票据下载。票据绑定任务所有者，避免把登录 token 放进 URL。
+     */
+    @GetMapping("/export/download")
+    @Operation(summary = "下载异步导出 ZIP", description = "使用任务状态接口返回的短期下载票据")
+    public ResponseEntity<Resource> downloadExport(@RequestParam String token) {
+        var download = exportTaskService.resolveDownload(token);
+        FileSystemResource resource = new FileSystemResource(download.path());
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("application/zip"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(download.fileName(), StandardCharsets.UTF_8)
+                        .build().toString())
+                .body(resource);
     }
 }

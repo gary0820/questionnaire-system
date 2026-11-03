@@ -31,26 +31,33 @@ import java.util.List;
 public interface ExamUserMapper extends BaseMapper<ExamUser> {
 
     /**
-     * 名单分页（一页数据）：{@code exam_user LEFT JOIN exam_role}。
+     * 名单分页第一阶段：只取当前页主键。
      *
      * <p>为什么是 LEFT JOIN 而不是 INNER JOIN：{@code exam_user.role_id} 没有物理外键，
      * 角色被删、或导入时写错 id 的行必须仍然出现在名单里 ——
      * 否则管理员根本看不到这个人，也就没法修。这类行的 roleCode / roleName 为 null，
      * 前端按既定逻辑降级显示 roleId。
      *
-     * @param dto    五个筛选条件，全是可选的（空 = 不限）
-     * @param offset 跳过多少行，由 Service 用 {@code (page-1)*size} 算好并收口过
-     * @param size   本页最多几行，同样由 Service 限制过上限
-     * @return 当前页的记录，已按 id 倒序
+     * @param dto           全部可选筛选条件
+     * @param offset        跳过行数，由 Service 用锚点缩到单个块内
+     * @param limit         本页最多几行，由 Service 限制过上限
+     * @param reverse       无锚点时是否从主键另一端读取
+     * @param usernameUpper 账号前缀的精确上界
+     * @param anchorUserId  最近分页锚点；不传表示从索引端点开始
+     * @return 当前页主键，按主键倒序；reverse=true 时为正序
      */
-    List<ExamUserPageVO.Item> selectPageWithRole(@Param("dto") ExamUserPageDTO dto,
-                                                 @Param("offset") long offset,
-                                                 @Param("limit") int limit,
-                                                 @Param("reverse") boolean reverse,
-                                                 @Param("usernameUpper") String usernameUpper);
+    List<Long> selectPageIdsWithRole(@Param("dto") ExamUserPageDTO dto,
+                                     @Param("offset") long offset,
+                                     @Param("limit") int limit,
+                                     @Param("reverse") boolean reverse,
+                                     @Param("usernameUpper") String usernameUpper,
+                                     @Param("anchorUserId") Long anchorUserId);
+
+    /** 名单分页第二阶段：只按当页主键回表并关联角色字典。 */
+    List<ExamUserPageVO.Item> selectPageByIdsWithRole(@Param("ids") List<Long> ids);
 
     /**
-     * 名单总数 —— 与 {@link #selectPageWithRole} 用<b>同一段 where</b>（XML 里抽成了 sql 片段），
+     * 名单总数 —— 与 {@link #selectPageIdsWithRole} 用<b>同一段 where</b>（XML 里抽成了 sql 片段），
      * 两处条件不会跑偏。
      *
      * <p>为什么不 JOIN exam_role：这里的筛选条件全部落在 {@code u} 上，

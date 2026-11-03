@@ -40,6 +40,7 @@ import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -50,6 +51,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
@@ -131,6 +133,13 @@ public class ExamUserServiceImpl implements ExamUserService {
     /** 千万级 exam_user 的无筛选精确总数缓存；写操作主动失效，并保留短 TTL 自愈。 */
     private static final String USER_TOTAL_CACHE_KEY = "survey:auth:user-total";
     private static final Duration USER_TOTAL_CACHE_TTL = Duration.ofMinutes(5);
+    private static final int PAGE_ANCHOR_BLOCK_SIZE = 100_000;
+    private static final long PAGE_ANCHOR_INITIAL_DELAY_MILLIS = 10_000L;
+    private static final long PAGE_ANCHOR_REFRESH_DELAY_MILLIS = 1_800_000L;
+    private static final String PAGE_ANCHOR_KEY = "survey:auth:user-page-anchors:v1";
+    private static final String PAGE_ANCHOR_LOCK_KEY = "survey:auth:user-page-anchors:builder-lock";
+    private static final Duration PAGE_ANCHOR_TTL = Duration.ofHours(2);
+    private static final Duration PAGE_ANCHOR_LOCK_TTL = Duration.ofMinutes(30);
 
     private final ExamUserMapper examUserMapper;
     private final ExamRoleMapper examRoleMapper;
@@ -144,6 +153,8 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     /** 逐行 Bean Validation：@Valid 是整批 fail-fast，我们要"逐行报错"，所以手动调它 */
     private final Validator validator;
+
+    private volatile List<UserPageAnchor> pageAnchors = List.of();
 
     // ==================================================================================
     //  一、用户端：答卷者自己的操作
@@ -481,11 +492,10 @@ public class ExamUserServiceImpl implements ExamUserService {
     public ExamUserPageVO page(ExamUserPageDTO dto) {
         // 1. 分页参数收口。分页插件已经不用了，page < 1、size 越界都不会有人替你纠正 ——
         //    尤其是 size，不封顶的话前端传个 999999 就能把整张表拉进内存。
-        int pageNo = (dto.getPage() == null || dto.getPage() < 1) ? 1 : dto.getPage();
+        int requestedPage = (dto.getPage() == null || dto.getPage() < 1) ? 1 : dto.getPage();
         int pageSize = (dto.getSize() == null || dto.getSize() < 1)
                 ? DEFAULT_PAGE_SIZE
                 : Math.min(dto.getSize(), MAX_PAGE_SIZE);
-        long offset = (long) (pageNo - 1) * pageSize;
         String usernameUpper = null;
         if (StringUtils.hasText(dto.getUsername())) {
             int lastIndex = dto.getUsername().offsetByCodePoints(dto.getUsername().length(), -1);
@@ -498,13 +508,31 @@ public class ExamUserServiceImpl implements ExamUserService {
 
         // 2. 先数总数。总数为 0 就直接返回空页，省掉一次注定查不到数据的查询
         long total = userTotal(dto, usernameUpper);
+        long totalPages = (total + pageSize - 1) / pageSize;
+        int pageNo = (int) Math.min(requestedPage, Math.max(1, totalPages));
+        long offset = (long) (pageNo - 1) * pageSize;
         List<ExamUserPageVO.Item> rows = List.of();
         if (total > offset) {
             int limit = (int) Math.min(pageSize, total - offset);
-            boolean reverse = offset > total / 2;
-            long queryOffset = reverse ? total - offset - limit : offset;
+            boolean filtered = hasPageFilter(dto);
+            UserPageAnchor anchor = filtered ? null : findPageAnchor(offset, total);
+            boolean reverse = anchor == null && offset > total / 2;
+            long queryOffset;
+            if (anchor != null) {
+                queryOffset = offset - currentAnchorRank(anchor, total);
+            } else {
+                queryOffset = reverse ? total - offset - limit : offset;
+            }
             String pageUpper = total <= SMALL_USER_RESULT_COUNT ? usernameUpper : null;
-            rows = examUserMapper.selectPageWithRole(dto, queryOffset, limit, reverse, pageUpper);
+            List<Long> pageIds = new ArrayList<>(examUserMapper.selectPageIdsWithRole(
+                    dto, queryOffset, limit, reverse, pageUpper,
+                    anchor == null ? null : anchor.anchorUserId()));
+            if (reverse) {
+                Collections.reverse(pageIds);
+            }
+            if (!pageIds.isEmpty()) {
+                rows = examUserMapper.selectPageByIdsWithRole(pageIds);
+            }
         }
 
         ExamUserPageVO vo = new ExamUserPageVO();
@@ -813,16 +841,17 @@ public class ExamUserServiceImpl implements ExamUserService {
     public List<Long> listIdsByCondition(ExamUserIdQueryDTO dto) {
         validateIdPage(dto);
 
-        // 1. 四个条件全空一律拒。不带条件的"筛选"等于全表，这个接口就没意义了。
+        // 1. 五个条件全空一律拒。不带条件的"筛选"等于全表，这个接口就没意义了。
         //    ⚠️ questionnaireId 必须算进"至少一个"：report 算整卷应签名单时只传问卷 id、
         //    不带姓名/市/区县，漏了这条新用法会被直接拒掉。
         boolean hasQuestionnaire = dto.getQuestionnaireId() != null;
         boolean hasRealName = StringUtils.hasText(dto.getRealName());
         boolean hasCity = StringUtils.hasText(dto.getCity());
         boolean hasCounty = StringUtils.hasText(dto.getCounty());
-        if (!hasQuestionnaire && !hasRealName && !hasCity && !hasCounty) {
+        boolean hasSchoolName = StringUtils.hasText(dto.getSchoolName());
+        if (!hasQuestionnaire && !hasRealName && !hasCity && !hasCounty && !hasSchoolName) {
             throw new BizException(ResultCode.BIZ_ERROR,
-                    "请至少填写问卷、姓名、市、区县中的一个条件");
+                    "请至少填写问卷、姓名、市、区县、学校中的一个条件");
         }
 
         // 2. 持久层分流（项目规约：单表走 MP，出 JOIN 才写 XML）：
@@ -879,9 +908,11 @@ public class ExamUserServiceImpl implements ExamUserService {
                         ExamUser::getRealName, dto.getRealName())
                 .eq(StringUtils.hasText(dto.getCity()), ExamUser::getCity, dto.getCity())
                 .eq(StringUtils.hasText(dto.getCounty()), ExamUser::getCounty, dto.getCounty())
+                .likeRight(StringUtils.hasText(dto.getSchoolName()),
+                        ExamUser::getSchoolName, dto.getSchoolName())
                 .gt(dto.getAfterId() != null, ExamUser::getId, dto.getAfterId())
                 .orderByAsc(ExamUser::getId);
-        // limit 已在 validateIdPage 中收口为最多 5000 的整数，不存在拼接注入。
+        // limit 已在 validateIdPage 中收口为最多 5001 的整数，不存在拼接注入。
         if (dto.getLimit() != null) {
             wrapper.last("LIMIT " + dto.getLimit());
         }
@@ -893,8 +924,8 @@ public class ExamUserServiceImpl implements ExamUserService {
         if (dto.getAfterId() != null && dto.getAfterId() < 0) {
             throw new BizException(ResultCode.BIZ_ERROR, "afterId 不能为负数");
         }
-        if (dto.getLimit() != null && (dto.getLimit() < 1 || dto.getLimit() > 5000)) {
-            throw new BizException(ResultCode.BIZ_ERROR, "limit 必须在 1 到 5000 之间");
+        if (dto.getLimit() != null && (dto.getLimit() < 1 || dto.getLimit() > 5001)) {
+            throw new BizException(ResultCode.BIZ_ERROR, "limit 必须在 1 到 5001 之间");
         }
     }
 
@@ -944,6 +975,97 @@ public class ExamUserServiceImpl implements ExamUserService {
             // 失效失败由 5 分钟 TTL 自愈，不能让已经成功的写入反向报错。
             log.warn("[名单总数] 缓存失效失败，等待 TTL 自愈", e);
         }
+    }
+
+    /** 每 30 分钟从主键索引重建名单锚点，完整生成后原子替换 Redis 与本地快照。 */
+    @Scheduled(initialDelay = PAGE_ANCHOR_INITIAL_DELAY_MILLIS,
+            fixedDelay = PAGE_ANCHOR_REFRESH_DELAY_MILLIS)
+    public void refreshUserPageAnchors() {
+        Boolean locked = null;
+        try {
+            locked = redis.opsForValue().setIfAbsent(
+                    PAGE_ANCHOR_LOCK_KEY, "1", PAGE_ANCHOR_LOCK_TTL);
+            if (!Boolean.TRUE.equals(locked)) {
+                loadStoredPageAnchors();
+                return;
+            }
+            long total = examUserMapper.countWithRole(new ExamUserPageDTO(), null);
+            List<UserPageAnchor> anchors = new ArrayList<>();
+            long processed = 0;
+            long blockNo = 0;
+            Long afterId = null;
+            while (processed + PAGE_ANCHOR_BLOCK_SIZE <= total) {
+                final Long boundaryId = afterId;
+                List<ExamUser> batch = examUserMapper.selectList(
+                        new LambdaQueryWrapper<ExamUser>()
+                                .select(ExamUser::getId)
+                                .lt(boundaryId != null, ExamUser::getId, boundaryId)
+                                .orderByDesc(ExamUser::getId)
+                                .last("LIMIT " + PAGE_ANCHOR_BLOCK_SIZE));
+                if (batch.size() < PAGE_ANCHOR_BLOCK_SIZE) {
+                    break;
+                }
+                Long anchorUserId = batch.getLast().getId();
+                anchors.add(new UserPageAnchor(
+                        blockNo, PAGE_ANCHOR_BLOCK_SIZE, anchorUserId, total));
+                processed += PAGE_ANCHOR_BLOCK_SIZE;
+                blockNo++;
+                afterId = anchorUserId;
+            }
+            redis.opsForValue().set(PAGE_ANCHOR_KEY,
+                    objectMapper.writeValueAsString(anchors), PAGE_ANCHOR_TTL);
+            pageAnchors = List.copyOf(anchors);
+        } catch (Exception e) {
+            log.warn("[名单分页] 后台刷新锚点失败，继续使用旧锚点", e);
+            loadStoredPageAnchors();
+        } finally {
+            if (Boolean.TRUE.equals(locked)) {
+                try {
+                    redis.delete(PAGE_ANCHOR_LOCK_KEY);
+                } catch (RuntimeException e) {
+                    log.warn("[名单分页] 释放锚点构建锁失败，等待 TTL 自愈", e);
+                }
+            }
+        }
+    }
+
+    private void loadStoredPageAnchors() {
+        try {
+            String json = redis.opsForValue().get(PAGE_ANCHOR_KEY);
+            if (json != null) {
+                pageAnchors = objectMapper.readValue(
+                        json, objectMapper.getTypeFactory().constructCollectionType(
+                                List.class, UserPageAnchor.class));
+            }
+        } catch (Exception e) {
+            log.warn("[名单分页] 读取锚点失败，使用两阶段索引降级", e);
+        }
+    }
+
+    private UserPageAnchor findPageAnchor(long offset, long total) {
+        List<UserPageAnchor> anchors = pageAnchors;
+        if (anchors.isEmpty()) {
+            loadStoredPageAnchors();
+            anchors = pageAnchors;
+        }
+        UserPageAnchor selected = null;
+        for (UserPageAnchor anchor : anchors) {
+            long rank = currentAnchorRank(anchor, total);
+            if (rank > offset) {
+                break;
+            }
+            selected = anchor;
+        }
+        return selected;
+    }
+
+    private long currentAnchorRank(UserPageAnchor anchor, long total) {
+        long snapshotRank = (anchor.blockNo() + 1) * anchor.blockSize() - 1;
+        return Math.max(0, snapshotRank + total - anchor.snapshotTotal());
+    }
+
+    private record UserPageAnchor(long blockNo, int blockSize,
+                                  long anchorUserId, long snapshotTotal) {
     }
 
     @Override

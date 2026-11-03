@@ -39,7 +39,7 @@ public class ExamUserPageVO {
      * 密码列（哪怕是哈希）出现在这里就是安全事故。
      *
      * <p>⚠️ {@code @NoArgsConstructor} 不能删：XML 里那条 JOIN 查询
-     * （{@code ExamUserMapper.selectPageWithRole}）由 MyBatis 反射建对象，
+     * （{@code ExamUserMapper.selectPageByIdsWithRole}）由 MyBatis 反射建对象，
      * 只有全参构造器会直接抛 "no suitable constructor found"。
      */
     @Data

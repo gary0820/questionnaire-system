@@ -147,8 +147,9 @@ class AdminAnswerServiceImplTest {
         @SuppressWarnings("unchecked")
         ArgumentCaptor<LambdaQueryWrapper<Answer>> wrapper =
                 ArgumentCaptor.forClass(LambdaQueryWrapper.class);
-        verify(mapper).selectList(wrapper.capture());
-        assertTrue(wrapper.getValue().getSqlSegment().contains("ORDER BY create_time ASC,id ASC"));
+        verify(mapper, times(2)).selectList(wrapper.capture());
+        assertTrue(wrapper.getAllValues().get(0).getSqlSegment()
+                .contains("ORDER BY create_time ASC,id ASC"));
         assertEquals(2L, result.getRows().getFirst().getId());
         assertEquals(1L, result.getRows().getLast().getId());
     }
@@ -197,7 +198,7 @@ class AdminAnswerServiceImplTest {
     private void stubPage(List<Answer> records, long total) {
         when(mapper.selectCount(any())).thenReturn(total);
         if (total > 0) {
-            when(mapper.selectList(any())).thenReturn(records);
+            when(mapper.selectList(any())).thenReturn(records, records);
         }
     }
 

@@ -35,3 +35,12 @@ export function fileTimestamp (date = new Date()) {
     + pad(date.getMinutes())
     + pad(date.getSeconds())
 }
+
+/** 使用浏览器原生下载处理大文件，避免 axios 把整个 ZIP 读进页面内存。 */
+export function triggerUrlDownload (url) {
+  const link = document.createElement('a')
+  link.href = url
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}

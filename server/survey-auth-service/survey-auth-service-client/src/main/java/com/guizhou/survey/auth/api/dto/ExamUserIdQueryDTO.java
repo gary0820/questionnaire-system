@@ -26,6 +26,10 @@ public class ExamUserIdQueryDTO {
     @Schema(description = "区县，精确匹配（下拉选，值固定）", example = "云岩区")
     private String county;
 
+    /** 学校名称前缀；管理端按学校查询时在 auth 侧完成筛选，避免跨服务搬回全量用户。 */
+    @Schema(description = "学校名称前缀；空白 = 不限", example = "贵阳市第一中学")
+    private String schoolName;
+
     /**
      * 问卷 id。传了它，结果只包含「这套卷的应签人」：
      * {@code status = 1} 且角色在 {@code exam_role_questionnaire} 里挂到这套卷。
@@ -44,7 +48,7 @@ public class ExamUserIdQueryDTO {
     @Schema(description = "可选游标：只返回 id 大于该值的记录", example = "1000000000000000000")
     private Long afterId;
 
-    /** 单批最大 5000；为空表示不启用分页，保持旧接口兼容。 */
-    @Schema(description = "可选单批条数，最多 5000；为空时不分页", example = "1000")
+    /** 单批最大 5001（多取一条用于判断是否超过管理端 5000 人上限）；为空时不分页。 */
+    @Schema(description = "可选单批条数，最多 5001；为空时不分页", example = "1000")
     private Integer limit;
 }

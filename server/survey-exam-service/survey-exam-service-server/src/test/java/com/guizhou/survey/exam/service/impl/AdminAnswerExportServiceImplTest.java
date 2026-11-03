@@ -2,7 +2,6 @@ package com.guizhou.survey.exam.service.impl;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
@@ -10,8 +9,8 @@ import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
-import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
-import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
+import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
+import com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
@@ -20,6 +19,7 @@ import com.guizhou.survey.exam.support.AnswerXlsxRenderer;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,15 +27,18 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -66,27 +69,26 @@ class AdminAnswerExportServiceImplTest {
     }
 
     @Test
-    void exportsSubmittedRecordsWithoutPageSizeLimit() throws Exception {
-        Page<Answer> page = new Page<>();
-        page.setRecords(List.of(answer(1L, 10L)));
-        when(answerMapper.selectPage(any(Page.class), any())).thenReturn(page);
+    void exportsSubmittedRecordsAsZipEntry() throws Exception {
+        Answer answer = answer(1L, 10L);
+        when(answerMapper.selectCount(any())).thenReturn(1L);
+        when(answerMapper.selectList(any())).thenReturn(List.of(answer));
         when(authUserClient.listByIds(List.of(10L))).thenReturn(Result.ok(List.of(
                 new UserBriefVO(10L, "student", "张伟", "学校", "市", "区县"))));
-        QuestionnairePaperDTO paper = new QuestionnairePaperDTO();
-        paper.setName("小学学生问卷");
-        paper.setQuestions(List.of());
-        when(questionClient.paper(1)).thenReturn(Result.ok(paper));
+        when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "小学学生问卷")));
 
-        AnswerPageRequestDTO query = new AnswerPageRequestDTO();
+        AnswerExportRequestDTO query = new AnswerExportRequestDTO();
         query.setQuestionnaireId(1);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        service.exportSubmittedWorkbook(query, output);
+        service.exportSubmittedPackage(query, output, (processed, total) -> { });
 
-        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
+        Map<String, byte[]> entries = unzip(output.toByteArray());
+        assertEquals(1, entries.size());
+        try (XSSFWorkbook workbook = new XSSFWorkbook(
+                new ByteArrayInputStream(entries.values().iterator().next()))) {
             var sheet = workbook.getSheetAt(0);
             assertEquals("student", sheet.getRow(1).getCell(0).getStringCellValue());
             assertEquals("小学学生问卷", sheet.getRow(1).getCell(5).getStringCellValue());
-            assertEquals(2, sheet.getPhysicalNumberOfRows());
         }
     }
 
@@ -100,30 +102,26 @@ class AdminAnswerExportServiceImplTest {
                 new UserBriefVO(20L, "missing", "李静", "学校", "市", "区县"))));
         when(questionClient.names(List.of(5))).thenReturn(Result.ok(List.of()));
 
-        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        UnsubmittedExportRequestDTO query = new UnsubmittedExportRequestDTO();
         query.setQuestionnaireIds(List.of(5));
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        service.exportUnsubmittedWorkbook(query, output);
+        service.exportUnsubmittedPackage(query, output, (processed, total) -> { });
 
-        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
-            var sheet = workbook.getSheetAt(0);
-            assertEquals("未答卷人员", sheet.getSheetName());
-            assertEquals("missing", sheet.getRow(1).getCell(1).getStringCellValue());
+        Map<String, byte[]> entries = unzip(output.toByteArray());
+        try (XSSFWorkbook workbook = new XSSFWorkbook(
+                new ByteArrayInputStream(entries.values().iterator().next()))) {
+            assertEquals("missing", workbook.getSheetAt(0).getRow(1).getCell(1).getStringCellValue());
         }
     }
 
     @Test
-    void exportsOneWorkbookSheetPerQuestionnaire() throws Exception {
+    void exportsOneWorkbookPerQuestionnaire() throws Exception {
         Answer student = answer(1L, 10L);
         Answer teacher = answer(2L, 20L);
         teacher.setQuestionnaireId(5);
-        when(answerMapper.selectList(any())).thenReturn(List.of(student, teacher));
-
-        Page<Answer> studentPage = new Page<>();
-        studentPage.setRecords(List.of(student));
-        Page<Answer> teacherPage = new Page<>();
-        teacherPage.setRecords(List.of(teacher));
-        when(answerMapper.selectPage(any(Page.class), any())).thenReturn(studentPage, teacherPage);
+        when(answerMapper.selectCount(any())).thenReturn(1L);
+        when(answerMapper.selectList(any())).thenReturn(
+                List.of(student, teacher), List.of(student), List.of(teacher));
         when(authUserClient.listByIds(List.of(10L))).thenReturn(Result.ok(List.of(
                 new UserBriefVO(10L, "student", "学生", "学校", "市", "区县"))));
         when(authUserClient.listByIds(List.of(20L))).thenReturn(Result.ok(List.of(
@@ -132,13 +130,24 @@ class AdminAnswerExportServiceImplTest {
         when(questionClient.paper(5)).thenReturn(Result.ok(paper(5, "小学数学教师问卷")));
 
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        service.exportSubmittedWorkbook(new AnswerPageRequestDTO(), output);
+        service.exportSubmittedPackage(
+                new AnswerExportRequestDTO(), output, (processed, total) -> { });
 
-        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
-            assertEquals(2, workbook.getNumberOfSheets());
-            assertEquals("小学学生问卷", workbook.getSheetName(0));
-            assertEquals("小学数学教师问卷", workbook.getSheetName(1));
+        Map<String, byte[]> entries = unzip(output.toByteArray());
+        assertTrue(entries.keySet().stream().anyMatch(name -> name.contains("小学学生问卷")));
+        assertTrue(entries.keySet().stream().anyMatch(name -> name.contains("小学数学教师问卷")));
+    }
+
+    private Map<String, byte[]> unzip(byte[] bytes) throws Exception {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                entries.put(entry.getName(), zip.readAllBytes());
+                zip.closeEntry();
+            }
         }
+        return entries;
     }
 
     private Answer answer(long id, long userId) {

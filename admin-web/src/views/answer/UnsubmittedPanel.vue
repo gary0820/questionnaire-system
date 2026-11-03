@@ -41,7 +41,7 @@
             :loading="exporting"
             :disabled="!applied || loading"
             @click="exportUnsubmitted"
-          >导出未答卷人员</el-button>
+          >{{ exportButtonText }}</el-button>
         </div>
       </template>
 
@@ -72,9 +72,14 @@
 import QueryBar from '@/components/base/QueryBar.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import AreaCascader from '@/components/biz/AreaCascader.vue'
-import { getUnsubmittedPage, exportUnsubmittedExcel } from '@/api/answer'
+import {
+  getUnsubmittedPage,
+  createUnsubmittedExportTask,
+  getAnswerExportTask,
+  answerExportDownloadUrl
+} from '@/api/answer'
 import { AREA_OPTIONS } from '@/utils/areas'
-import { fileTimestamp, saveBlob } from '@/utils/download'
+import { triggerUrlDownload } from '@/utils/download'
 
 export default {
   name: 'UnsubmittedPanel',
@@ -89,6 +94,8 @@ export default {
     return {
       loading: false,
       exporting: false,
+      exportPercent: null,
+      exportStatus: null,
       searched: false,
       initialized: false,
       page: 1,
@@ -98,6 +105,14 @@ export default {
       query: { questionnaireId: null, city: '', county: '', realName: '', schoolName: '' },
       applied: null,
       areas: AREA_OPTIONS
+    }
+  },
+
+  computed: {
+    exportButtonText () {
+      if (!this.exporting) return '导出未答卷人员'
+      if (this.exportStatus === 'QUEUED') return '任务排队中'
+      return this.exportPercent === null ? '生成中' : `生成中 ${this.exportPercent}%`
     }
   },
 
@@ -156,19 +171,40 @@ export default {
     async exportUnsubmitted () {
       if (!this.applied) return
       this.exporting = true
+      this.exportPercent = null
+      this.exportStatus = 'QUEUED'
       try {
-        const blob = await exportUnsubmittedExcel(this.appliedParams())
-        const stamp = fileTimestamp()
-        const ids = this.applied.questionnaireIds
-        const questionnaire = ids.length === 1
-          ? this.questionnaires.find(item => item.id === ids[0])
-          : null
-        const name = questionnaire ? questionnaire.name : '全部问卷'
-        await saveBlob(blob, `未答卷人员_${name}_${stamp}.xlsx`)
+        const task = await createUnsubmittedExportTask(this.appliedParams())
+        await this.waitForExport(task.taskId)
       } catch (error) {
         this.$message.error(error.message || '导出未答卷人员失败')
       } finally {
         this.exporting = false
+        this.exportPercent = null
+        this.exportStatus = null
+      }
+    },
+
+    async waitForExport (taskId) {
+      this._exportPolling = true
+      while (this._exportPolling) {
+        const task = await getAnswerExportTask(taskId)
+        this.exportStatus = task.status
+        if (task.progressPercent !== null && task.progressPercent !== undefined) {
+          this.exportPercent = task.progressPercent
+        }
+        if (task.status === 'SUCCEEDED') {
+          triggerUrlDownload(answerExportDownloadUrl(task.downloadToken))
+          this.$message.success('导出文件已生成，正在下载')
+          return
+        }
+        if (task.status === 'FAILED') {
+          throw new Error(task.errorMessage || '导出生成失败')
+        }
+        if (task.status === 'EXPIRED') {
+          throw new Error('导出任务已过期，请重新提交')
+        }
+        await new Promise(resolve => window.setTimeout(resolve, 2000))
       }
     },
 
@@ -222,6 +258,10 @@ export default {
         }
       }
     }
+  },
+
+  beforeDestroy () {
+    this._exportPolling = false
   }
 }
 </script>

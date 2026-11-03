@@ -123,12 +123,13 @@ class ExamUserServiceImplTest {
         dto.setPage(1);
         dto.setSize(999_999);
         when(examUserMapper.countWithRole(any(), any())).thenReturn(1_000_000L);
-        when(examUserMapper.selectPageWithRole(any(), anyLong(), eq(200), anyBoolean(), any()))
+        when(examUserMapper.selectPageIdsWithRole(any(), anyLong(), eq(200), anyBoolean(), any(), any()))
                 .thenReturn(List.of());
 
         service.page(dto);
 
-        verify(examUserMapper).selectPageWithRole(any(), eq(0L), eq(200), eq(false), any());
+        verify(examUserMapper).selectPageIdsWithRole(
+                any(), eq(0L), eq(200), eq(false), any(), any());
     }
 
     @Test
@@ -136,12 +137,13 @@ class ExamUserServiceImplTest {
         ExamUserPageDTO dto = new ExamUserPageDTO();
         dto.setSize(null);
         when(examUserMapper.countWithRole(any(), any())).thenReturn(1_000_000L);
-        when(examUserMapper.selectPageWithRole(any(), anyLong(), eq(20), anyBoolean(), any()))
+        when(examUserMapper.selectPageIdsWithRole(any(), anyLong(), eq(20), anyBoolean(), any(), any()))
                 .thenReturn(List.of());
 
         service.page(dto);
 
-        verify(examUserMapper).selectPageWithRole(any(), eq(0L), eq(20), eq(false), any());
+        verify(examUserMapper).selectPageIdsWithRole(
+                any(), eq(0L), eq(20), eq(false), any(), any());
     }
 
     @Test
@@ -153,13 +155,14 @@ class ExamUserServiceImplTest {
         assertEquals(0L, service.page(dto).getTotal());
 
         verify(examUserMapper, never())
-                .selectPageWithRole(any(), anyLong(), any(Integer.class), anyBoolean(), any());
+                .selectPageIdsWithRole(any(), anyLong(), any(Integer.class),
+                        anyBoolean(), any(), any());
     }
 
     @Test
     void page_usesCachedUserTotalWhenNoFilters() {
         when(valueOperations.get("survey:auth:user-total")).thenReturn("10000019");
-        when(examUserMapper.selectPageWithRole(any(), eq(0L), eq(20), eq(false), any()))
+        when(examUserMapper.selectPageIdsWithRole(any(), eq(0L), eq(20), eq(false), any(), any()))
                 .thenReturn(List.of());
 
         ExamUserPageDTO dto = new ExamUserPageDTO();
@@ -175,12 +178,13 @@ class ExamUserServiceImplTest {
         dto.setPage(3);
         dto.setSize(10);
         when(examUserMapper.countWithRole(any(), any())).thenReturn(30L);
-        when(examUserMapper.selectPageWithRole(any(), eq(0L), eq(10), eq(true), any()))
+        when(examUserMapper.selectPageIdsWithRole(any(), eq(0L), eq(10), eq(true), any(), any()))
                 .thenReturn(List.of());
 
         service.page(dto);
 
-        verify(examUserMapper).selectPageWithRole(any(), eq(0L), eq(10), eq(true), any());
+        verify(examUserMapper).selectPageIdsWithRole(
+                any(), eq(0L), eq(10), eq(true), any(), any());
     }
 
     @Test
@@ -188,7 +192,7 @@ class ExamUserServiceImplTest {
         ExamUserPageDTO dto = new ExamUserPageDTO();
         dto.setUsername("user01");
         when(examUserMapper.countWithRole(any(), any())).thenReturn(1L);
-        when(examUserMapper.selectPageWithRole(any(), eq(0L), eq(1), eq(false), any()))
+        when(examUserMapper.selectPageIdsWithRole(any(), eq(0L), eq(1), eq(false), any(), any()))
                 .thenReturn(List.of());
 
         service.page(dto);
@@ -196,7 +200,8 @@ class ExamUserServiceImplTest {
         ArgumentCaptor<String> upper = ArgumentCaptor.forClass(String.class);
         verify(examUserMapper).countWithRole(eq(dto), upper.capture());
         assertEquals("user02", upper.getValue());
-        verify(examUserMapper).selectPageWithRole(eq(dto), eq(0L), eq(1), eq(false), eq("user02"));
+        verify(examUserMapper).selectPageIdsWithRole(
+                eq(dto), eq(0L), eq(1), eq(false), eq("user02"), any());
     }
 
     @Test
@@ -204,12 +209,12 @@ class ExamUserServiceImplTest {
         // 内部接口也必须收口，不能让调用方一次拉回整张千万级名单。
         ExamUserIdQueryDTO dto = new ExamUserIdQueryDTO();
         dto.setRealName("孙");
-        dto.setLimit(5001);
+        dto.setLimit(5002);
 
         BizException ex = assertThrows(BizException.class,
                 () -> service.listIdsByCondition(dto));
 
-        assertTrue(ex.getMessage().contains("1 到 5000"));
+        assertTrue(ex.getMessage().contains("1 到 5001"));
         verify(examUserMapper, never()).selectList(any());
     }
 

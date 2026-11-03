@@ -60,6 +60,8 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
             "/api/auth/logout",
             "/api/exam/login",
             "/api/exam/logout",
+            // 下载接口使用一次任务状态接口签发的短期随机票据，不接收登录 token。
+            "/api/exam/answer/export/download",
             // 登录页要先渲染级联选择器，学生才点得到登录按钮。
             // 里面只有问卷 id 和名称，不含任何学生数据。
             "/api/exam/questionnaires");

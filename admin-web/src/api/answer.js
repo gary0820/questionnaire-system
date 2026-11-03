@@ -29,29 +29,22 @@ export function getAnswerDetail (id) {
     return request.get(`/exam/answer/${id}`)
 }
 
-/**
- * 导出当前筛选条件下的全部已答卷 Excel。
- * @param {{userId?:number,realName?:string,schoolName?:string,city?:string,county?:string,questionnaireId?:number}} params
- * @returns {Promise<Blob>}
- */
-export function exportAnswerExcel (params) {
-    return request.get('/exam/answer/export/xlsx', {
-      params,
-      responseType: 'blob',
-      timeout: 120000
-    })
+/** 创建已答卷异步导出任务。 */
+export function createAnswerExportTask (data) {
+  return request.post('/exam/answer/export/tasks', data)
 }
 
-/**
- * 导出当前筛选条件下的全部未答卷人员 Excel。
- * @param {{questionnaireIds:number[],city?:string,county?:string,realName?:string,schoolName?:string}} params
- * @returns {Promise<Blob>}
- */
-export function exportUnsubmittedExcel (params) {
-    return request.get('/exam/answer/unsubmitted/export/xlsx', {
-      params,
-      paramsSerializer: { indexes: null },
-      responseType: 'blob',
-      timeout: 120000
-    })
+/** 创建未答卷人员异步导出任务。 */
+export function createUnsubmittedExportTask (data) {
+  return request.post('/exam/answer/unsubmitted/export/tasks', data)
+}
+
+/** 查询导出任务进度。 */
+export function getAnswerExportTask (taskId) {
+  return request.get(`/exam/answer/export/tasks/${encodeURIComponent(taskId)}`)
+}
+
+/** 票据下载地址；不把登录 token 拼进 URL。 */
+export function answerExportDownloadUrl (token) {
+  return `/api/exam/answer/export/download?token=${encodeURIComponent(token)}`
 }

@@ -13,11 +13,15 @@
 -- exam 调 question 服务获取题卷，不在 exam 数据库执行 SQL。
 -- INSERT 默认注释，防止整文件执行时新增示例答卷。
 --
--- 深分页优化（2026-11-03，answer 约 5000 万行）：
---   新增 idx_create_time_id(create_time, id)，全局答卷第一页 8796 ms -> 5.19 ms；
---   最后一页原 OFFSET 50000000 为 71637 ms；从时间正序端读取约 8 ms。
---   无筛选 COUNT(*) 仍约 4 秒，接口层启动预热并每 5 分钟后台刷新，缓存保留 10 分钟。
---   管理员前端经 8091 -> 8190 -> exam：答卷首屏 46 ms、最后一页 85 ms。
+-- 深分页优化（2026-11-03，answer 50000010 行）：
+--   不新增表、不改字段、不新增冗余索引；继续使用 idx_create_time_id。
+--   Redis 每 10 万行保存一个 (create_time,id) 稀疏锚点，全局和每份问卷分别维护。
+--   任意页码先定位最近锚点，使真实 OFFSET 最多 10 万；先从覆盖索引取当页 ID，
+--   再按最多 200 个主键回表，避免优化器扫描整表后 filesort。
+--   实测直连 exam：第 2500001 页 42 ms，第 3750001 页 35 ms，
+--   最后一页 5000001 为 24 ms；只筛问卷 1 时预热后约 0.6 秒。
+--   无筛选 COUNT(*) 仍约 4 秒，启动预热并每 5 分钟刷新，Redis TTL 10 分钟。
+--   导出改为异步任务和 (create_time,id) 键集游标，不再递增 OFFSET。
 -- ============================================================================
 
 USE survey_exam;
@@ -56,7 +60,7 @@ INSERT INTO answer (
 -- ============================================================================
 -- 2. 管理端答卷记录：分页 COUNT
 -- 来源：AdminAnswerServiceImpl.page
--- MyBatis-Plus 分页插件生成的 COUNT SQL。
+-- MyBatis-Plus selectCount 生成的 COUNT SQL。
 --
 -- 下面是无业务筛选、同时带 userId 和 questionnaireId 的示例。
 -- matchedUserIds 非空时，再追加 AND user_id IN (...)。
@@ -88,8 +92,8 @@ FROM answer;
 -- 3. 管理端答卷记录：分页列表
 -- 来源：AdminAnswerServiceImpl.page
 --
--- 只取列表需要的 4 列，不读 answers 大字段。
--- LIMIT/OFFSET 来自 page 和 size；size 最大 200。
+-- 第一阶段只取 id；第二阶段按 id IN (...) 取列表需要的 4 列，不读 answers 大字段。
+-- page/size 的 size 最大 200；page 超过总页数时收敛到最后一页。
 -- ============================================================================
 
 EXPLAIN ANALYZE
@@ -157,6 +161,27 @@ ORDER BY
   create_time DESC,
   id DESC
 LIMIT 10 OFFSET 0;
+
+-- 中后段任意页：Redis 锚点保存块末尾边界，真实 OFFSET 不超过 100000。
+-- 示例 block_no=24，锚点对应排名 2499999。
+EXPLAIN ANALYZE
+SELECT id
+FROM answer
+WHERE create_time < '2025-11-02 22:00:21'
+   OR (create_time = '2025-11-02 22:00:21'
+       AND id <= 9100000000025000000)
+ORDER BY create_time DESC, id DESC
+LIMIT 10 OFFSET 99990;
+
+-- 第二阶段只回表 10 行：
+EXPLAIN ANALYZE
+SELECT id, user_id, questionnaire_id, create_time
+FROM answer
+WHERE id IN (
+  9100000000025000001,
+  9100000000025000002
+)
+ORDER BY create_time DESC, id DESC;
 
 -- 最后一页：从 create_time 正序端读取，再在应用内反转为本页倒序。
 -- idx_create_time_id 同时覆盖 create_time 和 id，避免全局 filesort。
@@ -265,11 +290,11 @@ WHERE user_id IN (
 GROUP BY questionnaire_id;
 
 -- ============================================================================
--- 8. 导出：按问卷分批读取已答卷
--- 来源：AdminAnswerExportServiceImpl.writeSubmittedSheetRows
+-- 8. 导出：按问卷使用键集游标读取已答卷
+-- 来源：AdminAnswerExportServiceImpl.writeSubmittedWorkbook
 --
--- Page(..., 500, false) 明确关闭总数查询，所以不产生 COUNT SQL。
--- 这里包含 answers 大字段。
+-- 异步任务冻结 cutoff，之后按 (create_time,id) 向前翻页，永远不出现递增 OFFSET。
+-- 每批 500 行；这里包含 answers 大字段，仅在写出当前批次时回表。
 -- ============================================================================
 
 EXPLAIN ANALYZE
@@ -281,12 +306,13 @@ SELECT
   create_time
 FROM answer
 WHERE questionnaire_id = 10
+  AND create_time <= '2026-11-03 09:00:00'
 ORDER BY
   create_time DESC,
   id DESC
-LIMIT 500 OFFSET 0;
+LIMIT 500;
 
--- 带 userId / matchedUserIds 的导出页：
+-- 下一批使用上一批最后一行作为游标：
 EXPLAIN ANALYZE
 SELECT
   id,
@@ -301,10 +327,16 @@ WHERE user_id IN (
   1000000000000000814
 )
   AND questionnaire_id = 10
+  AND create_time <= '2026-11-03 09:00:00'
+  AND (
+    create_time < '2026-11-02 22:04:02'
+    OR (create_time = '2026-11-02 22:04:02'
+        AND id < 9100000000048355200)
+  )
 ORDER BY
   create_time DESC,
   id DESC
-LIMIT 500 OFFSET 0;
+LIMIT 500;
 
 -- ============================================================================
 -- 9. 参与人数统计：整卷，不按地区筛用户

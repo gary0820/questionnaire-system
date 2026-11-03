@@ -74,8 +74,11 @@
 --
 -- 深分页优化（2026-11-03，exam_user 约 991 万行）：
 --   完整账号前缀改走 uk_username 的精确上下界，分页 5874 ms -> 0.359 ms；
---   名单最后一页按主键倒序 2167 ms；改为从主键正序另一端读取后反向展示 0.053 ms。
---   管理员前端经 8091 -> 8190 -> auth：名单首屏 84 ms、最后一页 41 ms、账号前缀 54 ms。
+--   Redis 每 10 万行保存一个 id 稀疏锚点，不新增表、不改表。
+--   分页第一阶段只取当前页 id，第二阶段按 id IN (...) 回表并 LEFT JOIN role。
+--   实测直连 auth：第 1 页 48 ms、第 250001 页 26 ms、
+--   第 375001 页 49 ms、最后一页 500001 为 25 ms。
+--   管理员前端经 8091 -> 8190 -> auth：名单首尾页和随机跳页均在百毫秒内。
 -- ============================================================================
 
 USE survey_auth;
@@ -386,122 +389,59 @@ FROM exam_user AS u;
 
 -- ============================================================================
 -- 8. 管理员名单分页
--- 来源：ExamUserMapper.xml selectPageWithRole
+-- 来源：ExamUserMapper.xml selectPageIdsWithRole / selectPageByIdsWithRole
 --
--- 完整筛选条件版本。offset=(page-1)*size，size 由 Service 限制为最大 200。
--- 删除不参与本次请求的可选条件即可得到其他组合。
--- 优化：先在派生表中完成过滤、排序和 LIMIT，再关联 7 行角色字典。
--- 优化前无筛选第一页会哈希整张 1000 万用户表，实测约 9522 ms；
--- 优化后只对主键倒序读取 20 行，再补角色名，实测约 0.95 ms。
+-- 第一阶段只从 exam_user 取 id，Redis 锚点保证真实 OFFSET 最多 10 万；
+-- 第二阶段仅回表当前页最多 200 行并关联 7 行角色字典。
+-- size 由 Service 限制为最大 200，page 超过总页数时收敛到最后一页。
 -- ============================================================================
 
 EXPLAIN ANALYZE
-SELECT p.id,
-       p.username,
-       p.real_name,
-       p.school_name,
-       p.city,
-       p.county,
-       p.grade,
-       p.role_id,
-       r.code AS role_code,
-       r.name AS role_name,
-       p.status,
-       p.create_time
-FROM (
-  SELECT u.id,
-         u.username,
-         u.real_name,
-         u.school_name,
-         u.city,
-         u.county,
-         u.grade,
-         u.role_id,
-         u.status,
-         u.create_time
-  FROM exam_user AS u
-  WHERE u.city = '贵阳市'
-    AND u.county = '云岩区'
-    AND u.role_id = 1
-    AND (
-      u.username LIKE CONCAT('孙', '%')
-      OR u.real_name LIKE CONCAT('孙', '%')
-    )
-    AND u.school_name LIKE CONCAT('观山湖', '%')
-    AND u.status = 1
-  ORDER BY u.id DESC
-  LIMIT 20 OFFSET 0
-) AS p
-LEFT JOIN exam_role AS r
-  ON r.id = p.role_id
-ORDER BY p.id DESC;
+SELECT u.id
+FROM exam_user AS u
+WHERE u.city = '贵阳市'
+  AND u.county = '云岩区'
+  AND u.role_id = 1
+  AND (
+    u.username LIKE CONCAT('孙', '%')
+    OR u.real_name LIKE CONCAT('孙', '%')
+  )
+  AND u.school_name LIKE CONCAT('观山湖', '%')
+  AND u.status = 1
+ORDER BY u.id DESC
+LIMIT 20 OFFSET 0;
 
 -- 无筛选的第一页。
 EXPLAIN ANALYZE
-SELECT p.id,
-       p.username,
-       p.real_name,
-       p.school_name,
-       p.city,
-       p.county,
-       p.grade,
-       p.role_id,
-       r.code AS role_code,
-       r.name AS role_name,
-       p.status,
-       p.create_time
-FROM (
-  SELECT u.id,
-         u.username,
-         u.real_name,
-         u.school_name,
-         u.city,
-         u.county,
-         u.grade,
-         u.role_id,
-         u.status,
-         u.create_time
-  FROM exam_user AS u
-  ORDER BY u.id DESC
-  LIMIT 20 OFFSET 0
-) AS p
-LEFT JOIN exam_role AS r
-  ON r.id = p.role_id
-ORDER BY p.id DESC;
+SELECT u.id
+FROM exam_user AS u
+ORDER BY u.id DESC
+LIMIT 20 OFFSET 0;
 
--- 后半段页码从主键正序端读取，再在外层按 id 倒序展示。
--- 最后一页的原写法 OFFSET 10000009 约 2167 ms；下面反向读取约 53 us。
+-- 无锚点降级时才从主键正序端读取；正常深页使用 Redis 稀疏锚点。
 EXPLAIN ANALYZE
-SELECT p.id,
-       p.username,
-       p.real_name,
-       p.school_name,
-       p.city,
-       p.county,
-       p.grade,
-       p.role_id,
+SELECT u.id
+FROM exam_user AS u
+ORDER BY u.id ASC
+LIMIT 10 OFFSET 0;
+
+EXPLAIN ANALYZE
+SELECT u.id,
+       u.username,
+       u.real_name,
+       u.school_name,
+       u.city,
+       u.county,
+       u.grade,
+       u.role_id,
        r.code AS role_code,
        r.name AS role_name,
-       p.status,
-       p.create_time
-FROM (
-  SELECT u.id,
-         u.username,
-         u.real_name,
-         u.school_name,
-         u.city,
-         u.county,
-         u.grade,
-         u.role_id,
-         u.status,
-         u.create_time
-  FROM exam_user AS u
-  ORDER BY u.id ASC
-  LIMIT 10 OFFSET 0
-) AS p
-LEFT JOIN exam_role AS r
-  ON r.id = p.role_id
-ORDER BY p.id DESC;
+       u.status,
+       u.create_time
+FROM exam_user AS u
+LEFT JOIN exam_role AS r ON r.id = u.role_id
+WHERE u.id IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
+ORDER BY u.id DESC;
 
 -- ============================================================================
 -- 9. 管理员新增用户：账号查重 + 插入

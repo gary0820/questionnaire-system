@@ -58,19 +58,19 @@ class AdminAnswerQuerySupportTest {
     }
 
     @Test
-    void filtersSubmittedCandidatesByPartialSchoolNameIgnoringCaseAndWhitespace() {
-        Answer answer10 = answer(10L);
-        Answer answer20 = answer(20L);
-        when(answerMapper.selectList(any())).thenReturn(List.of(answer10, answer20));
-        when(authUserClient.listByIds(List.of(10L, 20L))).thenReturn(Result.ok(List.of(
-                new UserBriefVO(10L, "a10", "张三", "GuiYang No.1 Middle School", "市", "区"),
-                new UserBriefVO(20L, "a20", "李四", "第二小学", "市", "区"))));
+    void delegatesSchoolFilterToAuthAndBoundsCandidateCount() {
+        when(authUserClient.listIdsByCondition(any())).thenReturn(Result.ok(List.of(10L)));
 
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setQuestionnaireId(1);
         query.setSchoolName("  guiyang  ");
 
         assertEquals(List.of(10L), support().matchedSubmittedUserIds(query));
+        ArgumentCaptor<ExamUserIdQueryDTO> captor = ArgumentCaptor.forClass(ExamUserIdQueryDTO.class);
+        org.mockito.Mockito.verify(authUserClient).listIdsByCondition(captor.capture());
+        assertEquals("guiyang", captor.getValue().getSchoolName());
+        assertEquals(1, captor.getValue().getQuestionnaireId());
+        assertEquals(5001, captor.getValue().getLimit());
     }
 
     @Test

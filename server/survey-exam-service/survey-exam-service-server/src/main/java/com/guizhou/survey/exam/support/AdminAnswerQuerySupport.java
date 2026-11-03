@@ -36,6 +36,7 @@ import java.util.stream.Collectors;
 public class AdminAnswerQuerySupport {
     private static final int USER_BATCH_SIZE = 1000;
     private static final int USER_PAGE_SIZE = 5000;
+    private static final int MAX_FILTERED_USER_COUNT = 5000;
 
     private final AnswerMapper answerMapper;
     private final AuthUserClient authUserClient;
@@ -47,30 +48,26 @@ public class AdminAnswerQuerySupport {
     public List<Long> matchedSubmittedUserIds(AnswerPageRequestDTO query) {
         boolean hasProfileFilter = StringUtils.hasText(query.getRealName())
                 || StringUtils.hasText(query.getCity())
-                || StringUtils.hasText(query.getCounty());
-        boolean hasSchoolFilter = StringUtils.hasText(query.getSchoolName());
-        if (!hasProfileFilter && !hasSchoolFilter) {
+                || StringUtils.hasText(query.getCounty())
+                || StringUtils.hasText(query.getSchoolName());
+        if (!hasProfileFilter) {
             return null;
         }
 
-        List<Long> candidates = null;
-        if (hasProfileFilter) {
-            ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
-            userQuery.setRealName(normalize(query.getRealName()));
-            userQuery.setCity(normalize(query.getCity()));
-            userQuery.setCounty(normalize(query.getCounty()));
-            candidates = authUserClient.listIdsByCondition(userQuery).orThrow();
-            if (candidates.isEmpty()) {
-                return List.of();
-            }
+        ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
+        userQuery.setRealName(normalize(query.getRealName()));
+        userQuery.setCity(normalize(query.getCity()));
+        userQuery.setCounty(normalize(query.getCounty()));
+        userQuery.setSchoolName(normalize(query.getSchoolName()));
+        userQuery.setQuestionnaireId(query.getQuestionnaireId());
+        // 多取一条只用于判断超限，绝不把百万级用户 ID 塞进 answer 的 IN 条件。
+        userQuery.setLimit(MAX_FILTERED_USER_COUNT + 1);
+        List<Long> candidates = authUserClient.listIdsByCondition(userQuery).orThrow();
+        if (candidates.size() > MAX_FILTERED_USER_COUNT) {
+            throw new BizException(ResultCode.BIZ_ERROR,
+                    "筛选命中超过5000人，请继续缩小姓名、地区或学校范围");
         }
-        if (!hasSchoolFilter) {
-            return candidates;
-        }
-        if (candidates == null) {
-            candidates = answerUserIds(query.getQuestionnaireId(), query.getUserId());
-        }
-        return filterBySchool(candidates, query.getSchoolName());
+        return candidates;
     }
 
     /**
@@ -147,16 +144,20 @@ public class AdminAnswerQuerySupport {
             UnsubmittedPageRequestDTO query,
             Consumer<UnsubmittedAssignment> consumer) {
         List<Integer> questionnaireIds = questionnaireIds(query);
-        String schoolPrefix = StringUtils.hasText(query.getSchoolName())
-                ? normalize(query.getSchoolName()).toLowerCase(Locale.ROOT) : null;
+        boolean profileFiltered = StringUtils.hasText(query.getRealName())
+                || StringUtils.hasText(query.getCity())
+                || StringUtils.hasText(query.getCounty())
+                || StringUtils.hasText(query.getSchoolName());
         for (Integer questionnaireId : questionnaireIds) {
             Long afterId = null;
+            long matchedUsers = 0;
             while (true) {
                 ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
                 userQuery.setQuestionnaireId(questionnaireId);
                 userQuery.setRealName(normalize(query.getRealName()));
                 userQuery.setCity(normalize(query.getCity()));
                 userQuery.setCounty(normalize(query.getCounty()));
+                userQuery.setSchoolName(normalize(query.getSchoolName()));
                 userQuery.setAfterId(afterId);
                 userQuery.setLimit(USER_PAGE_SIZE);
                 List<Long> userIds = authUserClient.listIdsByCondition(userQuery).orThrow();
@@ -164,10 +165,13 @@ public class AdminAnswerQuerySupport {
                     break;
                 }
 
-                List<Long> matchedUserIds = schoolPrefix == null
-                        ? userIds : filterBySchool(userIds, schoolPrefix);
-                Set<Long> submittedIds = submittedUserIds(questionnaireId, matchedUserIds);
-                for (Long userId : matchedUserIds) {
+                matchedUsers += userIds.size();
+                if (profileFiltered && matchedUsers > MAX_FILTERED_USER_COUNT) {
+                    throw new BizException(ResultCode.BIZ_ERROR,
+                            "筛选命中超过5000人，请继续缩小姓名、地区或学校范围");
+                }
+                Set<Long> submittedIds = submittedUserIds(questionnaireId, userIds);
+                for (Long userId : userIds) {
                     if (!submittedIds.contains(userId)) {
                         consumer.accept(new UnsubmittedAssignment(questionnaireId, userId));
                     }

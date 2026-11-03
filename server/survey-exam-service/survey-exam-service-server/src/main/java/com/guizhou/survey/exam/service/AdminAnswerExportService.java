@@ -1,7 +1,7 @@
 package com.guizhou.survey.exam.service;
 
-import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
-import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
+import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
+import com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -9,23 +9,17 @@ import java.io.OutputStream;
 /** 管理端答卷数据 Excel 导出。 */
 public interface AdminAnswerExportService {
 
-    /**
-     * 导出已答卷 Excel。
-     * <p>全部问卷时每个问卷写入独立 Sheet；题目和选项转换为教师可直接分析的文本列。
-     *
-     * @param query 已冻结的查询条件
-     * @param outputStream Excel 文件输出流，由调用方负责关闭
-     * @throws IOException 写入 Excel 失败
-     */
-    void exportSubmittedWorkbook(AnswerPageRequestDTO query, OutputStream outputStream) throws IOException;
+    /** 导出已答卷 ZIP；ZIP 内每份问卷一个 XLSX。 */
+    void exportSubmittedPackage(AnswerExportRequestDTO query, OutputStream outputStream,
+                                ExportProgress progress) throws IOException;
 
-    /**
-     * 按当前筛选条件导出全部未答卷人员 Excel。
-     *
-     * @param query 已冻结的查询条件
-     * @param outputStream Excel 文件输出流，由调用方负责关闭
-     * @throws IOException 写入 Excel 失败
-     */
-    void exportUnsubmittedWorkbook(UnsubmittedPageRequestDTO query, OutputStream outputStream)
-            throws IOException;
+    /** 导出未答卷人员 ZIP；ZIP 内每份问卷一个 XLSX。 */
+    void exportUnsubmittedPackage(UnsubmittedExportRequestDTO query, OutputStream outputStream,
+                                  ExportProgress progress) throws IOException;
+
+    /** 分批写入时回报累计行数；总行数未知时传 -1。 */
+    @FunctionalInterface
+    interface ExportProgress {
+        void update(long processedRows, long totalRows);
+    }
 }

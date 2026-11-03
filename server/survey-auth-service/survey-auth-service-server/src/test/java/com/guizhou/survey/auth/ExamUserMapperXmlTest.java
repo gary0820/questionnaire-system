@@ -47,13 +47,14 @@ class ExamUserMapperXmlTest {
 
     @Test
     void reversePageReadsFromTheOppositeEnd() {
-        String id = "com.guizhou.survey.auth.mapper.ExamUserMapper.selectPageWithRole";
+        String id = "com.guizhou.survey.auth.mapper.ExamUserMapper.selectPageIdsWithRole";
         Map<String, Object> params = new HashMap<>();
         params.put("dto", new ExamUserPageDTO());
         params.put("offset", 0L);
         params.put("limit", 9);
         params.put("reverse", true);
         params.put("usernameUpper", null);
+        params.put("anchorUserId", null);
 
         String sql = configuration.getMappedStatement(id).getBoundSql(params).getSql();
 

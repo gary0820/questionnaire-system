@@ -47,7 +47,7 @@
             :loading="exporting"
             :disabled="loading"
             @click="exportAnswers"
-          >导出已答卷</el-button>
+          >{{ exportButtonText }}</el-button>
         </div>
       </template>
 
@@ -126,10 +126,16 @@ import QueryBar from '@/components/base/QueryBar.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import AreaCascader from '@/components/biz/AreaCascader.vue'
 import AnswerSheetViewer from '@/components/biz/AnswerSheetViewer.vue'
-import { getAnswerPage, getAnswerDetail, exportAnswerExcel } from '@/api/answer'
+import {
+  getAnswerPage,
+  getAnswerDetail,
+  createAnswerExportTask,
+  getAnswerExportTask,
+  answerExportDownloadUrl
+} from '@/api/answer'
 import { getQuestionnaireList } from '@/api/questionnaire'
 import { AREA_OPTIONS } from '@/utils/areas'
-import { fileTimestamp, saveBlob } from '@/utils/download'
+import { triggerUrlDownload } from '@/utils/download'
 import UnsubmittedPanel from './UnsubmittedPanel.vue'
 
 export default {
@@ -142,6 +148,8 @@ export default {
       activeTab: 'submitted',
       loading: false,
       exporting: false,
+      exportPercent: null,
+      exportStatus: null,
       page: 1,
       pageSize: 10,
       total: 0,
@@ -169,6 +177,12 @@ export default {
     detailTitle () {
       if (!this.detailRow) return '答卷详情'
       return this.display(this.detailRow.name)
+    },
+
+    exportButtonText () {
+      if (!this.exporting) return '导出已答卷'
+      if (this.exportStatus === 'QUEUED') return '任务排队中'
+      return this.exportPercent === null ? '生成中' : `生成中 ${this.exportPercent}%`
     }
   },
 
@@ -267,17 +281,40 @@ export default {
 
     async exportAnswers () {
       this.exporting = true
+      this.exportPercent = null
+      this.exportStatus = 'QUEUED'
       try {
-        const blob = await exportAnswerExcel(this.filterParams())
-        const stamp = fileTimestamp()
-        const questionnaire = this.appliedQuestionnaireId
-          ? this.questionnaireName(this.appliedQuestionnaireId)
-          : '全部问卷'
-        await saveBlob(blob, `已答卷_${questionnaire}_${stamp}.xlsx`)
+        const task = await createAnswerExportTask(this.filterParams())
+        await this.waitForExport(task.taskId)
       } catch (error) {
         this.$message.error(error.message || '导出已答卷失败')
       } finally {
         this.exporting = false
+        this.exportPercent = null
+        this.exportStatus = null
+      }
+    },
+
+    async waitForExport (taskId) {
+      this._exportPolling = true
+      while (this._exportPolling) {
+        const task = await getAnswerExportTask(taskId)
+        this.exportStatus = task.status
+        if (task.progressPercent !== null && task.progressPercent !== undefined) {
+          this.exportPercent = task.progressPercent
+        }
+        if (task.status === 'SUCCEEDED') {
+          triggerUrlDownload(answerExportDownloadUrl(task.downloadToken))
+          this.$message.success('导出文件已生成，正在下载')
+          return
+        }
+        if (task.status === 'FAILED') {
+          throw new Error(task.errorMessage || '导出生成失败')
+        }
+        if (task.status === 'EXPIRED') {
+          throw new Error('导出任务已过期，请重新提交')
+        }
+        await new Promise(resolve => window.setTimeout(resolve, 2000))
       }
     },
 
@@ -298,6 +335,10 @@ export default {
   mounted () {
     this.loadQuestionnaires()
     this.loadPage()
+  },
+
+  beforeDestroy () {
+    this._exportPolling = false
   }
 }
 

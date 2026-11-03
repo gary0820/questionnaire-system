@@ -1,0 +1,232 @@
+package com.guizhou.survey.exam.support;
+
+import com.guizhou.survey.exam.config.AnswerExportProperties;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * 导出任务状态、队列和下载票据。
+ *
+ * <p>所有 key 使用相同 hash tag，兼容线上 Redis 集群；数据库不保存任务，也不新增表。
+ */
+@Component
+@RequiredArgsConstructor
+public class AnswerExportJobStore {
+    private static final String PREFIX = "survey:exam:{answer-export}:";
+    private static final String JOB_PREFIX = PREFIX + "job:";
+    private static final String PENDING_KEY = PREFIX + "pending";
+    private static final String ACTIVE_KEY = PREFIX + "active";
+    private static final String USER_ACTIVE_PREFIX = PREFIX + "user-active:";
+    private static final String DOWNLOAD_PREFIX = PREFIX + "download:";
+
+    private static final DefaultRedisScript<String> CLAIM_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[1]) then
+                return nil
+            end
+            local taskId = redis.call('LPOP', KEYS[1])
+            if not taskId then
+                return nil
+            end
+            redis.call('ZADD', KEYS[2], ARGV[2], taskId)
+            return taskId
+            """, String.class);
+
+    private static final DefaultRedisScript<Long> HEARTBEAT_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('ZSCORE', KEYS[1], ARGV[1]) then
+                redis.call('ZADD', KEYS[1], ARGV[2], ARGV[1])
+                return 1
+            end
+            return 0
+            """, Long.class);
+
+    private final StringRedisTemplate redis;
+    private final AnswerExportProperties properties;
+
+    public String newTaskId() {
+        return UUID.randomUUID().toString();
+    }
+
+    public void create(String taskId, String ownerId, String kind, String requestJson) {
+        long now = System.currentTimeMillis();
+        String jobKey = jobKey(taskId);
+        redis.opsForHash().putAll(jobKey, Map.of(
+                "taskId", taskId,
+                "ownerId", ownerId,
+                "kind", kind,
+                "request", requestJson,
+                "status", "QUEUED",
+                "processedRows", "0",
+                "createdAt", Long.toString(now)));
+        redis.expire(jobKey, retention());
+        redis.opsForList().rightPush(PENDING_KEY, taskId);
+    }
+
+    public boolean lockUser(String ownerId, String taskId) {
+        return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(
+                USER_ACTIVE_PREFIX + ownerId, taskId, retention()));
+    }
+
+    public void unlockUser(String ownerId, String taskId) {
+        String key = USER_ACTIVE_PREFIX + ownerId;
+        if (taskId.equals(redis.opsForValue().get(key))) {
+            redis.delete(key);
+        }
+    }
+
+    public String claimNext() {
+        long leaseUntil = System.currentTimeMillis() + Duration.ofSeconds(properties.getStaleSeconds()).toMillis();
+        return redis.execute(CLAIM_SCRIPT, List.of(PENDING_KEY, ACTIVE_KEY),
+                Integer.toString(properties.getMaxConcurrentJobs()), Long.toString(leaseUntil));
+    }
+
+    public boolean heartbeat(String taskId) {
+        long leaseUntil = System.currentTimeMillis() + Duration.ofSeconds(properties.getStaleSeconds()).toMillis();
+        Long updated = redis.execute(HEARTBEAT_SCRIPT, List.of(ACTIVE_KEY),
+                taskId, Long.toString(leaseUntil));
+        return Long.valueOf(1).equals(updated);
+    }
+
+    public void markRunning(String taskId, long totalRows) {
+        Map<String, String> values = new java.util.HashMap<>();
+        values.put("status", "RUNNING");
+        values.put("totalRows", Long.toString(totalRows));
+        values.put("errorMessage", "");
+        redis.opsForHash().putAll(jobKey(taskId), values);
+    }
+
+    public void updateProgress(String taskId, long processedRows, long totalRows) {
+        redis.opsForHash().putAll(jobKey(taskId), Map.of(
+                "processedRows", Long.toString(processedRows),
+                "totalRows", Long.toString(totalRows)));
+    }
+
+    public void succeed(String taskId, String fileName) {
+        redis.opsForHash().putAll(jobKey(taskId), Map.of(
+                "status", "SUCCEEDED",
+                "fileName", fileName,
+                "errorMessage", ""));
+        releaseActive(taskId);
+    }
+
+    public void fail(String taskId, String message) {
+        redis.opsForHash().putAll(jobKey(taskId), Map.of(
+                "status", "FAILED",
+                "errorMessage", message == null ? "导出失败" : message));
+        releaseActive(taskId);
+    }
+
+    public void expire(String taskId) {
+        StoredJob job = find(taskId);
+        redis.opsForHash().put(jobKey(taskId), "status", "EXPIRED");
+        redis.opsForZSet().remove(ACTIVE_KEY, taskId);
+        if (job != null) {
+            unlockUser(job.ownerId(), taskId);
+        }
+    }
+
+    public void requeueExpired() {
+        long now = System.currentTimeMillis();
+        var expired = redis.opsForZSet().rangeByScore(ACTIVE_KEY, 0, now);
+        if (expired == null) {
+            return;
+        }
+        for (String taskId : expired) {
+            StoredJob job = find(taskId);
+            if (job == null) {
+                redis.opsForZSet().remove(ACTIVE_KEY, taskId);
+                continue;
+            }
+            redis.opsForZSet().remove(ACTIVE_KEY, taskId);
+            if ("QUEUED".equals(job.status()) || "RUNNING".equals(job.status())) {
+                redis.opsForHash().put(jobKey(taskId), "status", "QUEUED");
+                redis.opsForList().leftPush(PENDING_KEY, taskId);
+            }
+        }
+    }
+
+    public StoredJob find(String taskId) {
+        Map<Object, Object> values = redis.opsForHash().entries(jobKey(taskId));
+        if (values.isEmpty()) {
+            return null;
+        }
+        return new StoredJob(
+                text(values, "taskId"),
+                text(values, "ownerId"),
+                text(values, "kind"),
+                text(values, "request"),
+                text(values, "status"),
+                number(values, "processedRows", 0),
+                nullableNumber(values, "totalRows"),
+                text(values, "fileName"),
+                text(values, "errorMessage"),
+                number(values, "createdAt", 0));
+    }
+
+    public String createDownloadToken(String taskId, String ownerId) {
+        String token = UUID.randomUUID().toString().replace("-", "");
+        redis.opsForValue().set(DOWNLOAD_PREFIX + token, taskId + "|" + ownerId, Duration.ofMinutes(5));
+        return token;
+    }
+
+    public DownloadGrant resolveDownload(String token) {
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        String value = redis.opsForValue().get(DOWNLOAD_PREFIX + token);
+        if (value == null) {
+            return null;
+        }
+        String[] parts = value.split("\\|", 2);
+        return new DownloadGrant(parts[0], parts[1]);
+    }
+
+    public void deleteExpiredActiveTasks() {
+        requeueExpired();
+    }
+
+    public Duration retention() {
+        return Duration.ofMinutes(properties.getRetentionMinutes());
+    }
+
+    public void releaseActive(String taskId) {
+        StoredJob job = find(taskId);
+        redis.opsForZSet().remove(ACTIVE_KEY, taskId);
+        if (job != null) {
+            unlockUser(job.ownerId(), taskId);
+        }
+    }
+
+    private String jobKey(String taskId) {
+        return JOB_PREFIX + taskId;
+    }
+
+    private String text(Map<Object, Object> values, String field) {
+        Object value = values.get(field);
+        return value == null ? null : value.toString();
+    }
+
+    private long number(Map<Object, Object> values, String field, long defaultValue) {
+        Long value = nullableNumber(values, field);
+        return value == null ? defaultValue : value;
+    }
+
+    private Long nullableNumber(Map<Object, Object> values, String field) {
+        String value = text(values, field);
+        return value == null || value.isBlank() ? null : Long.valueOf(value);
+    }
+
+    public record StoredJob(String taskId, String ownerId, String kind, String request,
+                            String status, long processedRows, Long totalRows,
+                            String fileName, String errorMessage, long createdAt) {
+    }
+
+    public record DownloadGrant(String taskId, String ownerId) {
+    }
+}

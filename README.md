@@ -331,6 +331,7 @@ NACOS_PASSWORD=xxx java -jar survey-gateway-service.jar                 # prod�
 | `JWT_PRIVATE_KEY` / `JWT_PUBLIC_KEY` | RS256 密钥对的 PEM base64 单行（`openssl base64 -A` 产出）；auth 容器提供私钥、网关容器提供对应公钥，两边不再共享秘密 |
 | `INNER_TOKEN_AUTH` / `INNER_TOKEN_EXAM` / `INNER_TOKEN_REPORT` | 内部调用凭据表（`survey.inner.tokens`）里三个调用方的 token，按调用方独立吊销 |
 | `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASSWORD` | 同上，生产 Nacos 模板里的占位符；report 不连库 |
+| `EXPORT_DIR` | exam 异步导出 ZIP 共享目录；多实例必须指向同一挂载卷 |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | 同上，gateway 与 auth 用 |
 | `NACOS_ADDR` / `NACOS_USERNAME` / `NACOS_GROUP` | 有默认值（`127.0.0.1:8848` / `nacos` / `survey`） |
 
@@ -454,6 +455,16 @@ cd admin-web && node e2e/guard-test.js           # 路由守卫 12 项断言
 
 > `exam-web/e2e/login-test.js` 是早期「学号 + 姓名」方案的 24 项脚本，**已过时**，
 > 要回归请用 `login-cascade-test.js`。
+
+### 千万级管理列表与异步导出
+
+- 答卷和名单分页使用 Redis 稀疏锚点，每 10 万行保存一个索引边界；数据库仍只使用现有覆盖索引。
+- 页码接口保持 `page/size` 不变，任意中后段跳页不再产生千万级 `OFFSET`。
+- 姓名、地区、学校筛选最多命中 5000 个用户，超过时需继续缩小条件，避免超大 `IN` 和内存膨胀。
+- 已答卷/未答卷导出改为异步任务：创建任务后轮询进度，完成后使用短期票据下载 ZIP。
+- 多实例生产环境必须通过 Nacos `survey.export.directory` 配置共享目录，默认
+  `/data/survey-exports`；文件和任务状态保留 24 小时，同一管理员同时只允许一个活动任务，
+  exam 全服务最多两个生成任务。
 
 ---
 

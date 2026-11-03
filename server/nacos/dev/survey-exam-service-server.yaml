@@ -64,6 +64,14 @@ survey:
     # 本服务作为调用方的身份名（会调 question 的 /inner/**），凭据在共享的 survey-service.yaml 里
     caller: exam
 
+  export:
+    # 本地单实例直接写临时目录；生产同名配置必须改为多实例共享目录。
+    directory: ${EXPORT_DIR:/tmp/survey-exports}
+    retention-minutes: 1440
+    max-concurrent-jobs: 2
+    heartbeat-seconds: 30
+    stale-seconds: 120
+
 springdoc:
   api-docs:
     # 网关 exam 路由已 StripPrefix=2，转发前剥掉 /api/exam，文档端点用默认根路径即可。
