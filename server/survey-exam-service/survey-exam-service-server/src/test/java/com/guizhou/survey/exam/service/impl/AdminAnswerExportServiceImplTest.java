@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
-import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
@@ -14,6 +13,8 @@ import com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper;
+import com.guizhou.survey.exam.mapper.model.SubmittedExportRow;
+import com.guizhou.survey.exam.mapper.model.UnsubmittedExportRow;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AnswerExportRowRenderer;
 import com.guizhou.survey.exam.support.AnswerXlsxRenderer;
@@ -43,6 +44,8 @@ import java.util.zip.ZipInputStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -63,11 +66,13 @@ class AdminAnswerExportServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new AdminAnswerExportServiceImpl(answerMapper,
+                unsubmittedAnswerMapper,
                 new AdminAnswerQuerySupport(
                         answerMapper, unsubmittedAnswerMapper, authUserClient, questionClient,
                         new SyncTaskExecutor()),
                 profileAnswerCountService, questionClient,
-                new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer());
+                new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer(),
+                new SyncTaskExecutor());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
 
@@ -78,11 +83,13 @@ class AdminAnswerExportServiceImplTest {
 
     @Test
     void exportsSubmittedRecordsAsZipEntry() throws Exception {
-        Answer answer = answer(1L, 10L);
         when(answerMapper.selectCount(any())).thenReturn(1L);
-        when(answerMapper.selectList(any())).thenReturn(List.of(answer));
-        when(authUserClient.listByIds(List.of(10L))).thenReturn(Result.ok(List.of(
-                new UserBriefVO(10L, "student", "张伟", "学校", "市", "区县"))));
+        when(answerMapper.selectExportRowsAfter(
+                nullable(Long.class), any(), nullable(String.class), nullable(String.class),
+                nullable(String.class), nullable(String.class),
+                nullable(LocalDateTime.class), nullable(LocalDateTime.class),
+                nullable(Long.class), anyInt()))
+                .thenReturn(List.of(submittedRow(1L, 10L, 1, "student", "张伟")), List.of());
         when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "小学学生问卷")));
 
         AnswerExportRequestDTO query = new AnswerExportRequestDTO();
@@ -102,12 +109,12 @@ class AdminAnswerExportServiceImplTest {
 
     @Test
     void exportsOnlyUsersWhoHaveNotSubmitted() throws Exception {
-        when(authUserClient.listIdsByCondition(any())).thenReturn(Result.ok(List.of(10L, 20L)));
-        Answer submitted = answer(1L, 10L);
-        submitted.setQuestionnaireId(5);
-        when(answerMapper.selectList(any())).thenReturn(List.of(submitted));
-        when(authUserClient.listByIds(List.of(20L))).thenReturn(Result.ok(List.of(
-                new UserBriefVO(20L, "missing", "李静", "学校", "市", "区县"))));
+        when(unsubmittedAnswerMapper.selectRoleIds(5)).thenReturn(List.of(1));
+        when(unsubmittedAnswerMapper.countByRole(5, 1, null, null, null, null))
+                .thenReturn(1L);
+        when(unsubmittedAnswerMapper.selectExportRowsByRole(
+                5, 1, null, null, null, null, 0L, 5000))
+                .thenReturn(List.of(unsubmittedRow(20L, "missing", "李静")));
         when(questionClient.names(List.of(5))).thenReturn(Result.ok(List.of()));
 
         UnsubmittedExportRequestDTO query = new UnsubmittedExportRequestDTO();
@@ -128,12 +135,22 @@ class AdminAnswerExportServiceImplTest {
         Answer teacher = answer(2L, 20L);
         teacher.setQuestionnaireId(5);
         when(answerMapper.selectCount(any())).thenReturn(1L);
-        when(answerMapper.selectList(any())).thenReturn(
-                List.of(student, teacher), List.of(student), List.of(teacher));
-        when(authUserClient.listByIds(List.of(10L))).thenReturn(Result.ok(List.of(
-                new UserBriefVO(10L, "student", "学生", "学校", "市", "区县"))));
-        when(authUserClient.listByIds(List.of(20L))).thenReturn(Result.ok(List.of(
-                new UserBriefVO(20L, "teacher", "教师", "学校", "市", "区县"))));
+        when(answerMapper.selectList(any())).thenReturn(List.of(student, teacher));
+        java.util.Set<Integer> served = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        when(answerMapper.selectExportRowsAfter(
+                nullable(Long.class), any(), nullable(String.class), nullable(String.class),
+                nullable(String.class), nullable(String.class),
+                nullable(LocalDateTime.class), nullable(LocalDateTime.class),
+                nullable(Long.class), anyInt()))
+                .thenAnswer(invocation -> {
+                    Integer questionnaireId = invocation.getArgument(1);
+                    if (!served.add(questionnaireId)) {
+                        return List.of();
+                    }
+                    return questionnaireId == 1
+                            ? List.of(submittedRow(1L, 10L, 1, "student", "学生"))
+                            : List.of(submittedRow(2L, 20L, 5, "teacher", "教师"));
+                });
         when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "小学学生问卷")));
         when(questionClient.paper(5)).thenReturn(Result.ok(paper(5, "小学数学教师问卷")));
 
@@ -166,6 +183,36 @@ class AdminAnswerExportServiceImplTest {
         answer.setCreateTime(LocalDateTime.of(2026, 11, 2, 18, 39, 28));
         answer.setAnswers("[]");
         return answer;
+    }
+
+    private SubmittedExportRow submittedRow(
+            long id, long userId, int questionnaireId, String username, String realName) {
+        Answer answer = answer(id, userId);
+        answer.setQuestionnaireId(questionnaireId);
+        SubmittedExportRow row = new SubmittedExportRow();
+        row.setId(answer.getId());
+        row.setUserId(userId);
+        row.setQuestionnaireId(questionnaireId);
+        row.setAnswers("[]");
+        row.setCreateTime(answer.getCreateTime());
+        row.setUsername(username);
+        row.setRealName(realName);
+        row.setSchoolName("学校");
+        row.setCity("市");
+        row.setCounty("区县");
+        return row;
+    }
+
+    private UnsubmittedExportRow unsubmittedRow(
+            long userId, String username, String realName) {
+        UnsubmittedExportRow row = new UnsubmittedExportRow();
+        row.setUserId(userId);
+        row.setUsername(username);
+        row.setRealName(realName);
+        row.setSchoolName("学校");
+        row.setCity("市");
+        row.setCounty("区县");
+        return row;
     }
 
     private QuestionnairePaperDTO paper(int id, String name) {

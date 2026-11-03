@@ -13,6 +13,7 @@ import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerDetailVO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
+import com.guizhou.survey.exam.api.vo.UnsubmittedCountVO;
 import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
@@ -181,13 +182,13 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
 
         AdminAnswerQuerySupport.UnsubmittedPageResult pageResult =
                 querySupport.unsubmittedPage(query);
-        long total = pageResult.total();
-        if (total == 0) {
-            return new UnsubmittedPageVO(0, List.of());
+        Long total = pageResult.total();
+        if (pageResult.totalKnown() && total != null && total == 0) {
+            return new UnsubmittedPageVO(0L, true, List.of());
         }
         List<UnsubmittedAssignment> pageAssignments = pageResult.assignments();
         if (pageAssignments.isEmpty()) {
-            return new UnsubmittedPageVO(total, List.of());
+            return new UnsubmittedPageVO(total, pageResult.totalKnown(), List.of());
         }
 
         List<Long> pageUserIds = pageAssignments.stream().map(UnsubmittedAssignment::userId).distinct().toList();
@@ -212,7 +213,19 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             return item;
         }).toList();
 
-        return new UnsubmittedPageVO(total, rows);
+        return new UnsubmittedPageVO(total, pageResult.totalKnown(), rows);
+    }
+
+    @Override
+    public UnsubmittedCountVO countUnsubmitted(UnsubmittedPageRequestDTO query) {
+        requireAdmin("仅管理员可查询未答卷人员");
+        AdminAnswerQuerySupport.UnsubmittedCountResult result =
+                querySupport.countUnsubmitted(query);
+        List<UnsubmittedCountVO.QuestionnaireCount> counts = result.counts().stream()
+                .map(count -> new UnsubmittedCountVO.QuestionnaireCount(
+                        count.questionnaireId(), count.total()))
+                .toList();
+        return new UnsubmittedCountVO(result.total(), counts);
     }
 
     @Override

@@ -20,6 +20,14 @@ export function getUnsubmittedPage (params) {
     })
 }
 
+/** 精确统计未答卷人数；与分页接口使用相同筛选条件。 */
+export function getUnsubmittedCount (params) {
+  return request.get('/exam/answer/unsubmitted/count', {
+    params,
+    paramsSerializer: { indexes: null }
+  })
+}
+
 /**
  * 查看答卷详情
  * @param {string} id 答卷 ID（后端以字符串下发，避免超过 JS 安全整数范围）

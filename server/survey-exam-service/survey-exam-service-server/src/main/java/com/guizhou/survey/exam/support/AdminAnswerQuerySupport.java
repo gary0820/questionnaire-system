@@ -38,6 +38,7 @@ public class AdminAnswerQuerySupport {
     private static final int UNSUBMITTED_COUNT_BUCKETS = 4;
     private static final long PARALLEL_COUNT_MIN_CANDIDATES = 10_000L;
     private static final long DIRECT_PAGE_MAX_OFFSET = 50_000L;
+    private static final long GLOBAL_COUNT_LOOKUP_OFFSET = 1_000_000L;
 
     private final AnswerMapper answerMapper;
     private final UnsubmittedAnswerMapper unsubmittedAnswerMapper;
@@ -70,13 +71,12 @@ public class AdminAnswerQuerySupport {
         int pageNo = query.getPage() == null || query.getPage() < 1 ? 1 : query.getPage();
         List<Integer> questionnaireIds = questionnaireIds(query);
         if (questionnaireIds.size() != 1) {
-            throw new BizException(ResultCode.BIZ_ERROR,
-                    "未答卷分页一次只能查询一份问卷，请先选择问卷");
+            return unsubmittedMultiQuestionnairePage(query, questionnaireIds, pageNo, pageSize);
         }
         Integer questionnaireId = questionnaireIds.getFirst();
         List<Integer> roleIds = unsubmittedAnswerMapper.selectRoleIds(questionnaireId);
         if (roleIds.isEmpty()) {
-            return new UnsubmittedPageResult(0, List.of());
+            return new UnsubmittedPageResult(0L, true, List.of());
         }
 
         long offset = (long) (pageNo - 1) * pageSize;
@@ -84,7 +84,7 @@ public class AdminAnswerQuerySupport {
         Long candidateCount = roleIds.size() == 1 && !hasProfileFilter(query)
                 ? unsubmittedAnswerMapper.countCandidatesByRole(roleIds.getFirst()) : null;
         if (candidateCount != null && candidateCount == 0) {
-            return new UnsubmittedPageResult(0, List.of());
+            return new UnsubmittedPageResult(0L, true, List.of());
         }
 
         boolean deferPageForPartition = candidateCount != null
@@ -118,7 +118,193 @@ public class AdminAnswerQuerySupport {
         List<UnsubmittedAssignment> assignments = pageUserIds.stream()
                 .map(userId -> new UnsubmittedAssignment(questionnaireId, userId))
                 .toList();
-        return new UnsubmittedPageResult(total, assignments);
+        return new UnsubmittedPageResult(total, true, assignments);
+    }
+
+    /**
+     * 全部或指定多份问卷的分页。
+     *
+     * <p>第 1 页直接从第一份有数据的问卷读取；深页才逐卷累计精确数量定位。
+     * 该路径不等待全量总数，总数由 {@link #countUnsubmitted(UnsubmittedPageRequestDTO)} 单独返回。
+     */
+    private UnsubmittedPageResult unsubmittedMultiQuestionnairePage(
+            UnsubmittedPageRequestDTO query,
+            List<Integer> questionnaireIds,
+            int pageNo,
+            int pageSize) {
+        if (questionnaireIds.isEmpty()) {
+            return new UnsubmittedPageResult(0L, true, List.of());
+        }
+        long requestedOffset = (long) (pageNo - 1) * pageSize;
+        if (requestedOffset >= GLOBAL_COUNT_LOOKUP_OFFSET) {
+            UnsubmittedCountResult countResult = countUnsubmitted(query);
+            long total = countResult.total();
+            if (total == 0) {
+                return new UnsubmittedPageResult(0L, true, List.of());
+            }
+            long effectiveOffset = Math.min(
+                    requestedOffset, ((total - 1) / pageSize) * pageSize);
+            return new UnsubmittedPageResult(total, true,
+                    readGlobalPageWithCounts(
+                            query, countResult.counts(), effectiveOffset, pageSize));
+        }
+        if (requestedOffset < DIRECT_PAGE_MAX_OFFSET) {
+            return new UnsubmittedPageResult(null, false, readGlobalPage(
+                    query, questionnaireIds, requestedOffset, pageSize));
+        }
+
+        long skipped = 0L;
+        for (int index = 0; index < questionnaireIds.size(); index++) {
+            Integer questionnaireId = questionnaireIds.get(index);
+            long questionnaireTotal = countQuestionnaireSimple(query, questionnaireId);
+            if (requestedOffset >= skipped + questionnaireTotal) {
+                skipped += questionnaireTotal;
+                continue;
+            }
+            long localOffset = requestedOffset - skipped;
+            List<UnsubmittedAssignment> rows = readQuestionnairePage(
+                    query, questionnaireId, localOffset, pageSize);
+            if (rows.size() < pageSize) {
+                rows = new ArrayList<>(rows);
+                fillFollowingQuestionnaires(
+                        query, questionnaireIds, index + 1, rows, pageSize);
+            }
+            return new UnsubmittedPageResult(null, false, rows);
+        }
+
+        if (skipped == 0) {
+            return new UnsubmittedPageResult(0L, true, List.of());
+        }
+        long lastPageOffset = ((skipped - 1) / pageSize) * pageSize;
+        return new UnsubmittedPageResult(skipped, true, readGlobalPage(
+                query, questionnaireIds, lastPageOffset, pageSize));
+    }
+
+    private List<UnsubmittedAssignment> readGlobalPageWithCounts(
+            UnsubmittedPageRequestDTO query,
+            List<QuestionnaireCount> counts,
+            long offset,
+            int pageSize) {
+        long skipped = 0L;
+        for (int index = 0; index < counts.size(); index++) {
+            QuestionnaireCount count = counts.get(index);
+            if (offset >= skipped + count.total()) {
+                skipped += count.total();
+                continue;
+            }
+            List<UnsubmittedAssignment> rows = new ArrayList<>(
+                    readQuestionnairePage(
+                            query, count.questionnaireId(), offset - skipped, pageSize));
+            if (rows.size() < pageSize) {
+                List<Integer> followingIds = counts.subList(index + 1, counts.size()).stream()
+                        .map(QuestionnaireCount::questionnaireId)
+                        .toList();
+                fillFollowingQuestionnaires(query, followingIds, 0, rows, pageSize);
+            }
+            return rows;
+        }
+        return List.of();
+    }
+
+    private List<UnsubmittedAssignment> readGlobalPage(
+            UnsubmittedPageRequestDTO query,
+            List<Integer> questionnaireIds,
+            long offset,
+            int pageSize) {
+        if (offset == 0) {
+            List<UnsubmittedAssignment> rows = new ArrayList<>(pageSize);
+            fillFollowingQuestionnaires(query, questionnaireIds, 0, rows, pageSize);
+            return rows;
+        }
+
+        // 常见翻页仍停留在第一份问卷，直接读取可避免为了第 2 页先做整卷计数。
+        Integer firstQuestionnaireId = questionnaireIds.getFirst();
+        List<UnsubmittedAssignment> firstQuestionnaireRows = new ArrayList<>(readQuestionnairePage(
+                query, firstQuestionnaireId, offset, pageSize));
+        if (!firstQuestionnaireRows.isEmpty()) {
+            if (firstQuestionnaireRows.size() < pageSize) {
+                fillFollowingQuestionnaires(
+                        query, questionnaireIds, 1, firstQuestionnaireRows, pageSize);
+            }
+            return firstQuestionnaireRows;
+        }
+
+        long skipped = 0L;
+        for (int index = 0; index < questionnaireIds.size(); index++) {
+            Integer questionnaireId = questionnaireIds.get(index);
+            long questionnaireTotal = countQuestionnaireSimple(query, questionnaireId);
+            if (offset >= skipped + questionnaireTotal) {
+                skipped += questionnaireTotal;
+                continue;
+            }
+            List<UnsubmittedAssignment> rows = new ArrayList<>(
+                    readQuestionnairePage(
+                            query, questionnaireId, offset - skipped, pageSize));
+            if (rows.size() < pageSize) {
+                fillFollowingQuestionnaires(
+                        query, questionnaireIds, index + 1, rows, pageSize);
+            }
+            return rows;
+        }
+        return List.of();
+    }
+
+    private void fillFollowingQuestionnaires(
+            UnsubmittedPageRequestDTO query,
+            List<Integer> questionnaireIds,
+            int fromIndex,
+            List<UnsubmittedAssignment> rows,
+            int pageSize) {
+        for (int index = fromIndex; index < questionnaireIds.size() && rows.size() < pageSize; index++) {
+            rows.addAll(readQuestionnairePage(
+                    query, questionnaireIds.get(index), 0L, pageSize - rows.size()));
+        }
+    }
+
+    private List<UnsubmittedAssignment> readQuestionnairePage(
+            UnsubmittedPageRequestDTO query,
+            Integer questionnaireId,
+            long offset,
+            int limit) {
+        List<Integer> roleIds = unsubmittedAnswerMapper.selectRoleIds(questionnaireId);
+        return selectUnsubmittedPage(query, questionnaireId, roleIds, offset, limit).stream()
+                .map(userId -> new UnsubmittedAssignment(questionnaireId, userId))
+                .toList();
+    }
+
+    /**
+     * 并行返回全部匹配问卷的精确未答数量。
+     */
+    public UnsubmittedCountResult countUnsubmitted(UnsubmittedPageRequestDTO query) {
+        List<Integer> questionnaireIds = questionnaireIds(query);
+        List<CompletableFuture<QuestionnaireCount>> futures = questionnaireIds.stream()
+                .map(questionnaireId -> CompletableFuture.supplyAsync(
+                        () -> new QuestionnaireCount(
+                                questionnaireId,
+                                countQuestionnaireSimple(query, questionnaireId)),
+                        unsubmittedQueryExecutor))
+                .toList();
+        List<QuestionnaireCount> counts = futures.stream()
+                .map(CompletableFuture::join)
+                .sorted(java.util.Comparator.comparing(QuestionnaireCount::questionnaireId))
+                .toList();
+        long total = counts.stream().mapToLong(QuestionnaireCount::total)
+                .reduce(0L, Math::addExact);
+        return new UnsubmittedCountResult(total, counts);
+    }
+
+    private long countQuestionnaireSimple(
+            UnsubmittedPageRequestDTO query, Integer questionnaireId) {
+        List<Integer> roleIds = unsubmittedAnswerMapper.selectRoleIds(questionnaireId);
+        if (roleIds.size() == 1) {
+            return unsubmittedAnswerMapper.countByRole(
+                    questionnaireId, roleIds.getFirst(),
+                    normalize(query.getRealName()), normalize(query.getCity()),
+                    normalize(query.getCounty()), normalize(query.getSchoolName()));
+        }
+        return unsubmittedAnswerMapper.selectCount(
+                questionnaireId, normalize(query.getRealName()), normalize(query.getCity()),
+                normalize(query.getCounty()), normalize(query.getSchoolName()));
     }
 
     /**
@@ -190,7 +376,7 @@ public class AdminAnswerQuerySupport {
                 .sorted()
                 .toList();
         if (normalized.isEmpty()) {
-            throw new BizException(ResultCode.BIZ_ERROR, "请至少选择一份问卷");
+            return unsubmittedAnswerMapper.selectMappedQuestionnaireIds();
         }
         if (normalized.stream().anyMatch(id -> id <= 0)) {
             throw new BizException(ResultCode.BIZ_ERROR, "问卷 ID 必须为正整数");
@@ -372,9 +558,15 @@ public class AdminAnswerQuerySupport {
     public record UnsubmittedAssignment(Integer questionnaireId, Long userId) {
     }
 
-    /** 当前页记录 + 精确未答卷总数。 */
+    /** 当前页记录；total 为空表示首屏未等待全量统计。 */
     public record UnsubmittedPageResult(
-            long total, List<UnsubmittedAssignment> assignments) {
+            Long total, boolean totalKnown, List<UnsubmittedAssignment> assignments) {
+    }
+
+    public record QuestionnaireCount(Integer questionnaireId, long total) {
+    }
+
+    public record UnsubmittedCountResult(long total, List<QuestionnaireCount> counts) {
     }
 
     /** 当前精确总数及四个连续 ID 分区的边界、计数；无分区时后两项为空。 */

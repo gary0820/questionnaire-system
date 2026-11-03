@@ -15,14 +15,18 @@ import java.util.List;
 @Schema(description = "管理端未答卷人员分页结果")
 public class UnsubmittedPageVO {
 
-    @Schema(description = "当前筛选条件下的未答卷精确总数")
-    private long total;
+    @Schema(description = "当前筛选条件下的未答卷精确总数；首屏尚未统计时为空")
+    private Long total;
+
+    @Schema(description = "精确总数是否已经返回")
+    private boolean totalKnown;
 
     @Schema(description = "当前页人员，无数据时为空列表")
     private List<Item> rows;
 
-    public UnsubmittedPageVO(long total, List<Item> rows) {
+    public UnsubmittedPageVO(Long total, boolean totalKnown, List<Item> rows) {
         this.total = total;
+        this.totalKnown = totalKnown;
         this.rows = rows;
     }
 

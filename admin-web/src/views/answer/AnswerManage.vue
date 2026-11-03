@@ -182,7 +182,8 @@ export default {
     exportButtonText () {
       if (!this.exporting) return '导出已答卷'
       if (this.exportStatus === 'QUEUED') return '任务排队中'
-      return this.exportPercent === null ? '生成中' : `生成中 ${this.exportPercent}%`
+      if (this.exportPercent === null) return '正在统计'
+      return `生成中 ${this.exportPercent}%`
     }
   },
 

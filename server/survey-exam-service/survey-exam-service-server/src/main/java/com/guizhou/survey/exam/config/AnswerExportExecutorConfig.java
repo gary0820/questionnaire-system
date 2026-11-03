@@ -100,6 +100,24 @@ public class AnswerExportExecutorConfig {
         return executor;
     }
 
+    /**
+     * 单个导出任务内部最多并行生成两份问卷 XLSX。
+     *
+     * <p>与任务级线程池分开：任务级控制“最多几个导出任务”，本线程池控制
+     * “一个任务同时生成几个工作簿”，两层都有界，避免全量导出占满机器。
+     */
+    @Bean(name = "answerWorkbookExecutor")
+    public ThreadPoolTaskExecutor answerWorkbookExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(64);
+        executor.setThreadNamePrefix("answer-workbook-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.initialize();
+        return executor;
+    }
+
     @Bean(name = "answerExportHeartbeatScheduler")
     public ThreadPoolTaskScheduler answerExportHeartbeatScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();

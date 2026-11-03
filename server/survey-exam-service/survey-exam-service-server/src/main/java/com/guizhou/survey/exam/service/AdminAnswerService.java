@@ -4,6 +4,7 @@ import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerDetailVO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
+import com.guizhou.survey.exam.api.vo.UnsubmittedCountVO;
 import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 
 /**
@@ -26,6 +27,14 @@ public interface AdminAnswerService {
      * @return 未答卷总人数与当前页人员
      */
     UnsubmittedPageVO pageUnsubmitted(UnsubmittedPageRequestDTO query);
+
+    /**
+     * 实时统计当前筛选条件下的全部未答卷组合。
+     *
+     * @param query 与分页接口相同的筛选条件
+     * @return 精确总数及按问卷拆分的数量
+     */
+    UnsubmittedCountVO countUnsubmitted(UnsubmittedPageRequestDTO query);
 
     /**
      * 查看答卷详情：答卷者信息、问卷结构、作答内容。

@@ -74,4 +74,20 @@ class AnswerExportExecutorConfigTest {
             executor.shutdown();
         }
     }
+
+    @Test
+    void answerWorkbookExecutorUsesTwoParallelWorkers() {
+        AnswerExportExecutorConfig config = new AnswerExportExecutorConfig();
+        ThreadPoolTaskExecutor executor = config.answerWorkbookExecutor();
+
+        try {
+            assertEquals(2, executor.getCorePoolSize());
+            assertEquals(2, executor.getMaxPoolSize());
+            assertEquals(64, executor.getThreadPoolExecutor().getQueue().remainingCapacity());
+            assertEquals(ThreadPoolExecutor.CallerRunsPolicy.class,
+                    executor.getThreadPoolExecutor().getRejectedExecutionHandler().getClass());
+        } finally {
+            executor.shutdown();
+        }
+    }
 }

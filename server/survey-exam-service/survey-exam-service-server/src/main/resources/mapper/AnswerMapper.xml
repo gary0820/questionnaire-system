@@ -12,6 +12,21 @@
     <result column="update_time" property="updateTime"/>
   </resultMap>
 
+  <resultMap id="SubmittedExportRowMap"
+             type="com.guizhou.survey.exam.mapper.model.SubmittedExportRow">
+    <id column="id" property="id"/>
+    <result column="user_id" property="userId"/>
+    <result column="questionnaire_id" property="questionnaireId"/>
+    <result column="answers" property="answers"/>
+    <result column="create_time" property="createTime"/>
+    <result column="update_time" property="updateTime"/>
+    <result column="username" property="username"/>
+    <result column="real_name" property="realName"/>
+    <result column="school_name" property="schoolName"/>
+    <result column="city" property="city"/>
+    <result column="county" property="county"/>
+  </resultMap>
+
   <sql id="ProfileConditions">
     <if test="userId != null">
       AND a.user_id = #{userId}
@@ -123,7 +138,15 @@
       a.answers,
       a.create_time,
       a.update_time
-    FROM survey_exam.answer AS a FORCE INDEX(idx_questionnaire_time)
+    FROM survey_exam.answer AS a
+    <choose>
+      <when test="userId != null">
+        FORCE INDEX(idx_user_questionnaire_time)
+      </when>
+      <otherwise>
+        FORCE INDEX(idx_questionnaire_time)
+      </otherwise>
+    </choose>
     JOIN survey_auth.exam_user AS u ON u.id = a.user_id
     WHERE 1 = 1
     <include refid="ProfileConditions"/>
@@ -173,6 +196,42 @@
     <if test="cutoff != null">
       AND a.create_time &lt;= #{cutoff}
     </if>
+  </select>
+
+  <select id="selectExportRowsAfter" resultMap="SubmittedExportRowMap">
+    SELECT
+      a.id,
+      a.user_id,
+      a.questionnaire_id,
+      a.answers,
+      a.create_time,
+      a.update_time,
+      u.username,
+      u.real_name,
+      u.school_name,
+      u.city,
+      u.county
+    FROM survey_exam.answer AS a
+    <choose>
+      <when test="userId != null">
+        FORCE INDEX(idx_user_questionnaire_time)
+      </when>
+      <otherwise>
+        FORCE INDEX(idx_questionnaire_time)
+      </otherwise>
+    </choose>
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE 1 = 1
+    <include refid="ProfileConditions"/>
+      AND a.create_time &lt;= #{cutoff}
+    <if test="afterTime != null and afterId != null">
+      AND (
+        a.create_time &lt; #{afterTime}
+        OR (a.create_time = #{afterTime} AND a.id &lt; #{afterId})
+      )
+    </if>
+    ORDER BY a.create_time DESC, a.id DESC
+    LIMIT #{limit}
   </select>
 
 </mapper>

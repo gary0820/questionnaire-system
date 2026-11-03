@@ -2,6 +2,7 @@ package com.guizhou.survey.exam.mapper;
 
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import com.guizhou.survey.exam.mapper.model.UnsubmittedExportRow;
 
 import java.util.List;
 
@@ -10,6 +11,8 @@ import java.util.List;
  */
 @Mapper
 public interface UnsubmittedAnswerMapper {
+
+    List<Integer> selectMappedQuestionnaireIds();
 
     List<Integer> selectRoleIds(@Param("questionnaireId") Integer questionnaireId);
 
@@ -74,4 +77,14 @@ public interface UnsubmittedAnswerMapper {
             @Param("schoolName") String schoolName,
             @Param("fromInclusive") long fromInclusive,
             @Param("toExclusive") Long toExclusive);
+
+    List<UnsubmittedExportRow> selectExportRowsByRole(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("roleId") Integer roleId,
+            @Param("realName") String realName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("schoolName") String schoolName,
+            @Param("afterId") long afterId,
+            @Param("limit") int limit);
 }

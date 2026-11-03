@@ -3,7 +3,6 @@ package com.guizhou.survey.exam.support;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
-import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
@@ -26,7 +25,7 @@ import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -65,7 +64,9 @@ class AdminAnswerQuerySupportTest {
         assertEquals(List.of(9), support.questionnaireIds(query));
 
         query.setQuestionnaireId(null);
-        assertThrows(BizException.class, () -> support.questionnaireIds(query));
+        when(unsubmittedAnswerMapper.selectMappedQuestionnaireIds())
+                .thenReturn(List.of(1, 2, 14));
+        assertEquals(List.of(1, 2, 14), support.questionnaireIds(query));
     }
 
     @Test
@@ -77,6 +78,47 @@ class AdminAnswerQuerySupportTest {
         assertTrue(support().hasProfileFilter(query));
         query.setSchoolName(" ");
         assertFalse(support().hasProfileFilter(query));
+    }
+
+    @Test
+    void firstAllQuestionnairePageReturnsRowsWithoutWaitingForTotal() {
+        when(unsubmittedAnswerMapper.selectMappedQuestionnaireIds()).thenReturn(List.of(1, 2));
+        when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
+        when(unsubmittedAnswerMapper.selectPageByRole(
+                1, 1, null, null, null, null, 0L, 2))
+                .thenReturn(List.of(10L, 11L));
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setPage(1);
+        query.setSize(2);
+
+        AdminAnswerQuerySupport.UnsubmittedPageResult result =
+                support().unsubmittedPage(query);
+
+        assertNull(result.total());
+        assertFalse(result.totalKnown());
+        assertEquals(List.of(
+                new UnsubmittedAssignment(1, 10L),
+                new UnsubmittedAssignment(1, 11L)), result.assignments());
+        verify(unsubmittedAnswerMapper, never()).countCandidatesByRole(any());
+    }
+
+    @Test
+    void countAllQuestionnairesSumsRealtimeQuestionnaireCounts() {
+        when(unsubmittedAnswerMapper.selectMappedQuestionnaireIds()).thenReturn(List.of(1, 2));
+        when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
+        when(unsubmittedAnswerMapper.selectRoleIds(2)).thenReturn(List.of(1));
+        when(unsubmittedAnswerMapper.countByRole(
+                1, 1, null, null, null, null)).thenReturn(2L);
+        when(unsubmittedAnswerMapper.countByRole(
+                2, 1, null, null, null, null)).thenReturn(3L);
+
+        AdminAnswerQuerySupport.UnsubmittedCountResult result =
+                support().countUnsubmitted(new UnsubmittedPageRequestDTO());
+
+        assertEquals(5L, result.total());
+        assertEquals(List.of(
+                new AdminAnswerQuerySupport.QuestionnaireCount(1, 2L),
+                new AdminAnswerQuerySupport.QuestionnaireCount(2, 3L)), result.counts());
     }
 
     @Test

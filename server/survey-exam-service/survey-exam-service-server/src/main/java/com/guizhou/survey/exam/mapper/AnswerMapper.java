@@ -2,6 +2,7 @@ package com.guizhou.survey.exam.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.guizhou.survey.exam.entity.Answer;
+import com.guizhou.survey.exam.mapper.model.SubmittedExportRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -126,4 +127,16 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("userIds") List<Long> userIds,
             @Param("questionnaireId") Integer questionnaireId,
             @Param("cutoff") LocalDateTime cutoff);
+
+    List<SubmittedExportRow> selectExportRowsAfter(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("cutoff") LocalDateTime cutoff,
+            @Param("afterTime") LocalDateTime afterTime,
+            @Param("afterId") Long afterId,
+            @Param("limit") int limit);
 }

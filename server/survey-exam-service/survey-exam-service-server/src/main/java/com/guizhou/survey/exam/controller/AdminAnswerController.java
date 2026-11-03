@@ -8,6 +8,7 @@ import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerDetailVO;
 import com.guizhou.survey.exam.api.vo.AnswerExportTaskVO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
+import com.guizhou.survey.exam.api.vo.UnsubmittedCountVO;
 import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.service.AdminAnswerExportTaskService;
 import com.guizhou.survey.exam.service.AdminAnswerService;
@@ -59,20 +60,21 @@ public class AdminAnswerController {
         return Result.ok(adminAnswerService.page(query));
     }
 
-    /**
-     * 分页查询未答卷人员。
-     * <p>每次只查询一份问卷，每行代表一个尚未交卷的用户。
-     * 直接实时反连接名单与答卷表，不构建索引。
-     *
-     * @param query 分页参数与可选筛选条件
-     * @return 未答卷人员分页结果
-     */
+    /** 分页查询未答卷人员；未指定问卷时按问卷 ID、人员 ID 顺序查询全部问卷。 */
     @GetMapping("/unsubmitted")
     @Operation(summary = "未答卷人员分页查询",
-            description = "仅 admin；必须指定一份问卷，支持地区、姓名和学校筛选，"
-                    + "每次请求实时返回当前分页")
+            description = "仅 admin；问卷可省略，支持地区、姓名和学校筛选，"
+                    + "首屏优先返回当前页，精确总数通过独立接口获取")
     public Result<UnsubmittedPageVO> unsubmitted(@Valid @ParameterObject UnsubmittedPageRequestDTO query) {
         return Result.ok(adminAnswerService.pageUnsubmitted(query));
+    }
+
+    @GetMapping("/unsubmitted/count")
+    @Operation(summary = "未答卷人员精确计数",
+            description = "仅 admin；返回全部匹配问卷的未答卷总数和分问卷数量")
+    public Result<UnsubmittedCountVO> countUnsubmitted(
+            @Valid @ParameterObject UnsubmittedPageRequestDTO query) {
+        return Result.ok(adminAnswerService.countUnsubmitted(query));
     }
 
     @GetMapping("/{id}")
