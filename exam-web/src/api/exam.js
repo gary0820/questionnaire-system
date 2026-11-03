@@ -28,13 +28,16 @@ export function selectQuestionnaire (questionnaireId) {
 /**
  * 答卷端登录：账号 + 密码。
  *
- * 第三个参数 { skipAuthRedirect: true } 是在告诉 request.js 的响应拦截器：
- * 「这个接口返回 401，我自己处理，你别跳页」。
- * 后端把「账号不存在 / 密码错」也归成 401，若拦截器照常跳转，
- * 用户输错一次密码就会被整页刷新、输入框全清空，看起来像点了没反应。
+ * 第三个参数是在告诉 request.js 的响应拦截器两件事：
+ * ① skipAuthRedirect —— 「这个接口返回 401 我自己处理，你别跳页」。
+ *    后端把「账号不存在 / 密码错」也归成 401，若拦截器照常跳转，
+ *    用户输错一次密码就会被整页刷新、输入框全清空，看起来像点了没反应。
+ * ② retryOn429 —— 「被限流我自己退避重试，你别先弹红字」。
+ *    开考瞬间几十万人同时登录，服务端限流是正常现象而不是故障，
+ *    弹一次「请求过于频繁」会让学生以为登录失败，转头去刷新或找老师。
  */
 export function login (data) {
-  return request.post('/exam/login', data, { skipAuthRedirect: true })
+  return request.post('/exam/login', data, { skipAuthRedirect: true, retryOn429: true })
 }
 
 /**

@@ -61,6 +61,22 @@ service.interceptors.response.use(
       return Promise.reject(new Error(res.message || '未登录'))
     }
 
+    // 429 = 被限流（Sentinel 把 FlowException / ParamFlowException 都翻成这个码）。
+    // 这里抛一个带 code 与 retryAfterMs 的错误，把「要不要重试」交给调用方：
+    // 登录接口配了 retryOn429，会自己退避重试，这里就不弹红字 —— 开考瞬间几十万人
+    // 同时登录，限流是正常现象，弹「请求过于频繁」只会让人以为登录失败。
+    if (res.code === 429) {
+      const err = new Error(res.message || '请求过于频繁')
+      err.code = 429
+      // 服务端给了 Retry-After（秒）就照它来，没给则由调用方按指数退避自己算
+      const retryAfter = Number(response.headers && response.headers['retry-after'])
+      err.retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0
+      if (!response.config.retryOn429) {
+        Message.error(err.message)
+      }
+      return Promise.reject(err)
+    }
+
     // 后端 ResultCode.OK 就是 0（不再是 0 或 200）
     if (res.code !== 0) {
       Message.error(res.message || '请求失败')

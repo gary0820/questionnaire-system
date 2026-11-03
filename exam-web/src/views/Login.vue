@@ -41,6 +41,12 @@
 </template>
 
 <script>
+/** 被限流时最多再自动尝试 9 次，加上第一发共 10 次。 */
+const LOGIN_MAX_RETRIES = 9
+/** 退避基数与上限：1s → 15s */
+const LOGIN_RETRY_BASE_MS = 1000
+const LOGIN_RETRY_MAX_MS = 15000
+
 export default {
   name: 'ExamLogin',
 
@@ -51,33 +57,84 @@ export default {
       rules: {
         username: [{ required: true, message: '请输入账号', trigger: 'blur' }],
         password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
-      }
+      },
+      /** 重试定时器；非 null 表示正在等待下一轮 */
+      retryTimer: null,
+      /** 本轮登录已经提示过"正在重试"了吗 —— 提示只弹一次，不刷屏 */
+      retryNotified: false,
+      /** 组件已销毁：定时器回来时不能再改状态，否则报 "set on destroyed" */
+      stopped: false
+    }
+  },
+
+  beforeDestroy () {
+    this.stopped = true
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
     }
   },
 
   methods: {
     submit () {
+      if (this.loading) return
       this.$refs.form.validate(valid => {
         if (valid) {
-          this.doLogin()
+          this.retryNotified = false
+          this.doLogin(0)
         }
       })
     },
 
-    async doLogin () {
+    /**
+     * 只有 429（限流）才重试；密码错、账号停用、没配角色都是终态，重试没有意义。
+     */
+    isRateLimited (err) {
+      return !!err && err.code === 429
+    },
+
+    /**
+     * 指数退避 + 0~50% 随机抖动，并尊重服务端 Retry-After。
+     *
+     * 抖动是关键：多个考场同时被限流时，重试时刻会自然分散开，
+     * 不会在同一秒一起涌回去继续制造洪峰。
+     */
+    retryDelay (attempt, retryAfterMs) {
+      const delay = Math.min(
+        LOGIN_RETRY_MAX_MS,
+        Math.max(LOGIN_RETRY_BASE_MS * Math.pow(2, attempt), Number(retryAfterMs) || 0)
+      )
+      return Math.round(delay * (1 + Math.random() * 0.5))
+    },
+
+    async doLogin (attempt) {
       this.loading = true
       try {
         await this.$store.dispatch('login', {
           username: this.form.username.trim(),
           password: this.form.password
         })
-        // 登录成功后一律进「选择问卷」页 —— 问卷还没选，不能直接进答题页。
         this.$router.replace('/questionnaires')
       } catch (e) {
+        if (this.isRateLimited(e) && attempt < LOGIN_MAX_RETRIES) {
+          if (!this.retryNotified) {
+            this.retryNotified = true
+            this.$message.warning('当前登录人数较多，正在自动重试…')
+          }
+          this.retryTimer = setTimeout(() => {
+            this.retryTimer = null
+            if (this.stopped) return
+            this.doLogin(attempt + 1)
+          }, this.retryDelay(attempt, e.retryAfterMs))
+          // 重试期间保持 loading：按钮转圈，避免学生连点又打出一批请求
+          return
+        }
         // 账号不存在 / 密码错 / 账号停用 / 没配角色，
         // 提示语已经由 request.js 统一弹过了，这里不再重复弹一次。
       } finally {
-        this.loading = false
+        if (!this.retryTimer) {
+          this.loading = false
+        }
       }
     }
   }
