@@ -82,6 +82,24 @@ public class AnswerExportExecutorConfig {
         return executor;
     }
 
+    /**
+     * 已答卷资料筛选的精确计数线程池。
+     *
+     * <p>宽条件会拆成多个短索引查询；8 路并行适合当前本地磁盘和 MySQL 读线程。
+     * 使用有界队列与 CallerRunsPolicy，避免高并发时无限堆积任务。
+     */
+    @Bean(name = "submittedProfileQueryExecutor")
+    public ThreadPoolTaskExecutor submittedProfileQueryExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(8);
+        executor.setMaxPoolSize(8);
+        executor.setQueueCapacity(128);
+        executor.setThreadNamePrefix("submitted-profile-count-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.initialize();
+        return executor;
+    }
+
     @Bean(name = "answerExportHeartbeatScheduler")
     public ThreadPoolTaskScheduler answerExportHeartbeatScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();

@@ -17,6 +17,7 @@ import com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AnswerExportRowRenderer;
 import com.guizhou.survey.exam.support.AnswerXlsxRenderer;
+import com.guizhou.survey.exam.support.ProfileAnswerCountService;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -50,6 +51,7 @@ class AdminAnswerExportServiceImplTest {
     @Mock private UnsubmittedAnswerMapper unsubmittedAnswerMapper;
     @Mock private AuthUserClient authUserClient;
     @Mock private QuestionClient questionClient;
+    @Mock private ProfileAnswerCountService profileAnswerCountService;
     private AdminAnswerExportServiceImpl service;
 
     @BeforeAll
@@ -64,7 +66,7 @@ class AdminAnswerExportServiceImplTest {
                 new AdminAnswerQuerySupport(
                         answerMapper, unsubmittedAnswerMapper, authUserClient, questionClient,
                         new SyncTaskExecutor()),
-                questionClient,
+                profileAnswerCountService, questionClient,
                 new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }

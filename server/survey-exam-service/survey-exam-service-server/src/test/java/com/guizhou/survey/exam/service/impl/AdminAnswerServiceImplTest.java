@@ -20,6 +20,7 @@ import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
+import com.guizhou.survey.exam.support.ProfileAnswerCountService;
 import com.guizhou.survey.exam.support.RealtimeAnswerCountService;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
@@ -47,6 +48,7 @@ class AdminAnswerServiceImplTest {
     @Mock private AuthUserClient auth;
     @Mock private QuestionClient questionClient;
     @Mock private RealtimeAnswerCountService realtimeAnswerCountService;
+    @Mock private ProfileAnswerCountService profileAnswerCountService;
     private AdminAnswerServiceImpl service;
 
     @BeforeAll
@@ -60,7 +62,8 @@ class AdminAnswerServiceImplTest {
                 new AdminAnswerQuerySupport(
                         mapper, unsubmittedMapper, auth, questionClient,
                         new SyncTaskExecutor()),
-                realtimeAnswerCountService, questionClient, new ObjectMapper());
+                realtimeAnswerCountService, profileAnswerCountService,
+                questionClient, new ObjectMapper());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
 
@@ -89,7 +92,7 @@ class AdminAnswerServiceImplTest {
 
     @Test
     void combinesNameAndQuestionnaireFilters() {
-        when(mapper.countByProfile(null, 7, "张", null, null, null))
+        when(profileAnswerCountService.count(null, 7, "张", null, null, null))
                 .thenReturn(12L);
         when(mapper.selectIdsByProfileDescending(
                 null, 7, "张", null, null, null, 5L, 5))
@@ -102,7 +105,7 @@ class AdminAnswerServiceImplTest {
 
         service.page(query);
 
-        verify(mapper).countByProfile(null, 7, "张", null, null, null);
+        verify(profileAnswerCountService).count(null, 7, "张", null, null, null);
         verify(mapper).selectIdsByProfileDescending(
                 null, 7, "张", null, null, null, 5L, 5);
         verify(auth, never()).listIdsByCondition(any());
@@ -115,7 +118,7 @@ class AdminAnswerServiceImplTest {
         AnswerPageVO result = service.page(query);
         assertEquals(0, result.getTotal());
         assertTrue(result.getRows().isEmpty());
-        verify(mapper).countByProfile(null, null, "不存在", null, null, null);
+        verify(profileAnswerCountService).count(null, null, "不存在", null, null, null);
         verify(auth, never()).listIdsByCondition(any());
         verify(auth, never()).listByIds(anyList());
     }

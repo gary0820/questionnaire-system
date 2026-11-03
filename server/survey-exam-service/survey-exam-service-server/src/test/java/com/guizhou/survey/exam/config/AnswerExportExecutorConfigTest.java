@@ -58,4 +58,20 @@ class AnswerExportExecutorConfigTest {
             executor.shutdown();
         }
     }
+
+    @Test
+    void submittedProfileQueryExecutorUsesEightBoundedWorkers() {
+        AnswerExportExecutorConfig config = new AnswerExportExecutorConfig();
+        ThreadPoolTaskExecutor executor = config.submittedProfileQueryExecutor();
+
+        try {
+            assertEquals(8, executor.getCorePoolSize());
+            assertEquals(8, executor.getMaxPoolSize());
+            assertEquals(128, executor.getThreadPoolExecutor().getQueue().remainingCapacity());
+            assertEquals(ThreadPoolExecutor.CallerRunsPolicy.class,
+                    executor.getThreadPoolExecutor().getRejectedExecutionHandler().getClass());
+        } finally {
+            executor.shutdown();
+        }
+    }
 }

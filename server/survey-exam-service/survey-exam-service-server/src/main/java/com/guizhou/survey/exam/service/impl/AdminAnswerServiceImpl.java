@@ -19,6 +19,7 @@ import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.service.AdminAnswerService;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport.UnsubmittedAssignment;
+import com.guizhou.survey.exam.support.ProfileAnswerCountService;
 import com.guizhou.survey.exam.support.RealtimeAnswerCountService;
 import com.guizhou.survey.exam.util.MojibakeRepair;
 import com.guizhou.survey.question.api.client.QuestionClient;
@@ -46,6 +47,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
     private final AnswerMapper answerMapper;
     private final AdminAnswerQuerySupport querySupport;
     private final RealtimeAnswerCountService realtimeAnswerCountService;
+    private final ProfileAnswerCountService profileAnswerCountService;
     private final QuestionClient questionClient;
     private final ObjectMapper objectMapper;
 
@@ -106,7 +108,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         String schoolName = StringUtils.trimWhitespace(query.getSchoolName());
         String city = StringUtils.trimWhitespace(query.getCity());
         String county = StringUtils.trimWhitespace(query.getCounty());
-        long total = answerMapper.countByProfile(
+        long total = profileAnswerCountService.count(
                 query.getUserId(), query.getQuestionnaireId(),
                 realName, schoolName, city, county);
         if (total == 0) {

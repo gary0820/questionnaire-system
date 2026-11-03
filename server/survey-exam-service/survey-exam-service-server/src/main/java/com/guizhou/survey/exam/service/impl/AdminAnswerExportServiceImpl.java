@@ -18,6 +18,7 @@ import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport.UnsubmittedAssignment;
 import com.guizhou.survey.exam.support.AnswerExportRowRenderer;
 import com.guizhou.survey.exam.support.AnswerXlsxRenderer;
+import com.guizhou.survey.exam.support.ProfileAnswerCountService;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +52,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
 
     private final AnswerMapper answerMapper;
     private final AdminAnswerQuerySupport querySupport;
+    private final ProfileAnswerCountService profileAnswerCountService;
     private final QuestionClient questionClient;
     private final AnswerExportRowRenderer rowRenderer;
     private final AnswerXlsxRenderer xlsxRenderer;
@@ -72,7 +74,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
         for (Integer questionnaireId : questionnaireIds) {
             totalByQuestionnaire.put(questionnaireId,
                     profileFilter
-                            ? answerMapper.countByProfileBefore(
+                            ? profileAnswerCountService.countBefore(
                                     pageQuery.getUserId(), questionnaireId,
                                     trim(pageQuery.getRealName()), trim(pageQuery.getSchoolName()),
                                     trim(pageQuery.getCity()), trim(pageQuery.getCounty()), cutoff)

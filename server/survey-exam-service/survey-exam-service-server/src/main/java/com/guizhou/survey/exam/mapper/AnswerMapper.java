@@ -113,4 +113,17 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("afterTime") LocalDateTime afterTime,
             @Param("afterId") Long afterId,
             @Param("limit") int limit);
+
+    /** 只取名单主键，交给服务层按小批次并行统计，避免一次 JOIN 做几十万次随机查找。 */
+    List<Long> selectProfileUserIds(
+            @Param("userId") Long userId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county);
+
+    long countByUserIds(
+            @Param("userIds") List<Long> userIds,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("cutoff") LocalDateTime cutoff);
 }

@@ -138,4 +138,41 @@
     LIMIT #{limit}
   </select>
 
+  <select id="selectProfileUserIds" resultType="java.lang.Long">
+    SELECT u.id
+    FROM survey_auth.exam_user AS u
+    WHERE 1 = 1
+    <if test="userId != null">
+      AND u.id = #{userId}
+    </if>
+    <if test="realName != null and realName != ''">
+      AND u.real_name LIKE CONCAT(#{realName}, '%')
+    </if>
+    <if test="schoolName != null and schoolName != ''">
+      AND u.school_name LIKE CONCAT(#{schoolName}, '%')
+    </if>
+    <if test="city != null and city != ''">
+      AND u.city = #{city}
+    </if>
+    <if test="county != null and county != ''">
+      AND u.county = #{county}
+    </if>
+    ORDER BY u.id
+  </select>
+
+  <select id="countByUserIds" resultType="long">
+    SELECT COUNT(*)
+    FROM survey_exam.answer AS a FORCE INDEX(idx_user_questionnaire_time)
+    WHERE a.user_id IN
+    <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+      #{userId}
+    </foreach>
+    <if test="questionnaireId != null">
+      AND a.questionnaire_id = #{questionnaireId}
+    </if>
+    <if test="cutoff != null">
+      AND a.create_time &lt;= #{cutoff}
+    </if>
+  </select>
+
 </mapper>
