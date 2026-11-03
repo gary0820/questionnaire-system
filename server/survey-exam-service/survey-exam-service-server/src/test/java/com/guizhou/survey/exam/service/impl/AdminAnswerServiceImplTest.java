@@ -63,7 +63,7 @@ class AdminAnswerServiceImplTest {
         service = new AdminAnswerServiceImpl(mapper,
                 new AdminAnswerQuerySupport(
                         mapper, auth, questionClient, redis, new ObjectMapper(), indexExecutor),
-                questionClient, new ObjectMapper(), redis);
+                questionClient, new ObjectMapper());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
 
@@ -155,16 +155,6 @@ class AdminAnswerServiceImplTest {
                 .contains("ORDER BY create_time ASC,id ASC"));
         assertEquals(2L, result.getRows().getFirst().getId());
         assertEquals(1L, result.getRows().getLast().getId());
-    }
-
-    @Test
-    void scheduledWarmupRefreshesAllAnswerTotal() {
-        when(mapper.selectCount(any())).thenReturn(50_000_010L);
-
-        service.refreshAnswerTotalCache();
-
-        verify(mapper).selectCount(any());
-        verify(valueOperations).set(eq("survey:exam:answer:total"), eq("50000010"), any());
     }
 
     @Test

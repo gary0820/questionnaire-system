@@ -152,6 +152,22 @@ class AdminAnswerQuerySupportTest {
     }
 
     @Test
+    void staleAnswerVersionRejectsReadyIndexAndStartsRebuild() {
+        when(redis.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("survey:exam:{unsubmitted-1}:meta")).thenReturn(
+                "{\"status\":\"READY\",\"total\":10,\"chunks\":1,"
+                        + "\"version\":\"v1\",\"answerVersion\":1,\"updatedAt\":1}");
+        when(valueOperations.get("survey:exam:unsubmitted-version:1")).thenReturn("2");
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setQuestionnaireIds(List.of(1));
+
+        AdminAnswerQuerySupport.UnsubmittedPageResult result = support().unsubmittedPage(query);
+
+        assertTrue(result.indexing());
+        verify(redis).delete("survey:exam:{unsubmitted-1}:meta");
+    }
+
+    @Test
     void streamingUnsubmittedDoesNotApplySubmittedPageLimit() {
         List<Long> candidateIds = LongStream.rangeClosed(1, 5001).boxed().toList();
         when(authUserClient.listIdsByCondition(any()))

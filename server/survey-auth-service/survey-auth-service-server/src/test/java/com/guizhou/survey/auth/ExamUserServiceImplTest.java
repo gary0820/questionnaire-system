@@ -33,7 +33,6 @@ import org.mockito.Mock;
 import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
@@ -47,7 +46,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -72,8 +70,6 @@ class ExamUserServiceImplTest {
     @Mock
     private StringRedisTemplate redis;
     @Mock
-    private ValueOperations<String, String> valueOperations;
-    @Mock
     private ObjectMapper objectMapper;
     @Mock
     private PasswordEncoder passwordEncoder;
@@ -97,7 +93,6 @@ class ExamUserServiceImplTest {
     /** 写方法要过 AdminOnly 那道闸，默认以 admin 登录 */
     @BeforeEach
     void loginAsAdmin() {
-        lenient().when(redis.opsForValue()).thenReturn(valueOperations);
         UserContext.set(LoginUser.builder().userId(1L).username("admin").role(Roles.ADMIN).build());
     }
 
@@ -161,8 +156,8 @@ class ExamUserServiceImplTest {
     }
 
     @Test
-    void page_usesCachedUserTotalWhenNoFilters() {
-        when(valueOperations.get("survey:auth:user-total")).thenReturn("10000019");
+    void pageAlwaysUsesDatabaseTotalWhenNoFilters() {
+        when(examUserMapper.countWithRole(any(), any())).thenReturn(10_000_019L);
         when(examUserMapper.selectPageIdsWithRole(any(), eq(0L), eq(20), eq(false), any(), any()))
                 .thenReturn(List.of());
 
@@ -170,7 +165,7 @@ class ExamUserServiceImplTest {
         ExamUserPageVO result = service.page(dto);
 
         assertEquals(10_000_019L, result.getTotal());
-        verify(examUserMapper, never()).countWithRole(any(), any());
+        verify(examUserMapper).countWithRole(any(), any());
     }
 
     @Test

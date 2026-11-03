@@ -24,20 +24,14 @@ import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import java.time.Duration;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -48,31 +42,10 @@ import java.util.stream.Stream;
 @Slf4j
 @RequiredArgsConstructor
 public class AdminAnswerServiceImpl implements AdminAnswerService {
-
-    private static final String ANSWER_TOTAL_CACHE_KEY = "survey:exam:answer:total";
-    private static final String QUESTIONNAIRE_TOTAL_CACHE_PREFIX =
-            "survey:exam:answer:total:questionnaire:";
-    private static final Duration ANSWER_TOTAL_CACHE_TTL = Duration.ofMinutes(10);
-    private static final long ANSWER_TOTAL_INITIAL_DELAY_MILLIS = 5_000L;
-    private static final long ANSWER_TOTAL_REFRESH_DELAY_MILLIS = 300_000L;
-    private static final int PAGE_ANCHOR_BLOCK_SIZE = 100_000;
-    private static final long PAGE_ANCHOR_INITIAL_DELAY_MILLIS = 10_000L;
-    private static final long PAGE_ANCHOR_REFRESH_DELAY_MILLIS = 1_800_000L;
-    private static final String PAGE_ANCHOR_KEY_PREFIX = "survey:exam:answer-page-anchors:v1:";
-    private static final String PAGE_ANCHOR_LOCK_KEY = "survey:exam:answer-page-anchors:builder-lock";
-    private static final String PAGE_ANCHOR_BUILT_AT_KEY =
-            "survey:exam:answer-page-anchors:built-at";
-    private static final Duration PAGE_ANCHOR_TTL = Duration.ofHours(2);
-    private static final Duration PAGE_ANCHOR_LOCK_TTL = Duration.ofMinutes(30);
-
     private final AnswerMapper answerMapper;
     private final AdminAnswerQuerySupport querySupport;
     private final QuestionClient questionClient;
     private final ObjectMapper objectMapper;
-    private final StringRedisTemplate redis;
-
-    /** 稀疏分页边界常驻内存，Redis 只负责跨实例共享和重启恢复。 */
-    private final Map<String, List<AnswerPageAnchor>> pageAnchors = new ConcurrentHashMap<>();
 
     @Override
     public AnswerPageVO page(AnswerPageRequestDTO query) {
@@ -88,26 +61,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
                 .eq(query.getQuestionnaireId() != null, Answer::getQuestionnaireId, query.getQuestionnaireId())
                 .in(matchedUserIds != null, Answer::getUserId, matchedUserIds);
 
-        boolean allAnswers = query.getUserId() == null
-                && query.getQuestionnaireId() == null
-                && matchedUserIds == null;
-        boolean questionnaireOnly = query.getUserId() == null
-                && query.getQuestionnaireId() != null
-                && matchedUserIds == null;
-        long total;
-        if (allAnswers) {
-            String cached = null;
-            try {
-                cached = redis.opsForValue().get(ANSWER_TOTAL_CACHE_KEY);
-            } catch (RuntimeException e) {
-                log.warn("[答卷总数] 读取缓存失败，降级查库", e);
-            }
-            total = cached == null ? countAllAnswers() : Long.parseLong(cached);
-        } else if (questionnaireOnly) {
-            total = questionnaireTotal(query.getQuestionnaireId());
-        } else {
-            total = answerMapper.selectCount(wrapper);
-        }
+        long total = answerMapper.selectCount(wrapper);
         if (total == 0) {
             return new AnswerPageVO(0, List.of());
         }
@@ -119,26 +73,9 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             return new AnswerPageVO(total, List.of());
         }
         int limit = (int) Math.min(query.getSize(), total - offset);
-        String anchorScope = query.getUserId() == null && matchedUserIds == null
-                ? (query.getQuestionnaireId() == null ? "all" : "q:" + query.getQuestionnaireId())
-                : null;
-        AnswerPageAnchor anchor = anchorScope == null ? null : findPageAnchor(anchorScope, offset, total);
-        boolean reverse = anchor == null && offset > total / 2;
-        long pageOffset;
-        if (anchor != null) {
-            pageOffset = offset - currentAnchorRank(anchor, total);
-        } else {
-            pageOffset = reverse ? total - offset - limit : offset;
-        }
+        boolean reverse = offset > total / 2;
+        long pageOffset = reverse ? total - offset - limit : offset;
         wrapper.select(Answer::getId);
-        if (anchor != null) {
-            LocalDateTime boundaryTime = LocalDateTime.parse(
-                    anchor.boundaryCreateTime(), DateTimeFormatter.ISO_LOCAL_DATE_TIME);
-            wrapper.and(condition -> condition
-                    .lt(Answer::getCreateTime, boundaryTime)
-                    .or(tie -> tie.eq(Answer::getCreateTime, boundaryTime)
-                            .le(Answer::getId, anchor.boundaryId())));
-        }
         if (reverse) {
             wrapper.orderByAsc(Answer::getCreateTime, Answer::getId);
         } else {
@@ -185,66 +122,6 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             return item;
         }).toList();
         return new AnswerPageVO(total, rows);
-    }
-
-    /** 启动后预热、此后每 5 分钟刷新，用户请求无需承担全表精确计数。 */
-    @Scheduled(initialDelay = ANSWER_TOTAL_INITIAL_DELAY_MILLIS,
-            fixedDelay = ANSWER_TOTAL_REFRESH_DELAY_MILLIS)
-    public void refreshAnswerTotalCache() {
-        try {
-            countAllAnswers();
-        } catch (RuntimeException e) {
-            log.warn("[答卷总数] 后台刷新失败，等待下次重试", e);
-        }
-    }
-
-    /** 预热全局和各问卷的稀疏锚点；旧值在新列表完整生成后原子替换。 */
-    @Scheduled(initialDelay = PAGE_ANCHOR_INITIAL_DELAY_MILLIS,
-            fixedDelay = PAGE_ANCHOR_REFRESH_DELAY_MILLIS)
-    public void refreshPageAnchors() {
-        Boolean locked = null;
-        try {
-            locked = redis.opsForValue().setIfAbsent(
-                    PAGE_ANCHOR_LOCK_KEY, "1", PAGE_ANCHOR_LOCK_TTL);
-            if (!Boolean.TRUE.equals(locked)) {
-                loadStoredPageAnchors();
-                return;
-            }
-            String builtAt = redis.opsForValue().get(PAGE_ANCHOR_BUILT_AT_KEY);
-            if (builtAt != null
-                    && System.currentTimeMillis() - Long.parseLong(builtAt)
-                    < PAGE_ANCHOR_REFRESH_DELAY_MILLIS) {
-                loadStoredPageAnchors();
-                return;
-            }
-            long total = answerMapper.selectCount(new LambdaQueryWrapper<>());
-            publishPageAnchor("all", total, null);
-            List<Integer> questionnaireIds = answerMapper.selectList(new LambdaQueryWrapper<Answer>()
-                            .select(Answer::getQuestionnaireId)
-                            .groupBy(Answer::getQuestionnaireId))
-                    .stream().map(Answer::getQuestionnaireId).distinct().sorted().toList();
-            for (Integer questionnaireId : questionnaireIds) {
-                long questionnaireTotal = answerMapper.selectCount(
-                        new LambdaQueryWrapper<Answer>()
-                                .eq(Answer::getQuestionnaireId, questionnaireId));
-                cacheQuestionnaireTotal(questionnaireId, questionnaireTotal);
-                publishPageAnchor("q:" + questionnaireId,
-                        questionnaireTotal, questionnaireId);
-            }
-            redis.opsForValue().set(PAGE_ANCHOR_BUILT_AT_KEY,
-                    Long.toString(System.currentTimeMillis()), PAGE_ANCHOR_TTL);
-        } catch (RuntimeException e) {
-            log.warn("[答卷分页] 后台刷新锚点失败，继续使用旧锚点", e);
-            loadStoredPageAnchors();
-        } finally {
-            if (Boolean.TRUE.equals(locked)) {
-                try {
-                    redis.delete(PAGE_ANCHOR_LOCK_KEY);
-                } catch (RuntimeException e) {
-                    log.warn("[答卷分页] 释放锚点构建锁失败，等待 TTL 自愈", e);
-                }
-            }
-        }
     }
 
     @Override
@@ -333,16 +210,6 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         return detail;
     }
 
-    private long countAllAnswers() {
-        long total = answerMapper.selectCount(new LambdaQueryWrapper<>());
-        try {
-            redis.opsForValue().set(ANSWER_TOTAL_CACHE_KEY, String.valueOf(total), ANSWER_TOTAL_CACHE_TTL);
-        } catch (RuntimeException e) {
-            log.warn("[答卷总数] 写入缓存失败，不影响本次查询", e);
-        }
-        return total;
-    }
-
     /** 网关允许答卷者进入 /api/exam/**，管理端查询必须在访问数据库前再次校验角色。 */
     private void requireAdmin(String message) {
         LoginUser user = UserContext.require();
@@ -358,123 +225,4 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         return StringUtils.hasText(value) ? value : null;
     }
 
-    private long questionnaireTotal(Integer questionnaireId) {
-        String key = QUESTIONNAIRE_TOTAL_CACHE_PREFIX + questionnaireId;
-        try {
-            String cached = redis.opsForValue().get(key);
-            if (cached != null) {
-                return Long.parseLong(cached);
-            }
-        } catch (RuntimeException e) {
-            log.warn("[答卷总数] 读取问卷缓存失败，降级查库。questionnaireId={}",
-                    questionnaireId, e);
-        }
-        long total = answerMapper.selectCount(new LambdaQueryWrapper<Answer>()
-                .eq(Answer::getQuestionnaireId, questionnaireId));
-        cacheQuestionnaireTotal(questionnaireId, total);
-        return total;
-    }
-
-    private void cacheQuestionnaireTotal(Integer questionnaireId, long total) {
-        try {
-            redis.opsForValue().set(QUESTIONNAIRE_TOTAL_CACHE_PREFIX + questionnaireId,
-                    String.valueOf(total), ANSWER_TOTAL_CACHE_TTL);
-        } catch (RuntimeException e) {
-            log.warn("[答卷总数] 写入问卷缓存失败，不影响本次查询。questionnaireId={}",
-                    questionnaireId, e);
-        }
-    }
-
-    private void loadStoredPageAnchors() {
-        List<Integer> questionnaireIds = answerMapper.selectList(new LambdaQueryWrapper<Answer>()
-                        .select(Answer::getQuestionnaireId)
-                        .groupBy(Answer::getQuestionnaireId))
-                .stream().map(Answer::getQuestionnaireId).distinct().toList();
-        loadStoredPageAnchor("all");
-        questionnaireIds.forEach(id -> loadStoredPageAnchor("q:" + id));
-    }
-
-    private List<AnswerPageAnchor> loadStoredPageAnchor(String scope) {
-        List<AnswerPageAnchor> cached = pageAnchors.get(scope);
-        if (cached != null) {
-            return cached;
-        }
-        try {
-            String json = redis.opsForValue().get(PAGE_ANCHOR_KEY_PREFIX + scope);
-            List<AnswerPageAnchor> anchors = json == null ? List.of()
-                    : objectMapper.readValue(json, new TypeReference<List<AnswerPageAnchor>>() {});
-            if (!anchors.isEmpty()) {
-                pageAnchors.put(scope, anchors);
-            }
-            return anchors;
-        } catch (Exception e) {
-            log.warn("[答卷分页] 读取锚点失败，使用两阶段索引降级", e);
-            return List.of();
-        }
-    }
-
-    private void publishPageAnchor(String scope, long total, Integer questionnaireId) {
-        List<AnswerPageAnchor> anchors = new ArrayList<>();
-        long processed = 0;
-        long blockNo = 0;
-        LocalDateTime afterTime = null;
-        Long afterId = null;
-        while (processed + PAGE_ANCHOR_BLOCK_SIZE <= total) {
-            final LocalDateTime boundaryTime = afterTime;
-            final Long boundaryId = afterId;
-            LambdaQueryWrapper<Answer> batchQuery = new LambdaQueryWrapper<Answer>()
-                    .select(Answer::getId, Answer::getCreateTime)
-                    .eq(questionnaireId != null, Answer::getQuestionnaireId, questionnaireId)
-                    .and(boundaryTime != null, condition -> condition
-                            .lt(Answer::getCreateTime, boundaryTime)
-                            .or(tie -> tie.eq(Answer::getCreateTime, boundaryTime)
-                                    .lt(Answer::getId, boundaryId)))
-                    .orderByDesc(Answer::getCreateTime, Answer::getId)
-                    .last("LIMIT " + PAGE_ANCHOR_BLOCK_SIZE);
-            List<Answer> batch = answerMapper.selectList(batchQuery);
-            if (batch.size() < PAGE_ANCHOR_BLOCK_SIZE) {
-                break;
-            }
-            Answer boundary = batch.getLast();
-            anchors.add(new AnswerPageAnchor(
-                    blockNo,
-                    PAGE_ANCHOR_BLOCK_SIZE,
-                    boundary.getCreateTime().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
-                    boundary.getId(),
-                    total));
-            processed += PAGE_ANCHOR_BLOCK_SIZE;
-            blockNo++;
-            afterTime = boundary.getCreateTime();
-            afterId = boundary.getId();
-        }
-        try {
-            redis.opsForValue().set(PAGE_ANCHOR_KEY_PREFIX + scope,
-                    objectMapper.writeValueAsString(anchors), PAGE_ANCHOR_TTL);
-            pageAnchors.put(scope, List.copyOf(anchors));
-        } catch (Exception e) {
-            log.warn("[答卷分页] 发布锚点失败，保留旧锚点。scope={}", scope, e);
-        }
-    }
-
-    private AnswerPageAnchor findPageAnchor(String scope, long offset, long total) {
-        List<AnswerPageAnchor> anchors = loadStoredPageAnchor(scope);
-        AnswerPageAnchor selected = null;
-        for (AnswerPageAnchor anchor : anchors) {
-            long rank = currentAnchorRank(anchor, total);
-            if (rank > offset) {
-                break;
-            }
-            selected = anchor;
-        }
-        return selected;
-    }
-
-    private long currentAnchorRank(AnswerPageAnchor anchor, long total) {
-        long snapshotRank = (anchor.blockNo() + 1) * anchor.blockSize() - 1;
-        return Math.max(0, snapshotRank + total - anchor.snapshotTotal());
-    }
-
-    private record AnswerPageAnchor(long blockNo, int blockSize, String boundaryCreateTime,
-                                    long boundaryId, long snapshotTotal) {
-    }
 }

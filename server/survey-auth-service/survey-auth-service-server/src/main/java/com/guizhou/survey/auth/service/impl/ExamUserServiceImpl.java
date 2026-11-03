@@ -42,7 +42,6 @@ import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -133,19 +132,6 @@ public class ExamUserServiceImpl implements ExamUserService {
     /** 没传 / 传了非法值时的默认每页条数，与前端 ProTable 的默认值一致 */
     private static final int DEFAULT_PAGE_SIZE = 20;
 
-    /** 千万级 exam_user 的无筛选精确总数缓存；写操作主动失效，并保留短 TTL 自愈。 */
-    private static final String USER_TOTAL_CACHE_KEY = "survey:auth:user-total";
-    private static final Duration USER_TOTAL_CACHE_TTL = Duration.ofMinutes(5);
-    private static final int PAGE_ANCHOR_BLOCK_SIZE = 100_000;
-    private static final long PAGE_ANCHOR_INITIAL_DELAY_MILLIS = 10_000L;
-    private static final long PAGE_ANCHOR_REFRESH_DELAY_MILLIS = 1_800_000L;
-    private static final String PAGE_ANCHOR_KEY = "survey:auth:user-page-anchors:v1";
-    private static final String PAGE_ANCHOR_LOCK_KEY = "survey:auth:user-page-anchors:builder-lock";
-    private static final String PAGE_ANCHOR_BUILT_AT_KEY =
-            "survey:auth:user-page-anchors:built-at";
-    private static final Duration PAGE_ANCHOR_TTL = Duration.ofHours(2);
-    private static final Duration PAGE_ANCHOR_LOCK_TTL = Duration.ofMinutes(30);
-
     private final ExamUserMapper examUserMapper;
     private final ExamRoleMapper examRoleMapper;
     private final ExamRoleQuestionnaireMapper roleQuizMapper;
@@ -158,8 +144,6 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     /** 逐行 Bean Validation：@Valid 是整批 fail-fast，我们要"逐行报错"，所以手动调它 */
     private final Validator validator;
-
-    private volatile List<UserPageAnchor> pageAnchors = List.of();
 
     // ==================================================================================
     //  一、用户端：答卷者自己的操作
@@ -525,26 +509,18 @@ public class ExamUserServiceImpl implements ExamUserService {
         }
 
         // 2. 先数总数。总数为 0 就直接返回空页，省掉一次注定查不到数据的查询
-        long total = userTotal(dto, usernameUpper);
+        long total = examUserMapper.countWithRole(dto, usernameUpper);
         long totalPages = (total + pageSize - 1) / pageSize;
         int pageNo = (int) Math.min(requestedPage, Math.max(1, totalPages));
         long offset = (long) (pageNo - 1) * pageSize;
         List<ExamUserPageVO.Item> rows = List.of();
         if (total > offset) {
             int limit = (int) Math.min(pageSize, total - offset);
-            boolean filtered = hasPageFilter(dto);
-            UserPageAnchor anchor = filtered ? null : findPageAnchor(offset, total);
-            boolean reverse = anchor == null && offset > total / 2;
-            long queryOffset;
-            if (anchor != null) {
-                queryOffset = offset - currentAnchorRank(anchor, total);
-            } else {
-                queryOffset = reverse ? total - offset - limit : offset;
-            }
+            boolean reverse = offset > total / 2;
+            long queryOffset = reverse ? total - offset - limit : offset;
             String pageUpper = total <= SMALL_USER_RESULT_COUNT ? usernameUpper : null;
             List<Long> pageIds = new ArrayList<>(examUserMapper.selectPageIdsWithRole(
-                    dto, queryOffset, limit, reverse, pageUpper,
-                    anchor == null ? null : anchor.anchorUserId()));
+                    dto, queryOffset, limit, reverse, pageUpper, null));
             if (reverse) {
                 Collections.reverse(pageIds);
             }
@@ -594,7 +570,6 @@ public class ExamUserServiceImpl implements ExamUserService {
         user.setRoleId(dto.getRoleId());
         user.setStatus(1);
         examUserMapper.insert(user);
-        invalidateUserTotal();
         return user.getId();
     }
 
@@ -808,9 +783,6 @@ public class ExamUserServiceImpl implements ExamUserService {
         // ⑥ 计数一律用"实际成功数"：toInsert.size() 是打算插多少，不等于插成了多少
         result.setImported(inserted);
         result.setUpdated(updated);
-        if (inserted > 0) {
-            invalidateUserTotal();
-        }
         log.info("[名单导入] 本批 {} 行 → 新增 {}、覆盖 {}、跳过 {}、失败 {}",
                 rows.size(), inserted, updated, result.getSkipped(), result.getFailed());
         return result;
@@ -952,154 +924,6 @@ public class ExamUserServiceImpl implements ExamUserService {
         if (dto.getLimit() != null && (dto.getLimit() < 1 || dto.getLimit() > 50_000)) {
             throw new BizException(ResultCode.BIZ_ERROR, "limit 必须在 1 到 50000 之间");
         }
-    }
-
-    /**
-     * 无筛选总数缓存：名单页首次仍走精确 COUNT，后续 5 分钟直接读 Redis。
-     * 带任一筛选条件时不能复用全量总数，仍执行数据库精确统计。
-     */
-    private long userTotal(ExamUserPageDTO dto, String usernameUpper) {
-        if (hasPageFilter(dto)) {
-            return examUserMapper.countWithRole(dto, usernameUpper);
-        }
-        try {
-            String cached = redis.opsForValue().get(USER_TOTAL_CACHE_KEY);
-            if (cached != null) {
-                return Long.parseLong(cached);
-            }
-        } catch (RuntimeException e) {
-            // 缓存异常不能影响名单主链路，降级为数据库统计。
-            log.warn("[名单总数] 读取缓存失败，降级查库", e);
-        }
-
-        long total = examUserMapper.countWithRole(dto, usernameUpper);
-        try {
-            redis.opsForValue().set(USER_TOTAL_CACHE_KEY, String.valueOf(total),
-                    USER_TOTAL_CACHE_TTL);
-        } catch (RuntimeException e) {
-            log.warn("[名单总数] 写入缓存失败，不影响本次查询", e);
-        }
-        return total;
-    }
-
-    private boolean hasPageFilter(ExamUserPageDTO dto) {
-        return StringUtils.hasText(dto.getCity())
-                || StringUtils.hasText(dto.getCounty())
-                || dto.getRoleId() != null
-                || StringUtils.hasText(dto.getKeyword())
-                || StringUtils.hasText(dto.getUsername())
-                || StringUtils.hasText(dto.getRealName())
-                || StringUtils.hasText(dto.getSchoolName())
-                || dto.getStatus() != null;
-    }
-
-    private void invalidateUserTotal() {
-        try {
-            redis.delete(USER_TOTAL_CACHE_KEY);
-        } catch (RuntimeException e) {
-            // 失效失败由 5 分钟 TTL 自愈，不能让已经成功的写入反向报错。
-            log.warn("[名单总数] 缓存失效失败，等待 TTL 自愈", e);
-        }
-    }
-
-    /** 每 30 分钟从主键索引重建名单锚点，完整生成后原子替换 Redis 与本地快照。 */
-    @Scheduled(initialDelay = PAGE_ANCHOR_INITIAL_DELAY_MILLIS,
-            fixedDelay = PAGE_ANCHOR_REFRESH_DELAY_MILLIS)
-    public void refreshUserPageAnchors() {
-        Boolean locked = null;
-        try {
-            locked = redis.opsForValue().setIfAbsent(
-                    PAGE_ANCHOR_LOCK_KEY, "1", PAGE_ANCHOR_LOCK_TTL);
-            if (!Boolean.TRUE.equals(locked)) {
-                loadStoredPageAnchors();
-                return;
-            }
-            String builtAt = redis.opsForValue().get(PAGE_ANCHOR_BUILT_AT_KEY);
-            if (builtAt != null
-                    && System.currentTimeMillis() - Long.parseLong(builtAt)
-                    < PAGE_ANCHOR_REFRESH_DELAY_MILLIS) {
-                loadStoredPageAnchors();
-                return;
-            }
-            long total = examUserMapper.countWithRole(new ExamUserPageDTO(), null);
-            List<UserPageAnchor> anchors = new ArrayList<>();
-            long processed = 0;
-            long blockNo = 0;
-            Long afterId = null;
-            while (processed + PAGE_ANCHOR_BLOCK_SIZE <= total) {
-                final Long boundaryId = afterId;
-                List<ExamUser> batch = examUserMapper.selectList(
-                        new LambdaQueryWrapper<ExamUser>()
-                                .select(ExamUser::getId)
-                                .lt(boundaryId != null, ExamUser::getId, boundaryId)
-                                .orderByDesc(ExamUser::getId)
-                                .last("LIMIT " + PAGE_ANCHOR_BLOCK_SIZE));
-                if (batch.size() < PAGE_ANCHOR_BLOCK_SIZE) {
-                    break;
-                }
-                Long anchorUserId = batch.getLast().getId();
-                anchors.add(new UserPageAnchor(
-                        blockNo, PAGE_ANCHOR_BLOCK_SIZE, anchorUserId, total));
-                processed += PAGE_ANCHOR_BLOCK_SIZE;
-                blockNo++;
-                afterId = anchorUserId;
-            }
-            redis.opsForValue().set(PAGE_ANCHOR_KEY,
-                    objectMapper.writeValueAsString(anchors), PAGE_ANCHOR_TTL);
-            redis.opsForValue().set(PAGE_ANCHOR_BUILT_AT_KEY,
-                    Long.toString(System.currentTimeMillis()), PAGE_ANCHOR_TTL);
-            pageAnchors = List.copyOf(anchors);
-        } catch (Exception e) {
-            log.warn("[名单分页] 后台刷新锚点失败，继续使用旧锚点", e);
-            loadStoredPageAnchors();
-        } finally {
-            if (Boolean.TRUE.equals(locked)) {
-                try {
-                    redis.delete(PAGE_ANCHOR_LOCK_KEY);
-                } catch (RuntimeException e) {
-                    log.warn("[名单分页] 释放锚点构建锁失败，等待 TTL 自愈", e);
-                }
-            }
-        }
-    }
-
-    private void loadStoredPageAnchors() {
-        try {
-            String json = redis.opsForValue().get(PAGE_ANCHOR_KEY);
-            if (json != null) {
-                pageAnchors = objectMapper.readValue(
-                        json, objectMapper.getTypeFactory().constructCollectionType(
-                                List.class, UserPageAnchor.class));
-            }
-        } catch (Exception e) {
-            log.warn("[名单分页] 读取锚点失败，使用两阶段索引降级", e);
-        }
-    }
-
-    private UserPageAnchor findPageAnchor(long offset, long total) {
-        List<UserPageAnchor> anchors = pageAnchors;
-        if (anchors.isEmpty()) {
-            loadStoredPageAnchors();
-            anchors = pageAnchors;
-        }
-        UserPageAnchor selected = null;
-        for (UserPageAnchor anchor : anchors) {
-            long rank = currentAnchorRank(anchor, total);
-            if (rank > offset) {
-                break;
-            }
-            selected = anchor;
-        }
-        return selected;
-    }
-
-    private long currentAnchorRank(UserPageAnchor anchor, long total) {
-        long snapshotRank = (anchor.blockNo() + 1) * anchor.blockSize() - 1;
-        return Math.max(0, snapshotRank + total - anchor.snapshotTotal());
-    }
-
-    private record UserPageAnchor(long blockNo, int blockSize,
-                                  long anchorUserId, long snapshotTotal) {
     }
 
     @Override

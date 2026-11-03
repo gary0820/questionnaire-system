@@ -4,6 +4,7 @@ import com.guizhou.survey.common.util.UuidUtils;
 import com.guizhou.survey.exam.config.RabbitMqConfig;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
+import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.rabbitmq.client.Channel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -13,6 +14,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.AmqpHeaders;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
@@ -38,6 +40,7 @@ public class AnswerSubmitConsumer {
 
     private final AnswerMapper answerMapper;
     private final RabbitTemplate rabbitTemplate;
+    private final StringRedisTemplate redis;
 
     @RabbitListener(queues = RabbitMqConfig.SUBMIT_QUEUE)
     public void onMessage(@Payload AnswerSubmitMessage message, Message raw,
@@ -66,6 +69,14 @@ public class AnswerSubmitConsumer {
             answer.setQuestionnaireId(message.getQuestionnaireId());
             answer.setAnswers(message.getAnswers());
             answerMapper.insert(answer);
+            try {
+                redis.opsForValue().increment(String.format(
+                        AdminAnswerQuerySupport.UNSUBMITTED_VERSION_KEY_FORMAT,
+                        message.getQuestionnaireId()));
+            } catch (RuntimeException e) {
+                log.warn("答卷已落库，但未答卷索引版本更新失败。questionnaireId={}",
+                        message.getQuestionnaireId(), e);
+            }
             channel.basicAck(deliveryTag, false);
         } catch (Exception e) {
             log.error("答卷落库失败，转入重试队列。userId={}, questionnaireId={}",

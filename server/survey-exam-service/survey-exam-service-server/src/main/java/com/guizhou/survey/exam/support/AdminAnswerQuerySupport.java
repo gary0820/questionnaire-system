@@ -47,6 +47,8 @@ public class AdminAnswerQuerySupport {
     private static final int UNSUBMITTED_INDEX_CHUNK_SIZE = 5000;
     private static final int MAX_FILTERED_USER_COUNT = 5000;
     private static final String ALL_PROFILE_SCOPE = "all";
+    public static final String UNSUBMITTED_VERSION_KEY_FORMAT =
+            "survey:exam:unsubmitted-version:%d";
     private static final String UNSUBMITTED_INDEX_KEY_FORMAT =
             "survey:exam:{unsubmitted-%d}:%s";
     private static final Duration UNSUBMITTED_INDEX_TTL = Duration.ofMinutes(10);
@@ -268,7 +270,9 @@ public class AdminAnswerQuerySupport {
             }
             writeUnsubmittedIndexMeta(
                     questionnaireId, scope, new UnsubmittedIndexMeta(
-                            "BUILDING", 0, 0, null, System.currentTimeMillis()));
+                            "BUILDING", 0, 0, null,
+                            currentUnsubmittedVersion(questionnaireId),
+                            System.currentTimeMillis()));
             unsubmittedIndexExecutor.execute(
                     () -> buildUnsubmittedIndex(query, questionnaireId, scope, lockKey));
         } catch (RuntimeException e) {
@@ -284,6 +288,7 @@ public class AdminAnswerQuerySupport {
             UnsubmittedPageRequestDTO query, Integer questionnaireId,
             String scope, String lockKey) {
         String version = UUID.randomUUID().toString().replace("-", "");
+        long answerVersion = currentUnsubmittedVersion(questionnaireId);
         List<Long> buffer = new ArrayList<>(UNSUBMITTED_INDEX_CHUNK_SIZE);
         long[] total = {0};
         int[] chunks = {0};
@@ -300,7 +305,8 @@ public class AdminAnswerQuerySupport {
                 if (now - lastMetaUpdate[0] >= Duration.ofSeconds(30).toMillis()) {
                     writeUnsubmittedIndexMeta(questionnaireId, scope,
                             new UnsubmittedIndexMeta(
-                                    "BUILDING", total[0], chunks[0], version, now));
+                                    "BUILDING", total[0], chunks[0], version,
+                                    answerVersion, now));
                     lastMetaUpdate[0] = now;
                 }
             });
@@ -310,7 +316,8 @@ public class AdminAnswerQuerySupport {
             }
             writeUnsubmittedIndexMeta(questionnaireId, scope,
                     new UnsubmittedIndexMeta(
-                            "READY", total[0], chunks[0], version, System.currentTimeMillis()));
+                            "READY", total[0], chunks[0], version,
+                            answerVersion, System.currentTimeMillis()));
             log.info("[未答卷索引] 构建完成 questionnaireId={} scope={} total={} chunks={}",
                     questionnaireId, scope, total[0], chunks[0]);
         } catch (Exception e) {
@@ -357,6 +364,10 @@ public class AdminAnswerQuerySupport {
             Integer questionnaireId, String scope, UnsubmittedIndexMeta meta,
             long requestedOffset, int pageSize) {
         try {
+            if (meta.answerVersion() != currentUnsubmittedVersion(questionnaireId)) {
+                redis.delete(indexKey(questionnaireId, scope, "meta"));
+                return new UnsubmittedPageResult(meta.total(), List.of(), true);
+            }
             List<UnsubmittedAssignment> pageItems = new ArrayList<>(pageSize);
             long cursor = requestedOffset;
             while (cursor < meta.total() && pageItems.size() < pageSize) {
@@ -402,6 +413,17 @@ public class AdminAnswerQuerySupport {
             Integer questionnaireId, String scope, String version, int chunkNo) {
         return indexKey(questionnaireId, scope,
                 "chunk:" + version + ":" + chunkNo);
+    }
+
+    private long currentUnsubmittedVersion(Integer questionnaireId) {
+        try {
+            String value = redis.opsForValue().get(
+                    String.format(UNSUBMITTED_VERSION_KEY_FORMAT, questionnaireId));
+            return value == null ? 0L : Long.parseLong(value);
+        } catch (RuntimeException e) {
+            log.warn("[未答卷索引] 读取答卷版本失败 questionnaireId={}", questionnaireId, e);
+            return 0L;
+        }
     }
 
     private Set<Long> submittedUserIds(Integer questionnaireId, List<Long> shouldAnswerIds) {
@@ -456,6 +478,7 @@ public class AdminAnswerQuerySupport {
     }
 
     private record UnsubmittedIndexMeta(
-            String status, long total, int chunks, String version, long updatedAt) {
+            String status, long total, int chunks, String version,
+            long answerVersion, long updatedAt) {
     }
 }
