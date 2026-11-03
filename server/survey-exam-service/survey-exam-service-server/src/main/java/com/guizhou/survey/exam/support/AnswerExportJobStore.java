@@ -71,13 +71,18 @@ public class AnswerExportJobStore {
         redis.opsForList().rightPush(PENDING_KEY, taskId);
     }
 
-    public boolean lockUser(String ownerId, String taskId) {
+    /**
+     * 锁定某管理员的一类导出。
+     *
+     * <p>已答卷和未答卷使用不同 kind，因此两者可同时存在；同一类型的重复任务仍被拒绝。
+     */
+    public boolean lockUser(String ownerId, String kind, String taskId) {
         return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(
-                USER_ACTIVE_PREFIX + ownerId, taskId, retention()));
+                userActiveKey(ownerId, kind), taskId, retention()));
     }
 
-    public void unlockUser(String ownerId, String taskId) {
-        String key = USER_ACTIVE_PREFIX + ownerId;
+    public void unlockUser(String ownerId, String kind, String taskId) {
+        String key = userActiveKey(ownerId, kind);
         if (taskId.equals(redis.opsForValue().get(key))) {
             redis.delete(key);
         }
@@ -130,7 +135,7 @@ public class AnswerExportJobStore {
         redis.opsForHash().put(jobKey(taskId), "status", "EXPIRED");
         redis.opsForZSet().remove(ACTIVE_KEY, taskId);
         if (job != null) {
-            unlockUser(job.ownerId(), taskId);
+            unlockUser(job.ownerId(), job.kind(), taskId);
         }
     }
 
@@ -201,12 +206,16 @@ public class AnswerExportJobStore {
         StoredJob job = find(taskId);
         redis.opsForZSet().remove(ACTIVE_KEY, taskId);
         if (job != null) {
-            unlockUser(job.ownerId(), taskId);
+            unlockUser(job.ownerId(), job.kind(), taskId);
         }
     }
 
     private String jobKey(String taskId) {
         return JOB_PREFIX + taskId;
+    }
+
+    private String userActiveKey(String ownerId, String kind) {
+        return USER_ACTIVE_PREFIX + ownerId + ":" + kind;
     }
 
     private String text(Map<Object, Object> values, String field) {

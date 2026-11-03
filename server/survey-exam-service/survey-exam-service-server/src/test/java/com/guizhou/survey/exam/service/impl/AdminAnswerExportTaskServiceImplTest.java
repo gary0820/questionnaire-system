@@ -57,14 +57,36 @@ class AdminAnswerExportTaskServiceImplTest {
     }
 
     @Test
-    void allowsOnlyOneActiveTaskPerAdmin() {
+    void rejectsSecondActiveTaskOfSameKindForOneAdmin() {
         when(jobStore.newTaskId()).thenReturn("task-2");
-        when(jobStore.lockUser("1", "task-2")).thenReturn(false);
+        when(jobStore.lockUser("1", AnswerExportJobStore.KIND_SUBMITTED, "task-2"))
+                .thenReturn(false);
 
         BizException error = assertThrows(BizException.class,
                 () -> service.createSubmitted(new AnswerExportRequestDTO()));
 
         assertEquals(ResultCode.BIZ_ERROR.getCode(), error.getCode());
+    }
+
+    @Test
+    void submittedAndUnsubmittedUseIndependentActiveLocks() {
+        when(jobStore.newTaskId()).thenReturn("task-submitted", "task-unsubmitted");
+        when(jobStore.lockUser(
+                "1", AnswerExportJobStore.KIND_SUBMITTED, "task-submitted"))
+                .thenReturn(true);
+        when(jobStore.lockUser(
+                "1", AnswerExportJobStore.KIND_UNSUBMITTED, "task-unsubmitted"))
+                .thenReturn(true);
+        when(jobStore.find(org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(invocation -> queuedJob(invocation.getArgument(0)));
+
+        service.createSubmitted(new AnswerExportRequestDTO());
+        service.createUnsubmitted(new com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO());
+
+        verify(jobStore).lockUser(
+                "1", AnswerExportJobStore.KIND_SUBMITTED, "task-submitted");
+        verify(jobStore).lockUser(
+                "1", AnswerExportJobStore.KIND_UNSUBMITTED, "task-unsubmitted");
     }
 
     @Test
@@ -79,7 +101,15 @@ class AdminAnswerExportTaskServiceImplTest {
     }
 
     private StoredJob job(String ownerId, String status) {
-        return new StoredJob("task-1", ownerId, "SUBMITTED", "{}",
+        return new StoredJob("task-1", ownerId, AnswerExportJobStore.KIND_SUBMITTED, "{}",
                 status, 0, null, null, null, System.currentTimeMillis());
+    }
+
+    private StoredJob queuedJob(String taskId) {
+        String kind = taskId.contains("unsubmitted")
+                ? AnswerExportJobStore.KIND_UNSUBMITTED
+                : AnswerExportJobStore.KIND_SUBMITTED;
+        return new StoredJob(taskId, "1", kind, "{}",
+                "QUEUED", 0, null, null, null, System.currentTimeMillis());
     }
 }

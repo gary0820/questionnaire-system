@@ -144,14 +144,14 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
     private String createTask(LoginUser user, String kind, Object query) {
         String taskId = jobStore.newTaskId();
         String ownerId = String.valueOf(user.getUserId());
-        if (!jobStore.lockUser(ownerId, taskId)) {
+        if (!jobStore.lockUser(ownerId, kind, taskId)) {
             throw new BizException(ResultCode.BIZ_ERROR,
-                    "已有导出任务正在生成，请等待完成后再提交");
+                    "已有同类导出任务正在生成，请等待完成后再提交");
         }
         try {
             jobStore.create(taskId, ownerId, kind, objectMapper.writeValueAsString(query));
         } catch (Exception e) {
-            jobStore.unlockUser(ownerId, taskId);
+            jobStore.unlockUser(ownerId, kind, taskId);
             throw new BizException(ResultCode.SERVER_ERROR, "创建导出任务失败");
         }
         return taskId;
