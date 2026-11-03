@@ -5,7 +5,6 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
-import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
@@ -25,9 +24,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -119,8 +118,6 @@ class AdminAnswerQuerySupportTest {
                 .thenReturn(true);
         doNothing().when(unsubmittedIndexExecutor).execute(any(Runnable.class));
         AdminAnswerQuerySupport support = support();
-        ReflectionTestUtils.setField(
-                support, "unsubmittedIndexExecutor", unsubmittedIndexExecutor);
 
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
@@ -141,7 +138,7 @@ class AdminAnswerQuerySupportTest {
 
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(5, 1));
-        List<UnsubmittedAssignment> assignments = support().unsubmittedAssignments(query);
+        List<UnsubmittedAssignment> assignments = collect(support(), query);
 
         assertEquals(List.of(
                 new UnsubmittedAssignment(1, 20L),
@@ -151,28 +148,35 @@ class AdminAnswerQuerySupportTest {
 
     @Test
     void appliesSchoolFilterBeforeUnsubmittedPagination() {
-        when(authUserClient.listIdsByCondition(questionnaireQuery(1))).thenReturn(Result.ok(List.of(10L, 20L)));
-        when(authUserClient.listByIds(List.of(10L, 20L))).thenReturn(Result.ok(List.of(
-                new UserBriefVO(10L, "a10", "张三", "第一小学", "市", "区"),
-                new UserBriefVO(20L, "a20", "李四", "实验中学", "市", "区"))));
+        when(authUserClient.listIdsByCondition(ArgumentMatchers.argThat(
+                item -> item != null && "实验".equals(item.getSchoolName()))))
+                .thenReturn(Result.ok(List.of(20L)));
         when(answerMapper.selectList(any())).thenReturn(List.of());
 
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
         query.setSchoolName("实验");
-        List<UnsubmittedAssignment> assignments = support().unsubmittedAssignments(query);
+        List<UnsubmittedAssignment> assignments = collect(support(), query);
 
         assertEquals(List.of(new UnsubmittedAssignment(1, 20L)), assignments);
     }
 
     private AdminAnswerQuerySupport support() {
         return new AdminAnswerQuerySupport(
-                answerMapper, authUserClient, questionClient, redis, new ObjectMapper());
+                answerMapper, authUserClient, questionClient, redis, new ObjectMapper(),
+                unsubmittedIndexExecutor);
     }
 
     private static ExamUserIdQueryDTO questionnaireQuery(int questionnaireId) {
         return ArgumentMatchers.argThat(query -> query != null
                 && Integer.valueOf(questionnaireId).equals(query.getQuestionnaireId()));
+    }
+
+    private static List<UnsubmittedAssignment> collect(
+            AdminAnswerQuerySupport support, UnsubmittedPageRequestDTO query) {
+        List<UnsubmittedAssignment> assignments = new ArrayList<>();
+        support.forEachUnsubmittedAssignment(query, assignments::add);
+        return assignments;
     }
 
     private static Answer answer(long userId) {

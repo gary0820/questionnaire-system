@@ -1,8 +1,10 @@
 package com.guizhou.survey.exam.service.impl;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
-import com.guizhou.survey.auth.api.vo.UserBriefVO;
+import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.exam.api.dto.AnswerStatQueryDTO;
@@ -15,33 +17,58 @@ import com.guizhou.survey.exam.mapper.AnswerReportMapper;
 import com.guizhou.survey.exam.mapper.model.AnswerParticipantAggregate;
 import com.guizhou.survey.exam.mapper.model.AnswerTrendPoint;
 import com.guizhou.survey.exam.service.AnswerReportService;
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.function.Function;
-import java.util.stream.Collectors;
+import java.util.concurrent.CompletableFuture;
 
 /** exam 侧报表聚合：只返回原始计数，不计算百分比。 */
 @Service
-@RequiredArgsConstructor
+@Slf4j
 public class AnswerReportServiceImpl implements AnswerReportService {
     private static final int USER_BATCH_SIZE = 1000;
     private static final int USER_PAGE_SIZE = 5000;
+    private static final int PROFILE_USER_PAGE_SIZE = 5000;
+    private static final int PROFILE_AGGREGATION_PARALLELISM = 8;
+    private static final Duration PROFILE_CACHE_TTL = Duration.ofMinutes(5);
+    private static final String PROFILE_CACHE_PREFIX =
+            "survey:exam:report:profile-counts:";
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
 
     private final AnswerReportMapper answerReportMapper;
     private final AuthUserClient authUserClient;
+    private final StringRedisTemplate redis;
+    private final ObjectMapper objectMapper;
+    private final TaskExecutor reportAggregationExecutor;
+
+    public AnswerReportServiceImpl(
+            AnswerReportMapper answerReportMapper,
+            AuthUserClient authUserClient,
+            StringRedisTemplate redis,
+            ObjectMapper objectMapper,
+            @Qualifier("reportAggregationExecutor") TaskExecutor reportAggregationExecutor) {
+        this.answerReportMapper = answerReportMapper;
+        this.authUserClient = authUserClient;
+        this.redis = redis;
+        this.objectMapper = objectMapper;
+        this.reportAggregationExecutor = reportAggregationExecutor;
+    }
 
     @Override
     public AnswerParticipantsVO participants(AnswerStatQueryDTO query) {
@@ -178,37 +205,112 @@ public class AnswerReportServiceImpl implements AnswerReportService {
 
     /**
      * 按用户 ID 游标分页读取已答卷用户，并增量累计城市/区县人数。
-     * 内存上限是当前 5000 个 ID、对应档案和少量地区聚合项。
+     * 每页 5000 个 ID 交给 auth 聚合成少量地区行，最多 8 页并发处理；
+     * 城市和区县接口共用 5 分钟缓存。
      */
     private SubmittedProfileCounts countSubmittedProfiles(Integer questionnaireId) {
-        Map<String, Integer> cityCounts = new HashMap<>();
-        Map<CityCounty, Integer> countyCounts = new HashMap<>();
-        long missingProfiles = 0;
-        Long afterId = null;
+        SubmittedProfileCounts cached = readProfileCache(questionnaireId);
+        if (cached != null) {
+            return cached;
+        }
+
+        Map<CityCounty, Long> regionCounts = new HashMap<>();
+        long totalPeople = 0;
+        Long afterId = 0L;
+        List<CompletableFuture<List<UserRegionCountVO>>> futures =
+                new ArrayList<>(PROFILE_AGGREGATION_PARALLELISM);
         while (true) {
             List<Long> page = answerReportMapper.selectSubmittedUserIdsPage(
-                    questionnaireId, afterId, USER_PAGE_SIZE);
+                    questionnaireId, afterId, PROFILE_USER_PAGE_SIZE);
             if (page.isEmpty()) {
                 break;
             }
-            Map<Long, UserBriefVO> users = authUserClient.listByIds(page).orThrow().stream()
-                    .collect(Collectors.toMap(
-                            UserBriefVO::getId, Function.identity(), (left, right) -> left));
-            for (Long userId : page) {
-                UserBriefVO user = users.get(userId);
-                if (user == null) {
-                    missingProfiles++;
-                    continue;
-                }
-                cityCounts.merge(user.getCity(), 1, Integer::sum);
-                countyCounts.merge(new CityCounty(user.getCity(), user.getCounty()), 1, Integer::sum);
+            totalPeople += page.size();
+            List<Long> immutablePage = List.copyOf(page);
+            futures.add(CompletableFuture.supplyAsync(
+                    () -> authUserClient.countRegionsByIds(immutablePage).orThrow(),
+                    reportAggregationExecutor));
+            if (futures.size() == PROFILE_AGGREGATION_PARALLELISM) {
+                mergeRegionCounts(futures, regionCounts);
+                futures.clear();
             }
             afterId = page.get(page.size() - 1);
-            if (page.size() < USER_PAGE_SIZE) {
+            if (page.size() < PROFILE_USER_PAGE_SIZE) {
                 break;
             }
         }
-        return new SubmittedProfileCounts(cityCounts, countyCounts, missingProfiles);
+        mergeRegionCounts(futures, regionCounts);
+
+        SubmittedProfileCounts result = toProfileCounts(totalPeople, regionCounts);
+        writeProfileCache(questionnaireId, result);
+        return result;
+    }
+
+    private void mergeRegionCounts(
+            List<CompletableFuture<List<UserRegionCountVO>>> futures,
+            Map<CityCounty, Long> regionCounts) {
+        for (CompletableFuture<List<UserRegionCountVO>> future : futures) {
+            for (UserRegionCountVO region : future.join()) {
+                regionCounts.merge(
+                        new CityCounty(region.getCity(), region.getCounty()),
+                        longValue(region.getCount()), Long::sum);
+            }
+        }
+    }
+
+    private SubmittedProfileCounts toProfileCounts(
+            long totalPeople, Map<CityCounty, Long> regionCounts) {
+        Map<String, Integer> cityCounts = new HashMap<>();
+        Map<CityCounty, Integer> countyCounts = new HashMap<>();
+        long matchedPeople = 0;
+        for (Map.Entry<CityCounty, Long> entry : regionCounts.entrySet()) {
+            int count = toInt(entry.getValue());
+            matchedPeople += count;
+            cityCounts.merge(entry.getKey().city(), count, Integer::sum);
+            countyCounts.merge(entry.getKey(), count, Integer::sum);
+        }
+        return new SubmittedProfileCounts(
+                cityCounts, countyCounts, Math.max(0, totalPeople - matchedPeople));
+    }
+
+    private SubmittedProfileCounts readProfileCache(Integer questionnaireId) {
+        try {
+            String json = redis.opsForValue().get(PROFILE_CACHE_PREFIX + questionnaireId);
+            if (json == null) {
+                return null;
+            }
+            CachedProfileCounts cached = objectMapper.readValue(
+                    json, new TypeReference<CachedProfileCounts>() {});
+            Map<CityCounty, Long> regionCounts = new HashMap<>();
+            for (UserRegionCountVO region : cached.regionCounts()) {
+                regionCounts.merge(
+                        new CityCounty(region.getCity(), region.getCounty()),
+                        longValue(region.getCount()), Long::sum);
+            }
+            return toProfileCounts(cached.totalPeople(), regionCounts);
+        } catch (Exception exception) {
+            log.warn("[地区报表] 读取缓存失败 questionnaireId={}", questionnaireId, exception);
+            return null;
+        }
+    }
+
+    private void writeProfileCache(Integer questionnaireId, SubmittedProfileCounts counts) {
+        try {
+            long totalPeople = counts.cityCounts().values().stream()
+                    .mapToLong(Integer::longValue)
+                    .sum() + counts.missingProfiles();
+            List<UserRegionCountVO> regions = counts.countyCounts().entrySet().stream()
+                    .map(entry -> new UserRegionCountVO(
+                            entry.getKey().city(), entry.getKey().county(),
+                            entry.getValue().longValue()))
+                    .toList();
+            String json = objectMapper.writeValueAsString(
+                    new CachedProfileCounts(totalPeople, regions));
+            redis.opsForValue().set(
+                    PROFILE_CACHE_PREFIX + questionnaireId, json, PROFILE_CACHE_TTL);
+        } catch (Exception exception) {
+            log.warn("[地区报表] 写入缓存失败 questionnaireId={}", questionnaireId, exception);
+        }
     }
 
     private LocalDateTime parseTime(String raw, String fieldName) {
@@ -280,6 +382,10 @@ public class AnswerReportServiceImpl implements AnswerReportService {
     }
 
     private record CityCounty(String city, String county) {
+    }
+
+    private record CachedProfileCounts(
+            long totalPeople, List<UserRegionCountVO> regionCounts) {
     }
 
     private record SubmittedProfileCounts(

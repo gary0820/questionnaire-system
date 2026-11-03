@@ -8,7 +8,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * 校验未答卷索引任务不会回落到 HTTP 请求线程执行。
+ * 校验后台任务线程池采用显式有界配置，不回落到 HTTP 请求线程执行。
  */
 class AnswerExportExecutorConfigTest {
 
@@ -18,6 +18,21 @@ class AnswerExportExecutorConfigTest {
         ThreadPoolTaskExecutor executor = config.unsubmittedIndexExecutor();
 
         try {
+            assertEquals(ThreadPoolExecutor.AbortPolicy.class,
+                    executor.getThreadPoolExecutor().getRejectedExecutionHandler().getClass());
+        } finally {
+            executor.shutdown();
+        }
+    }
+
+    @Test
+    void reportAggregationExecutorUsesBoundedFixedPool() {
+        AnswerExportExecutorConfig config = new AnswerExportExecutorConfig();
+        ThreadPoolTaskExecutor executor = config.reportAggregationExecutor();
+
+        try {
+            assertEquals(8, executor.getCorePoolSize());
+            assertEquals(8, executor.getMaxPoolSize());
             assertEquals(ThreadPoolExecutor.AbortPolicy.class,
                     executor.getThreadPoolExecutor().getRejectedExecutionHandler().getClass());
         } finally {

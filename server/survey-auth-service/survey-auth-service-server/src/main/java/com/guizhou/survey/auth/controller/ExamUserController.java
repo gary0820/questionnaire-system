@@ -16,6 +16,7 @@ import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
+import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.AuthHeaders;
@@ -325,13 +326,6 @@ public class ExamUserController {
         return Result.ok(examUserService.listIdsByCondition(dto));
     }
 
-    @Operation(summary = "统计某问卷应签人数", tags = "答卷者档案（内部接口）")
-    @Hidden
-    @GetMapping("/inner/user/count")
-    public Result<Long> countByQuestionnaire(@RequestParam("questionnaireId") Integer questionnaireId) {
-        return Result.ok(examUserService.countByQuestionnaire(questionnaireId));
-    }
-
     private Result<List<Long>> blockListIds(ExamUserIdQueryDTO dto, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
@@ -353,6 +347,14 @@ public class ExamUserController {
     @PostMapping("/inner/user/brief")
     public Result<List<UserBriefVO>> listBrief(@RequestBody(required = false) List<Long> ids) {
         return Result.ok(examUserService.listBriefByIds(ids));
+    }
+
+    @Operation(summary = "按用户集合统计市州区县人数", tags = "答卷者档案（内部接口）")
+    @Hidden
+    @PostMapping("/inner/user/region-counts")
+    public Result<List<UserRegionCountVO>> countRegionsByIds(
+            @RequestBody(required = false) List<Long> ids) {
+        return Result.ok(examUserService.countRegionsByIds(ids));
     }
 
     /**

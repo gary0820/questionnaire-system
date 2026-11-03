@@ -9,7 +9,7 @@ import java.io.Serializable;
 /**
  * 交卷消息：提交接口校验通过后投递 MQ 的内容，Consumer 原样落成一行 {@code answer}。
  *
- * <p>刻意只带落库必需字段；幂等/去重逻辑属于提交接口的事，不在消息里预留字段。
+ * <p>只携带落库必需字段，避免把档案或题目快照写入 MQ。
  */
 @Data
 @NoArgsConstructor

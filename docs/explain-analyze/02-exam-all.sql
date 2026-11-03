@@ -401,19 +401,15 @@ FROM (
 
 -- ============================================================================
 -- 11. 已答卷用户 ID 去重列表
--- 来源：AnswerReportMapper.xml selectSubmittedUserIds
+-- 来源：AnswerReportMapper.xml selectSubmittedUserIdsPage
 --
--- countByCity/countByCounty 中会先执行它，再把结果批量交给 auth /inner/user/brief。
+-- countByCity/countByCounty 从 user_id=0 开始执行键集分页，再把本页批量交给
+-- auth /inner/user/region-counts 聚合成市州、区县人数；不能用 user_id > NULL，
+-- 否则 MySQL 会返回空集。exam 最多并发 8 页，最终结果缓存 5 分钟。
 -- participants 的按地区分支还会先调用 auth /inner/user/ids。
 -- 全卷参与统计已拆为：问卷+时间索引统计行数/首末时间、用户索引统计去重人数、
 -- 用户分组统计重复人数，实测由 60 秒超时降至约 5 秒。
 -- ============================================================================
-
-EXPLAIN ANALYZE
-SELECT DISTINCT a.user_id
-FROM answer AS a
-WHERE a.questionnaire_id = 10
-ORDER BY a.user_id;
 
 -- 城市/区县报表使用的键集分页版本：每页最多 5000 个去重用户。
 -- idx_questionnaire_user(questionnaire_id, user_id) 让这一页走覆盖索引范围扫描。
@@ -421,7 +417,7 @@ EXPLAIN ANALYZE
 SELECT DISTINCT a.user_id
 FROM answer AS a
 WHERE a.questionnaire_id = 10
-  AND a.user_id > 1000000000000000000
+  AND a.user_id > 0
 ORDER BY a.user_id
 LIMIT 5000;
 

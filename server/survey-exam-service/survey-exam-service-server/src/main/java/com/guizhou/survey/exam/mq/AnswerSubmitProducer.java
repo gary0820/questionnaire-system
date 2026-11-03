@@ -23,8 +23,8 @@ import java.util.concurrent.TimeUnit;
  *   <li>在途未确认的消息由信号量封顶（{@value #MAX_IN_FLIGHT}，双十一 RocketMQ producer 同款），
  *       打满直接转暂存，避免 broker 被在途消息压垮。</li>
  * </ul>
- * ack 与"退回后补发的 ack"可能交错超时：消息会既进 spool 又真实入队，
- * 重复由 Consumer 端幂等（answer 表唯一约束）消化。
+ * ack 与"退回后补发的 ack"可能交错超时，因此极端情况下可能产生重复提交记录；
+ * answer 表按业务允许一人一卷多次提交，不做用户维度唯一约束。
  */
 @Slf4j
 @Component

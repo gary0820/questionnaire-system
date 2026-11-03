@@ -14,9 +14,8 @@ import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
-import jakarta.annotation.Resource;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
@@ -25,12 +24,9 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -41,7 +37,6 @@ import java.util.stream.Collectors;
 /** 管理端答卷筛选与未答卷差集，分页和导出共用，禁止两套口径漂移。 */
 @Component
 @Slf4j
-@RequiredArgsConstructor
 public class AdminAnswerQuerySupport {
     private static final int USER_BATCH_SIZE = 1000;
     private static final int USER_PAGE_SIZE = 5000;
@@ -56,9 +51,22 @@ public class AdminAnswerQuerySupport {
     private final QuestionClient questionClient;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
+    private final ThreadPoolTaskExecutor unsubmittedIndexExecutor;
 
-    @Resource(name = "unsubmittedIndexExecutor")
-    private ThreadPoolTaskExecutor unsubmittedIndexExecutor;
+    public AdminAnswerQuerySupport(
+            AnswerMapper answerMapper,
+            AuthUserClient authUserClient,
+            QuestionClient questionClient,
+            StringRedisTemplate redis,
+            ObjectMapper objectMapper,
+            @Qualifier("unsubmittedIndexExecutor") ThreadPoolTaskExecutor unsubmittedIndexExecutor) {
+        this.answerMapper = answerMapper;
+        this.authUserClient = authUserClient;
+        this.questionClient = questionClient;
+        this.redis = redis;
+        this.objectMapper = objectMapper;
+        this.unsubmittedIndexExecutor = unsubmittedIndexExecutor;
+    }
 
     /**
      * 解析已答卷查询中的用户条件。返回 null 表示不限制用户，空列表表示确定无命中。
@@ -86,53 +94,6 @@ public class AdminAnswerQuerySupport {
                     "筛选命中超过5000人，请继续缩小姓名、地区或学校范围");
         }
         return candidates;
-    }
-
-    /**
-     * 生成“用户 × 问卷”的未答卷记录。所有问卷按 ID 升序，用户再按 ID 升序。
-     */
-    public List<UnsubmittedAssignment> unsubmittedAssignments(UnsubmittedPageRequestDTO query) {
-        List<Integer> questionnaireIds = questionnaireIds(query);
-        Map<Integer, List<Long>> shouldAnswerByQuestionnaire = new HashMap<>();
-        Set<Long> candidateUserIds = new LinkedHashSet<>();
-        boolean hasSchoolFilter = StringUtils.hasText(query.getSchoolName());
-
-        for (Integer questionnaireId : questionnaireIds) {
-            ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
-            userQuery.setQuestionnaireId(questionnaireId);
-            userQuery.setRealName(normalize(query.getRealName()));
-            userQuery.setCity(normalize(query.getCity()));
-            userQuery.setCounty(normalize(query.getCounty()));
-            List<Long> shouldAnswerIds = authUserClient.listIdsByCondition(userQuery).orThrow();
-            shouldAnswerByQuestionnaire.put(questionnaireId, shouldAnswerIds);
-            if (hasSchoolFilter) {
-                candidateUserIds.addAll(shouldAnswerIds);
-            }
-        }
-
-        Set<Long> schoolMatchedIds = null;
-        if (hasSchoolFilter) {
-            schoolMatchedIds = new HashSet<>(filterBySchool(candidateUserIds, query.getSchoolName()));
-        }
-
-        List<UnsubmittedAssignment> assignments = new ArrayList<>();
-        for (Integer questionnaireId : questionnaireIds) {
-            List<Long> shouldAnswerIds = shouldAnswerByQuestionnaire.getOrDefault(questionnaireId, List.of());
-            if (schoolMatchedIds != null) {
-                Set<Long> matchedIds = schoolMatchedIds;
-                shouldAnswerIds = shouldAnswerIds.stream().filter(matchedIds::contains).toList();
-            }
-            Set<Long> submittedIds = submittedUserIds(questionnaireId, shouldAnswerIds);
-            for (Long userId : shouldAnswerIds) {
-                if (!submittedIds.contains(userId)) {
-                    assignments.add(new UnsubmittedAssignment(questionnaireId, userId));
-                }
-            }
-        }
-        return assignments.stream()
-                .sorted(Comparator.comparing(UnsubmittedAssignment::questionnaireId)
-                        .thenComparing(UnsubmittedAssignment::userId))
-                .toList();
     }
 
     /**
@@ -407,31 +368,6 @@ public class AdminAnswerQuerySupport {
     private String indexChunkKey(Integer questionnaireId, String version, int chunkNo) {
         return String.format(UNSUBMITTED_INDEX_KEY_FORMAT, questionnaireId,
                 "chunk:" + version + ":" + chunkNo);
-    }
-
-    private List<Long> answerUserIds(Integer questionnaireId, Long userId) {
-        return answerMapper.selectList(new LambdaQueryWrapper<Answer>()
-                        .select(Answer::getUserId)
-                        .eq(questionnaireId != null, Answer::getQuestionnaireId, questionnaireId)
-                        .eq(userId != null, Answer::getUserId, userId)
-                        .groupBy(Answer::getUserId))
-                .stream()
-                .map(Answer::getUserId)
-                .distinct()
-                .toList();
-    }
-
-    private List<Long> filterBySchool(Collection<Long> candidateIds, String schoolName) {
-        String keyword = normalize(schoolName).toLowerCase(Locale.ROOT);
-        Map<Long, UserBriefVO> users = usersByIds(candidateIds);
-        return candidateIds.stream()
-                .distinct()
-                .filter(userId -> {
-                    UserBriefVO user = users.get(userId);
-                    return user != null && user.getSchoolName() != null
-                            && user.getSchoolName().toLowerCase(Locale.ROOT).startsWith(keyword);
-                })
-                .toList();
     }
 
     private Set<Long> submittedUserIds(Integer questionnaireId, List<Long> shouldAnswerIds) {

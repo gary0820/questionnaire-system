@@ -25,8 +25,7 @@ public class ExamRoleServiceImpl implements ExamRoleService {
 
     @Override
     public List<ExamRoleVO> list() {
-        // 排序与 ExamRoleQuestionnaireMapper.xml 里 selectByRoleId 的 ORDER BY 保持一致：
-        // 登录页一级选项、后台角色列表、挂卷页，三处看到的是同一个顺序
+        // 角色字典与挂卷页统一按 sortNo、id 升序，避免不同页面出现不同顺序。
         return examRoleMapper.selectList(new LambdaQueryWrapper<ExamRole>()
                         .orderByAsc(ExamRole::getSortNo)
                         .orderByAsc(ExamRole::getId))

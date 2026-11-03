@@ -170,7 +170,7 @@
 
       ⚠️ 只在传了 questionnaireId 时使用 —— 不带问卷的那条走 MP
       （Service 的 selectIdsByProfile），因为它是纯单表查询，按项目规约不该写进 XML。
-      换言之：本文件里出现的 SQL 一定有 JOIN，单表的都在 MyBatis-Plus 那边。
+      换言之：本文件里的查询都涉及第二张表，单表查询都在 MyBatis-Plus 那边。
 
       与 selectPageIdsWithRole 的两处刻意不同：
       ① 不 JOIN exam_role —— 这里不出角色名，少一张表少一次查找；
@@ -182,11 +182,7 @@
       status = 1 固定过滤：停用的人登录不进来，本就不该在应签名单里。
       按姓名/地区筛人那条不走这条 SQL，所以历史数据里停用的人照样搜得到。
 
-      ⚠️ 无 LIMIT：调用方是 report（内部 /inner/**，服务间 Feign 直连、不过网关），
-         要的是整卷应签全量。生产 27 万人时单卷可能几万人，
-         截断或超限报错都会让「未提交名单」静默算错，而这类错在报表上
-         只表现为"人数少了"，极难发现。代价是失去防呆，
-         所以 Service 里留了命中条数的日志，方便排查慢查询。
+      大批量调用使用 afterId + limit 做键集分页；不传 limit 时保留旧调用方的全量行为。
     -->
     <select id="selectIdsByQuestionnaire" resultType="java.lang.Long">
         <choose>
@@ -257,15 +253,6 @@
         </choose>
     </select>
 
-    <select id="countByQuestionnaire" resultType="long">
-        SELECT COUNT(*)
-        FROM exam_user AS u
-        JOIN exam_role_questionnaire AS m
-          ON m.role_id = u.role_id
-         AND m.questionnaire_id = #{questionnaireId}
-        WHERE u.status = 1
-    </select>
-
     <!--
       按市/州统计某套卷的应签人数 —— report「各市州提交进度」的分母。
 
@@ -314,6 +301,26 @@
         WHERE u.status = 1
         GROUP BY u.city
         ORDER BY u.city
+    </select>
+
+    <resultMap id="UserRegionCountMap"
+               type="com.guizhou.survey.auth.api.vo.UserRegionCountVO">
+        <result column="city" property="city"/>
+        <result column="county" property="county"/>
+        <result column="cnt" property="count"/>
+    </resultMap>
+
+    <select id="countRegionsByIds" resultMap="UserRegionCountMap">
+        SELECT u.city AS city,
+               u.county AS county,
+               COUNT(*) AS cnt
+        FROM exam_user AS u
+        WHERE u.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        GROUP BY u.city, u.county
+        ORDER BY u.city, u.county
     </select>
 
 </mapper>

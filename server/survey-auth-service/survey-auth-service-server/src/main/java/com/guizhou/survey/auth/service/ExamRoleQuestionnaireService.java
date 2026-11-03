@@ -19,7 +19,7 @@ import java.util.List;
 public interface ExamRoleQuestionnaireService {
 
     /**
-     * 某个角色挂了哪些卷（按角色 sortNo、问卷 id 排序）。
+     * 某个角色挂了哪些卷（按问卷 id 排序）。
      *
      * @param roleId 角色 id，不存在时抛 {@code BizException}
      * @return 映射列表；该角色一套卷都没挂时返回空列表

@@ -4,7 +4,7 @@
 -- 来源：
 --   ExamUserServiceImpl
 --   ExamUserMapper.xml
---   ExamRoleQuestionnaireMapper.xml（exam 筛应签用户时使用）
+--   ExamRoleQuestionnaireMapper（MyBatis-Plus 单表映射）
 --
 -- 示例参数来自当前数据库。EXPLAIN ANALYZE 会真实执行查询。
 -- INSERT/UPDATE 默认注释，防止整文件执行时修改现有数据。
@@ -615,35 +615,24 @@ WHERE id = 1000000000000000001;
 
 -- ============================================================================
 -- 15. exam 可答问卷：角色 × 问卷
--- 来源：ExamRoleQuestionnaireMapper.xml selectByRoleId
+-- 来源：ExamRoleQuestionnaireServiceImpl.listByRole
+-- 角色资料已由 Service 单独查询，本查询只读取映射表。
 -- ============================================================================
 
 EXPLAIN ANALYZE
-SELECT
-  m.role_id,
-  m.questionnaire_id,
-  r.code AS role_code,
-  r.name AS role_name
+SELECT m.role_id, m.questionnaire_id
 FROM exam_role_questionnaire AS m
-LEFT JOIN exam_role AS r
-  ON r.id = m.role_id
 WHERE m.role_id = 1
-ORDER BY
-  r.sort_no,
-  m.questionnaire_id;
+ORDER BY m.questionnaire_id;
 
 -- ============================================================================
 -- 16. 选卷时的角色/问卷授权校验
--- 来源：ExamRoleQuestionnaireMapper.xml existsMapping
+-- 来源：ExamUserServiceImpl.selectQuestionnaire
 -- ============================================================================
 
 EXPLAIN ANALYZE
-SELECT EXISTS (
-  SELECT 1
-  FROM exam_role_questionnaire AS m
-  LEFT JOIN exam_role AS r
-    ON r.id = m.role_id
-  WHERE m.role_id = 1
-    AND m.questionnaire_id = 1
-);
+SELECT COUNT(*)
+FROM exam_role_questionnaire AS m
+WHERE m.role_id = 1
+  AND m.questionnaire_id = 1;
 

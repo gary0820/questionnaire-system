@@ -5,27 +5,27 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
+import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
-import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
-import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
-import jakarta.validation.ConstraintViolation;
-import jakarta.validation.Validator;
-import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
+import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
+import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
+import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.entity.ExamRole;
+import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
 import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
-import com.guizhou.survey.auth.support.AdminOnly;
 import com.guizhou.survey.auth.service.ExamUserService;
+import com.guizhou.survey.auth.support.AdminOnly;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -37,6 +37,8 @@ import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.common.util.UuidUtils;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -46,15 +48,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 答卷者域的全部业务实现 —— 三块：用户端 / 管理员端 / 内部调用，围绕同一张 {@code exam_user}。
@@ -114,6 +116,7 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     /** 批量回显档案时单次 IN 的上限。几万 id 一次拼进去 SQL 文本过长、执行计划膨胀 */
     private static final int BRIEF_BATCH_SIZE = 1000;
+    private static final int MAX_REGION_COUNT_IDS = 50_000;
 
     /**
      * 名单页每页条数上限。
@@ -167,7 +170,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     //
     // 流程：登录页只填账号密码 → 登录 → 进「选择问卷」页 → 这一页查可答的卷。
     // 「可答的卷」= exam_role_questionnaire 里我这个角色挂了哪些（auth 自己的表），
-    // 走 XML 的两表 JOIN 一次查完。问卷名不在这张表上，由前端向 question 服务取。
+    // 角色先查一次，映射表按问卷 id 单表读取；问卷名由 question 服务补齐。
     // ------------------------------------------------------------------
 
     @Override
@@ -188,9 +191,7 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
         }
 
-        // 走 XML 的多表查询：exam_role_questionnaire JOIN exam_role，
-        // 一次把「角色 + 卷」取回来，省掉「先查角色再查映射再在内存里分组」三步。
-        List<ExamRoleQuestionnaireVO.Item> items = roleQuizMapper.selectByRoleId(role.getId());
+        List<ExamRoleQuestionnaireVO.Item> items = roleQuestionnaires(role);
         fillQuestionnaireNames(items);
         return items;
     }
@@ -247,7 +248,11 @@ public class ExamUserServiceImpl implements ExamUserService {
         //   没有它，改一下请求里的 questionnaireId 就能用学生账号把教师卷答掉，
         //   后台按角色统计的数据直接报废。学段已写进角色码（student_primary），
         //   小学学生这个角色根本挂不上初中卷，不需要再单独判学段。
-        if (!roleQuizMapper.existsMapping(role.getId(), questionnaireId)) {
+        Long mappingCount = roleQuizMapper.selectCount(
+                new LambdaQueryWrapper<ExamRoleQuestionnaire>()
+                        .eq(ExamRoleQuestionnaire::getRoleId, role.getId())
+                        .eq(ExamRoleQuestionnaire::getQuestionnaireId, questionnaireId));
+        if (mappingCount == null || mappingCount == 0) {
             throw new BizException(ResultCode.FORBIDDEN, "你的身份不能填写这套问卷，请重新选择");
         }
 
@@ -258,6 +263,17 @@ public class ExamUserServiceImpl implements ExamUserService {
         writeSession(token, current);
 
         return questionnaireId;
+    }
+
+    private List<ExamRoleQuestionnaireVO.Item> roleQuestionnaires(ExamRole role) {
+        return roleQuizMapper.selectList(new LambdaQueryWrapper<ExamRoleQuestionnaire>()
+                        .eq(ExamRoleQuestionnaire::getRoleId, role.getId())
+                        .orderByAsc(ExamRoleQuestionnaire::getQuestionnaireId))
+                .stream()
+                .map(mapping -> new ExamRoleQuestionnaireVO.Item(
+                        role.getId(), mapping.getQuestionnaireId(),
+                        role.getCode(), role.getName(), null))
+                .toList();
     }
 
     // ------------------------------------------------------------------
@@ -585,7 +601,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     @Override
     public void update(Long id, ExamUserSaveDTO dto) {
         AdminOnly.check();
-        requireUser(id);
+        ExamUser existing = requireUser(id);
         ExamRole role = examRoleMapper.selectById(dto.getRoleId());
         if (role == null) {
             throw new BizException(ResultCode.BIZ_ERROR, "所选角色不存在，请刷新页面重试");
@@ -600,7 +616,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         // 这里空白转 null 后照样写进去，才能真正清空。
         // ⛔ 不 set username（改账号等于换人）、不 set password（可能是已升级的 BCrypt）、
         //    不 set status（状态走 updateStatus，一个入口只干一件事）
-        examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
+        int updated = examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
                 .eq(ExamUser::getId, id)
                 .set(ExamUser::getRealName, trimToNull(dto.getRealName()))
                 .set(ExamUser::getSchoolName, trimToNull(dto.getSchoolName()))
@@ -608,6 +624,10 @@ public class ExamUserServiceImpl implements ExamUserService {
                 .set(ExamUser::getCounty, trimToNull(dto.getCounty()))
                 .set(ExamUser::getGrade, trimToNull(dto.getGrade()))
                 .set(ExamUser::getRoleId, dto.getRoleId()));
+        ensureUpdated(updated);
+        if (!Objects.equals(existing.getRoleId(), dto.getRoleId())) {
+            sessionRevoker.revokeExamineeSessions(id);
+        }
         log.info("[名单编辑] id={} roleId={}", id, dto.getRoleId());
     }
 
@@ -617,10 +637,10 @@ public class ExamUserServiceImpl implements ExamUserService {
         if (status == null || (status != 0 && status != 1)) {
             throw new BizException(ResultCode.BIZ_ERROR, "状态只能是 1（启用）或 0（停用）");
         }
-        requireUser(id);
-        examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
+        int updated = examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
                 .eq(ExamUser::getId, id)
                 .set(ExamUser::getStatus, status));
+        ensureUpdated(updated);
         // 停用必须踢掉在线会话：网关只读 Redis、不查库，不删的话这个人
         // 还能拿着旧 token 继续答题，一直到 token 自然过期为止
         if (status == 0) {
@@ -632,13 +652,13 @@ public class ExamUserServiceImpl implements ExamUserService {
     @Override
     public void resetPassword(Long id, String rawPassword) {
         AdminOnly.check();
-        requireUser(id);
         // 只 set password：不碰 status（那是 updateStatus 的事）、不碰资料。
         // 明文写入是有意的 —— 懒加密在登录成功时才升级成 BCrypt，
         // 所以这里绝不能先算一次哈希，否则和 create 的语义就不一致了。
-        examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
+        int updated = examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
                 .eq(ExamUser::getId, id)
                 .set(ExamUser::getPassword, rawPassword));
+        ensureUpdated(updated);
         // 密码变了，旧会话就不该继续有效 —— 否则知道旧密码的人
         // 只要手上还有一个没过期的 token，改密码就等于没改
         sessionRevoker.revokeExamineeSessions(id);
@@ -653,6 +673,12 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.BIZ_ERROR, "账号不存在，可能已被删除");
         }
         return user;
+    }
+
+    private void ensureUpdated(int updated) {
+        if (updated == 0) {
+            throw new BizException(ResultCode.BIZ_ERROR, "账号不存在，可能已被删除");
+        }
     }
 
     // ------------------------------------------------------------------
@@ -857,7 +883,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         }
 
         // 2. 持久层分流（项目规约：单表走 MP，出 JOIN 才写 XML）：
-        //    · 带 questionnaireId → 要 JOIN exam_role_questionnaire 反查角色，走 XML；
+        //    · 带 questionnaireId → 要查 exam_role_questionnaire 反查角色，走 XML；
         //    · 不带 → 纯单表筛选，走 LambdaQueryWrapper，与改造前逐字一致。
         //    这不是「同一条 SQL 的两种条件」，而是两件事（「按卷找应签」vs「按人找 id」），
         //    所以各写各的、各自演进 —— 也就不存在"两处条件必须一致"的漂移问题。
@@ -869,14 +895,6 @@ public class ExamUserServiceImpl implements ExamUserService {
         log.info("[内部筛id] questionnaireId={} realName={} city={} county={} → 命中 {} 人",
                 dto.getQuestionnaireId(), dto.getRealName(), dto.getCity(), dto.getCounty(), ids.size());
         return ids;
-    }
-
-    @Override
-    public long countByQuestionnaire(Integer questionnaireId) {
-        if (questionnaireId == null || questionnaireId <= 0) {
-            throw new BizException(ResultCode.BIZ_ERROR, "问卷 ID 必须为正整数");
-        }
-        return examUserMapper.countByQuestionnaire(questionnaireId);
     }
 
     @Override
@@ -1118,5 +1136,20 @@ public class ExamUserServiceImpl implements ExamUserService {
         // 入参顺序不可控、又是分批查的，排一次让返回结果可复现
         result.sort(Comparator.comparing(UserBriefVO::getId));
         return result;
+    }
+
+    @Override
+    public List<UserRegionCountVO> countRegionsByIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<Long> distinctIds = ids.stream().filter(Objects::nonNull).distinct().toList();
+        if (distinctIds.size() > MAX_REGION_COUNT_IDS) {
+            throw new BizException(ResultCode.BIZ_ERROR,
+                    "单次最多统计 " + MAX_REGION_COUNT_IDS + " 个用户");
+        }
+        return distinctIds.isEmpty()
+                ? List.of()
+                : examUserMapper.countRegionsByIds(distinctIds);
     }
 }

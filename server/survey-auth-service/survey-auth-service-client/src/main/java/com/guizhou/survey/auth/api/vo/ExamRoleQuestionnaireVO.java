@@ -28,10 +28,7 @@ public class ExamRoleQuestionnaireVO {
     /**
      * 一条「角色 + 问卷」的组合。
      *
-     * <p>⚠️ 必须有无参构造：{@code selectByRoleId} 的显式 resultMap 走
-     * 「无参构造 + setter」路径。只有 {@code @AllArgsConstructor} 时 MyBatis
-     * 找不到无参构造会改按构造器参数位取列值，加一个 {@code questionnaireName}
-     * 就变成 5 参构造 vs 4 列 —— 启动不报错、一查询就 IndexOutOfBoundsException。
+     * <p>保留无参构造和全参构造，兼容 Jackson 与现有调用方。
      */
     @Data
     @NoArgsConstructor

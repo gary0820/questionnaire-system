@@ -40,9 +40,6 @@ import java.util.stream.Stream;
 @Service
 @RequiredArgsConstructor
 public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskService {
-    private static final String KIND_SUBMITTED = "SUBMITTED";
-    private static final String KIND_UNSUBMITTED = "UNSUBMITTED";
-
     private final AnswerExportJobStore jobStore;
     private final AnswerExportTaskWorker taskWorker;
     private final AnswerExportProperties properties;
@@ -57,14 +54,14 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
         LoginUser user = requireAdmin();
         // 在提交阶段就拒绝超宽筛人条件，避免任务进入队列后才失败。
         querySupport.matchedSubmittedUserIds(toPageQuery(query));
-        String taskId = createTask(user, KIND_SUBMITTED, query);
+        String taskId = createTask(user, AnswerExportJobStore.KIND_SUBMITTED, query);
         return get(taskId);
     }
 
     @Override
     public AnswerExportTaskVO createUnsubmitted(UnsubmittedExportRequestDTO query) {
         LoginUser user = requireAdmin();
-        String taskId = createTask(user, KIND_UNSUBMITTED, query);
+        String taskId = createTask(user, AnswerExportJobStore.KIND_UNSUBMITTED, query);
         return get(taskId);
     }
 
@@ -160,9 +157,6 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
             jobStore.create(taskId, ownerId, kind, objectMapper.writeValueAsString(query));
         } catch (Exception e) {
             jobStore.unlockUser(ownerId, taskId);
-            if (e instanceof BizException bizException) {
-                throw bizException;
-            }
             throw new BizException(ResultCode.SERVER_ERROR, "创建导出任务失败");
         }
         return taskId;

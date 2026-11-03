@@ -13,7 +13,7 @@ spring:
   # 数据源已按服务分库，各自在 survey-{auth,question,exam}-service-server.yaml 里
   # （survey_auth / survey_question / survey_exam 三个 schema，单实例多库）
 
-  # 只有 auth 用 redis，其余服务读到也不生效
+  # auth 保存会话和分页锚点；exam 保存导出任务、未答卷索引与交卷暂存队列。
   data:
     redis:
       lettuce:

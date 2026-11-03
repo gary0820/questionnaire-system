@@ -28,6 +28,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -49,6 +50,7 @@ class AdminAnswerExportServiceImplTest {
     @Mock private AuthUserClient authUserClient;
     @Mock private QuestionClient questionClient;
     @Mock private StringRedisTemplate redis;
+    @Mock private ThreadPoolTaskExecutor indexExecutor;
     private AdminAnswerExportServiceImpl service;
 
     @BeforeAll
@@ -61,7 +63,8 @@ class AdminAnswerExportServiceImplTest {
     void setUp() {
         service = new AdminAnswerExportServiceImpl(answerMapper,
                 new AdminAnswerQuerySupport(
-                        answerMapper, authUserClient, questionClient, redis, new ObjectMapper()), questionClient,
+                        answerMapper, authUserClient, questionClient, redis, new ObjectMapper(),
+                        indexExecutor), questionClient,
                 new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }

@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -75,11 +76,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
 
     @Override
     public AnswerPageVO page(AnswerPageRequestDTO query) {
-        // 网关允许答卷者进入 /api/exam/**，管理端查询必须在访问数据库前再校验角色。
-        LoginUser user = UserContext.require();
-        if (!Roles.ADMIN.equals(user.getRole())) {
-            throw new BizException(ResultCode.FORBIDDEN, "仅管理员可查询答题记录");
-        }
+        requireAdmin("仅管理员可查询答题记录");
 
         List<Long> matchedUserIds = querySupport.matchedSubmittedUserIds(query);
         if (matchedUserIds != null && matchedUserIds.isEmpty()) {
@@ -164,7 +161,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             Map<Long, Answer> answerById = records.stream()
                     .collect(Collectors.toMap(Answer::getId, answer -> answer));
             records = pageIds.stream().map(answerById::get)
-                    .filter(java.util.Objects::nonNull).toList();
+                    .filter(Objects::nonNull).toList();
         }
         if (records.isEmpty()) {
             return new AnswerPageVO(total, List.of());
@@ -183,11 +180,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
                 item.setAccount(brief.getUsername());
                 item.setName(brief.getRealName());
                 item.setSchoolName(brief.getSchoolName());
-                // 市/县各自可能为空，逐段兜底拼出展示名
-                String regionName = Stream.of(brief.getCity(), brief.getCounty())
-                        .filter(StringUtils::hasText)
-                        .collect(Collectors.joining(" / "));
-                item.setRegionName(StringUtils.hasText(regionName) ? regionName : null);
+                item.setRegionName(regionName(brief));
             }
             return item;
         }).toList();
@@ -256,11 +249,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
 
     @Override
     public UnsubmittedPageVO pageUnsubmitted(UnsubmittedPageRequestDTO query) {
-        // 网关允许答卷者进入 /api/exam/**，管理端查询必须在访问数据库前再校验角色。
-        LoginUser user = UserContext.require();
-        if (!Roles.ADMIN.equals(user.getRole())) {
-            throw new BizException(ResultCode.FORBIDDEN, "仅管理员可查询未答卷人员");
-        }
+        requireAdmin("仅管理员可查询未答卷人员");
 
         AdminAnswerQuerySupport.UnsubmittedPageResult pageResult =
                 querySupport.unsubmittedPage(query);
@@ -293,10 +282,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
                 item.setAccount(brief.getUsername());
                 item.setName(brief.getRealName());
                 item.setSchoolName(brief.getSchoolName());
-                String regionName = Stream.of(brief.getCity(), brief.getCounty())
-                        .filter(StringUtils::hasText)
-                        .collect(Collectors.joining(" / "));
-                item.setRegionName(StringUtils.hasText(regionName) ? regionName : null);
+                item.setRegionName(regionName(brief));
             }
             return item;
         }).toList();
@@ -306,10 +292,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
 
     @Override
     public AnswerDetailVO getDetail(Long answerId) {
-        LoginUser user = UserContext.require();
-        if (!Roles.ADMIN.equals(user.getRole())) {
-            throw new BizException(ResultCode.FORBIDDEN, "仅管理员可查看答卷详情");
-        }
+        requireAdmin("仅管理员可查看答卷详情");
 
         Answer answer = answerMapper.selectById(answerId);
         if (answer == null) {
@@ -358,6 +341,21 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             log.warn("[答卷总数] 写入缓存失败，不影响本次查询", e);
         }
         return total;
+    }
+
+    /** 网关允许答卷者进入 /api/exam/**，管理端查询必须在访问数据库前再次校验角色。 */
+    private void requireAdmin(String message) {
+        LoginUser user = UserContext.require();
+        if (!Roles.ADMIN.equals(user.getRole())) {
+            throw new BizException(ResultCode.FORBIDDEN, message);
+        }
+    }
+
+    private String regionName(UserBriefVO user) {
+        String value = Stream.of(user.getCity(), user.getCounty())
+                .filter(StringUtils::hasText)
+                .collect(Collectors.joining(" / "));
+        return StringUtils.hasText(value) ? value : null;
     }
 
     private long questionnaireTotal(Integer questionnaireId) {

@@ -26,8 +26,6 @@ public interface AnswerReportMapper {
     /** 全卷提交次数不少于两次的人数。 */
     long selectRepeatPeople(@Param("questionnaireId") Integer questionnaireId);
 
-    List<Long> selectSubmittedUserIds(@Param("questionnaireId") Integer questionnaireId);
-
     List<Long> selectSubmittedUserIdsPage(
             @Param("questionnaireId") Integer questionnaireId,
             @Param("afterId") Long afterId,

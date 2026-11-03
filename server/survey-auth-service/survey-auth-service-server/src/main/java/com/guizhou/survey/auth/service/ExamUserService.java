@@ -11,6 +11,7 @@ import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
+import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
 import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import java.util.List;
@@ -108,6 +109,7 @@ public interface ExamUserService {
      *
      * <p>空白字段会<b>真的写成空</b>，不是"忽略"：编辑是显式修改，
      * 管理员把姓名删空就是要清空它。
+     * <p>角色变化会吊销该答卷者的旧会话，避免会话里的角色快照继续生效。
      *
      * @param id  答卷者 id
      * @param dto 资料（username / password 字段被忽略）
@@ -127,9 +129,7 @@ public interface ExamUserService {
      * <p>明文入库，与新增时一致 —— 登录成功那一刻由登录逻辑升级成 BCrypt。
      * 监测场景是统一发号，管理员手上没有考生的旧密码，也不该有。
      *
-     * <p>⚠️ 改密码<b>不会吊销已有会话</b>：库里只按 token 存了 Redis 会话，
-     * 没有 userId → token 的反查索引，找不到"这个人还开着哪些 token"。
-     * 要立即失效只能配合"停用"。
+     * <p>改密码后会扫描并吊销该答卷者的现有会话，避免旧 token 在过期前继续使用。
      *
      * @param id          答卷者 id
      * @param rawPassword 新密码明文（长度由 DTO 的 Bean Validation 卡住）
@@ -155,9 +155,6 @@ public interface ExamUserService {
      * @return 命中的答卷者 id，按 id 升序；一个都没命中返回空列表
      */
     List<Long> listIdsByCondition(ExamUserIdQueryDTO dto);
-
-    /** 某问卷的应签人数（status=1 且角色挂到该问卷）。 */
-    long countByQuestionnaire(Integer questionnaireId);
 
     /**
      * 按市/州统计某套卷的应签人数 —— report「各市州提交进度」的分母。
@@ -188,6 +185,12 @@ public interface ExamUserService {
      * @return 命中的档案摘要，按 id 升序（可能比入参少，不会多）
      */
     List<UserBriefVO> listBriefByIds(List<Long> ids);
+
+    /**
+     * 按用户 id 集合聚合市州、区县人数，最多 50000 个 id。
+     */
+    List<UserRegionCountVO> countRegionsByIds(List<Long> ids);
+
     /**
      * 批量导入名单（一次请求 = 一批，前端按 ≤2000 行切好再发）。
      *

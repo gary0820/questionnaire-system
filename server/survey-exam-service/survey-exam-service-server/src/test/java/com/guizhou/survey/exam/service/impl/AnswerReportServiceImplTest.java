@@ -1,8 +1,9 @@
 package com.guizhou.survey.exam.service.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
-import com.guizhou.survey.auth.api.vo.UserBriefVO;
+import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.exam.api.dto.AnswerStatQueryDTO;
@@ -20,6 +21,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -29,7 +32,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -38,11 +44,16 @@ import static org.mockito.Mockito.when;
 class AnswerReportServiceImplTest {
     @Mock private AnswerReportMapper answerReportMapper;
     @Mock private AuthUserClient authUserClient;
+    @Mock private StringRedisTemplate redis;
+    @Mock private ValueOperations<String, String> valueOperations;
     private AnswerReportServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new AnswerReportServiceImpl(answerReportMapper, authUserClient);
+        lenient().when(redis.opsForValue()).thenReturn(valueOperations);
+        lenient().when(valueOperations.get(anyString())).thenReturn(null);
+        service = new AnswerReportServiceImpl(
+                answerReportMapper, authUserClient, redis, new ObjectMapper(), Runnable::run);
     }
 
     @Test
@@ -111,12 +122,12 @@ class AnswerReportServiceImplTest {
 
     @Test
     void countByCityReturnsSortedDeduplicatedPeople() {
-        when(answerReportMapper.selectSubmittedUserIdsPage(1, null, 5000))
+        when(answerReportMapper.selectSubmittedUserIdsPage(1, 0L, 5000))
                 .thenReturn(List.of(1L, 2L, 3L));
-        when(authUserClient.listByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
-                user(1L, "贵阳市", "云岩区"),
-                user(2L, "贵阳市", "南明区"),
-                user(3L, "遵义市", "红花岗区"))));
+        when(authUserClient.countRegionsByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
+                new UserRegionCountVO("贵阳市", "云岩区", 1L),
+                new UserRegionCountVO("贵阳市", "南明区", 1L),
+                new UserRegionCountVO("遵义市", "红花岗区", 1L))));
 
         List<AnswerCityCountVO> result = service.countByCity(1);
 
@@ -128,12 +139,12 @@ class AnswerReportServiceImplTest {
 
     @Test
     void countByCountyKeepsCityCountyPairAndMissingCounty() {
-        when(answerReportMapper.selectSubmittedUserIdsPage(1, null, 5000))
+        when(answerReportMapper.selectSubmittedUserIdsPage(1, 0L, 5000))
                 .thenReturn(List.of(1L, 2L, 3L));
-        when(authUserClient.listByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
-                user(1L, "贵阳市", "云岩区"),
-                user(2L, "贵阳市", null),
-                user(3L, "遵义市", "红花岗区"))));
+        when(authUserClient.countRegionsByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
+                new UserRegionCountVO("贵阳市", "云岩区", 1L),
+                new UserRegionCountVO("贵阳市", null, 1L),
+                new UserRegionCountVO("遵义市", "红花岗区", 1L))));
 
         List<AnswerCountyCountVO> result = service.countByCounty(1);
 
@@ -142,6 +153,22 @@ class AnswerReportServiceImplTest {
                 new AnswerCountyCountVO("贵阳市", "云岩区", 1),
                 new AnswerCountyCountVO("遵义市", "红花岗区", 1)
         ), result);
+    }
+
+    @Test
+    void countByCityUsesSharedProfileCache() {
+        when(valueOperations.get("survey:exam:report:profile-counts:1")).thenReturn(
+                "{\"totalPeople\":3,\"regionCounts\":["
+                        + "{\"city\":\"贵阳市\",\"county\":\"云岩区\",\"count\":2},"
+                        + "{\"city\":\"遵义市\",\"county\":\"红花岗区\",\"count\":1}]}");
+
+        List<AnswerCityCountVO> result = service.countByCity(1);
+
+        assertEquals(List.of(
+                new AnswerCityCountVO("贵阳市", 2),
+                new AnswerCityCountVO("遵义市", 1)
+        ), result);
+        verify(answerReportMapper, never()).selectSubmittedUserIdsPage(any(), any(), anyInt());
     }
 
     @Test
@@ -209,7 +236,4 @@ class AnswerReportServiceImplTest {
         return aggregate;
     }
 
-    private UserBriefVO user(long id, String city, String county) {
-        return new UserBriefVO(id, "u" + id, "姓名" + id, "学校", city, county);
-    }
 }

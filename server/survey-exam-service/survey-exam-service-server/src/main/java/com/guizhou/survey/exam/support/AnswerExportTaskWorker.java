@@ -34,8 +34,6 @@ import java.util.concurrent.atomic.AtomicLong;
 @Component
 @RequiredArgsConstructor
 public class AnswerExportTaskWorker {
-    private static final String KIND_SUBMITTED = "SUBMITTED";
-    private static final String KIND_UNSUBMITTED = "UNSUBMITTED";
     private static final DateTimeFormatter FILE_TIME =
             DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
@@ -86,11 +84,11 @@ public class AnswerExportTaskWorker {
                 }
             };
             try (OutputStream output = new BufferedOutputStream(Files.newOutputStream(temporary))) {
-                if (KIND_SUBMITTED.equals(job.kind())) {
+                if (AnswerExportJobStore.KIND_SUBMITTED.equals(job.kind())) {
                     exportService.exportSubmittedPackage(
                             objectMapper.readValue(job.request(), AnswerExportRequestDTO.class),
                             output, progress);
-                } else if (KIND_UNSUBMITTED.equals(job.kind())) {
+                } else if (AnswerExportJobStore.KIND_UNSUBMITTED.equals(job.kind())) {
                     exportService.exportUnsubmittedPackage(
                             objectMapper.readValue(job.request(), UnsubmittedExportRequestDTO.class),
                             output, progress);
@@ -122,7 +120,7 @@ public class AnswerExportTaskWorker {
     }
 
     private String filePrefix(String kind) {
-        return KIND_UNSUBMITTED.equals(kind) ? "未答卷人员" : "已答卷";
+        return AnswerExportJobStore.KIND_UNSUBMITTED.equals(kind) ? "未答卷人员" : "已答卷";
     }
 
     private String safeMessage(Exception error) {

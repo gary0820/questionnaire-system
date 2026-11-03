@@ -40,7 +40,7 @@ public interface SysUserService {
     Long create(SysUserCreateRequestDTO dto);
 
     /**
-     * 编辑后台账号：只改姓名与角色。登录名与密码各有自己的通道。
+     * 编辑后台账号：只改姓名与角色。角色变化时会吊销旧会话，强制按新权限重新登录。
      *
      * @param id  账号 id
      * @param dto 姓名 / 角色
@@ -61,7 +61,7 @@ public interface SysUserService {
     void updateStatus(Long id, Integer status);
 
     /**
-     * 重置密码。sys_user 的密码列是 BCrypt 密文，写入前必须加密。
+     * 重置密码。sys_user 的密码列是 BCrypt 密文，写入前必须加密，并吊销旧会话。
      *
      * @param id          账号 id
      * @param rawPassword 新密码明文（长度由 DTO 的 Bean Validation 卡住）

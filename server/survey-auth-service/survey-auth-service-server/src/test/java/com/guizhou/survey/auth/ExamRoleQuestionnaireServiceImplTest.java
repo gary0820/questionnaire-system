@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
+import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.service.impl.ExamRoleQuestionnaireServiceImpl;
@@ -25,6 +26,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -97,6 +99,26 @@ class ExamRoleQuestionnaireServiceImplTest {
 
         verify(examRoleQuestionnaireMapper).delete(any());
         verify(examRoleQuestionnaireMapper, times(2)).insert(any(ExamRoleQuestionnaire.class));
+    }
+
+    @Test
+    void listByRoleCombinesRoleAndMappingsWithoutJoinQuery() {
+        ExamRole role = new ExamRole();
+        role.setId(1);
+        role.setCode("student_primary");
+        role.setName("小学学生");
+        when(examRoleMapper.selectById(1)).thenReturn(role);
+        ExamRoleQuestionnaire mapping = new ExamRoleQuestionnaire();
+        mapping.setRoleId(1);
+        mapping.setQuestionnaireId(9);
+        when(examRoleQuestionnaireMapper.selectList(any())).thenReturn(List.of(mapping));
+
+        List<ExamRoleQuestionnaireVO.Item> items = service.listByRole(1);
+
+        assertEquals(1, items.size());
+        assertEquals("student_primary", items.getFirst().getRoleCode());
+        assertEquals("小学学生", items.getFirst().getRoleName());
+        assertEquals(9, items.getFirst().getQuestionnaireId());
     }
 
     @Test

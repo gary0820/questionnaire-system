@@ -19,6 +19,9 @@ import java.util.UUID;
 @Component
 @RequiredArgsConstructor
 public class AnswerExportJobStore {
+    public static final String KIND_SUBMITTED = "SUBMITTED";
+    public static final String KIND_UNSUBMITTED = "UNSUBMITTED";
+
     private static final String PREFIX = "survey:exam:{answer-export}:";
     private static final String JOB_PREFIX = PREFIX + "job:";
     private static final String PENDING_KEY = PREFIX + "pending";
@@ -184,11 +187,10 @@ public class AnswerExportJobStore {
             return null;
         }
         String[] parts = value.split("\\|", 2);
+        if (parts.length != 2) {
+            return null;
+        }
         return new DownloadGrant(parts[0], parts[1]);
-    }
-
-    public void deleteExpiredActiveTasks() {
-        requeueExpired();
     }
 
     public Duration retention() {

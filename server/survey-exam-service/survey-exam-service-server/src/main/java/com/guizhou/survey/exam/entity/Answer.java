@@ -21,8 +21,7 @@ import java.time.LocalDateTime;
  *      {"questionId": 13, "value": "4"}]        // 量表/填空存字符串
  * 未答题不出现在数组里。</pre>
  *
- * <p>表上只有主键、没有二级索引：写入是纯 INSERT 追加，统计反正全扫用不上索引。
- * 误连点产生的重复行按 create_time 取最新即可。
+ * <p>写入是纯 INSERT 追加；分页、问卷筛选和报表统计依赖 DDL 中的时间、用户和问卷索引。
  *
  * <p>跨库引用无物理外键：{@code userId} 指向 survey_auth 库的 exam_user.id，
  * {@code questionnaireId} 指向 survey_question 库的 questionnaire.id。

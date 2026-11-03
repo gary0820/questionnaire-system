@@ -8,6 +8,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
+import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
@@ -220,18 +221,17 @@ class ExamUserServiceImplTest {
 
     @Test
     void resetPassword_throwsWhenUserMissing() {
-        when(examUserMapper.selectById(999L)).thenReturn(null);
-
         BizException ex = assertThrows(BizException.class, () -> service.resetPassword(999L, "newpass123"));
 
         assertTrue(ex.getMessage().contains("账号不存在"));
-        verify(examUserMapper, never()).update(any(), any());
+        verify(examUserMapper).update(isNull(), any());
+        verify(sessionRevoker, never()).revokeExamineeSessions(any());
     }
 
     @Test
     void resetPassword_writesPlainPassword() {
         // exam_user 是"明文 + 首次登录懒升级"，所以这里绝不能先算一次哈希
-        when(examUserMapper.selectById(7L)).thenReturn(new ExamUser());
+        when(examUserMapper.update(isNull(), any())).thenReturn(1);
 
         service.resetPassword(7L, "newpass123");
 
@@ -244,7 +244,7 @@ class ExamUserServiceImplTest {
     @Test
     void updateStatus_revokesSessionsWhenDisabled() {
         // 网关只读 Redis 不查库：不删会话，被停用的人还能拿旧 token 继续答题
-        when(examUserMapper.selectById(7L)).thenReturn(new ExamUser());
+        when(examUserMapper.update(isNull(), any())).thenReturn(1);
 
         service.updateStatus(7L, 0);
 
@@ -254,7 +254,7 @@ class ExamUserServiceImplTest {
     @Test
     void updateStatus_keepsSessionsWhenEnabled() {
         // 启用不该踢人：刚解锁就被强制下线属于误伤
-        when(examUserMapper.selectById(7L)).thenReturn(new ExamUser());
+        when(examUserMapper.update(isNull(), any())).thenReturn(1);
 
         service.updateStatus(7L, 1);
 
@@ -267,6 +267,21 @@ class ExamUserServiceImplTest {
 
         assertTrue(ex.getMessage().contains("状态只能是"));
         verify(examUserMapper, never()).update(any(), any());
+    }
+
+    @Test
+    void updateRoleRevokesExistingSessions() {
+        ExamUser existing = new ExamUser();
+        existing.setId(7L);
+        existing.setRoleId(1);
+        when(examUserMapper.selectById(7L)).thenReturn(existing);
+        when(examRoleMapper.selectById(2)).thenReturn(role(2, "teacher_primary"));
+        when(examUserMapper.update(isNull(), any())).thenReturn(1);
+        ExamUserSaveDTO dto = studentDto(null);
+
+        service.update(7L, dto);
+
+        verify(sessionRevoker).revokeExamineeSessions(7L);
     }
 
     // ----- 年级与角色学段（规则来自 gradeMismatchReason，通过 create 走一遍）-----
@@ -375,5 +390,17 @@ class ExamUserServiceImplTest {
 
         assertEquals(2, rows.size());
         assertTrue(rows.stream().anyMatch(r -> r.getCounty() == null));
+    }
+
+    @Test
+    void countRegionsByIdsDeduplicatesAndDropsNulls() {
+        when(examUserMapper.countRegionsByIds(List.of(10L, 20L)))
+                .thenReturn(List.of(new UserRegionCountVO("贵阳市", "云岩区", 2L)));
+
+        List<UserRegionCountVO> rows =
+                service.countRegionsByIds(java.util.Arrays.asList(10L, null, 20L, 10L));
+
+        assertEquals(1, rows.size());
+        assertEquals(2L, rows.getFirst().getCount());
     }
 }

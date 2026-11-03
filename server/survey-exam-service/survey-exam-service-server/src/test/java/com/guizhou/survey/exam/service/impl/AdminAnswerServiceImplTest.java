@@ -33,6 +33,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.List;
 
@@ -47,6 +48,7 @@ class AdminAnswerServiceImplTest {
     @Mock private QuestionClient questionClient;
     @Mock private StringRedisTemplate redis;
     @Mock private ValueOperations<String, String> valueOperations;
+    @Mock private ThreadPoolTaskExecutor indexExecutor;
     private AdminAnswerServiceImpl service;
 
     @BeforeAll
@@ -59,7 +61,8 @@ class AdminAnswerServiceImplTest {
         lenient().when(redis.opsForValue()).thenReturn(valueOperations);
         lenient().when(valueOperations.get(anyString())).thenReturn(null);
         service = new AdminAnswerServiceImpl(mapper,
-                new AdminAnswerQuerySupport(mapper, auth, questionClient, redis, new ObjectMapper()),
+                new AdminAnswerQuerySupport(
+                        mapper, auth, questionClient, redis, new ObjectMapper(), indexExecutor),
                 questionClient, new ObjectMapper(), redis);
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }

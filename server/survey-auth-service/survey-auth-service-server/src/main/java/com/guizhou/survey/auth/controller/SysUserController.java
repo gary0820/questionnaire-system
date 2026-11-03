@@ -100,7 +100,7 @@ public class SysUserController {
      * 重置密码。sys_user 存的是 BCrypt 密文，写入前必须加密。
      */
     @Operation(summary = "重置后台账号密码",
-            description = "新密码入库前 BCrypt 加密；不吊销已登录会话；仅 admin 可调用")
+            description = "新密码入库前 BCrypt 加密；立即吊销该账号已有会话；仅 admin 可调用")
     @SentinelResource(value = "sysUserResetPassword", blockHandler = "blockResetPassword")
     @PutMapping("/api/user/admin/{id}/password")
     public Result<Void> resetPassword(@PathVariable("id") Long id,

@@ -40,7 +40,6 @@
 | `PUT /api/user/admin/{id}/status` | 不存在账号校验路径 | 12 |
 | `PUT /api/user/admin/{id}/password` | 不存在账号校验路径 | 24 |
 | `POST /inner/user/ids`，返回 5000 个 ID | 成功 | 47 |
-| `GET /inner/user/count` | 成功 | 409 |
 | `POST /inner/user/brief`，3 个 ID | 成功 | 4 |
 | `GET /inner/user/count-by-city` | 成功 | 1131 |
 | `GET /inner/user/count-by-county` | 成功 | 1449 |
@@ -70,8 +69,8 @@
 | `POST /answer-spool/{id}/redeliver` | 不存在条目校验路径 | 10 |
 | `POST /answer-spool/{id}/dead` | 不存在条目校验路径 | 17 |
 | `GET /inner/answers/participants` | 成功 | 5653 |
-| `GET /inner/answers/count-by-city` | 成功 | 4 |
-| `GET /inner/answers/count-by-county` | 成功 | 2 |
+| `GET /inner/answers/count-by-city` | 首次聚合，2068754 人 | 6410 |
+| `GET /inner/answers/count-by-county` | 复用同一结果缓存 | 6 |
 | `GET /inner/answers/trend&bucket=day` | 成功 | 5197 |
 
 重启后的第一次请求可能受连接池、MySQL 页面缓存和 Redis 连接预热影响，
@@ -117,7 +116,9 @@
 - `participants` 原实现先对 750 万行答卷按用户完整分组，实测超过 60 秒。
 - 拆成“问卷+时间索引统计行数/首末时间、问卷+用户索引统计去重人数、用户分组统计重复人数”
   三组索引查询后，本次重启后中位数约 5.7 秒。
-- `count-by-city/county` 当前走 Redis 行级增量统计，实测 2～4 毫秒。
+- `count-by-city/county` 从 0 游标分页读取已答卷用户，每页 5000 个 ID 交给 auth
+  聚合成少量市/区行，最多 8 页并发执行；q1 的 2068754 人首次约 6.4 秒，
+  城市与区县共用 5 分钟 Redis 缓存，缓存命中约 6 毫秒。
 - `trend(day)` 需要对 750 万行按日期聚合，本次实测中位数约 5.2 秒。
 
 ## 导出验证

@@ -6,6 +6,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
+import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.entity.ExamUser;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -23,9 +24,6 @@ import java.util.List;
  * 因此本接口的两个分页方法<b>都不接收 {@code IPage}</b> —— 分页插件只拦带着 IPage 参数的方法，
  * 不传它，插件就完全不介入，XML 里写什么就执行什么，SQL 完全可控。
  *
- * <p>后续「未提交名单」需要 LEFT JOIN answer 表 —— 但 answer 属于 exam 服务，
- * 跨服务不许写别人的表，那个查询要用 Feign 调 exam 的 {@code /inner/**} 拿已交名单，
- * 在内存里做差集（见组件设计文档里 report 的编排思路）。
  */
 @Mapper
 public interface ExamUserMapper extends BaseMapper<ExamUser> {
@@ -70,8 +68,8 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
     /**
      * 按问卷筛「应签名单」的答卷者 id —— 只出主键，给 report 算未提交名单用。
      *
-     * <p>为什么手写 XML：要 JOIN {@code exam_role_questionnaire}（按问卷反查角色），
-     * 单表 Wrapper 表达不了。<b>只在传了 questionnaireId 时调用</b>；
+     * <p>为什么手写 XML：要关联 {@code exam_role_questionnaire}（按问卷反查角色），
+     * 并根据是否有资料条件切换到不同执行计划。<b>只在传了 questionnaireId 时调用</b>；
      * 不带问卷的纯单表筛选走 Service 里的 MyBatis-Plus 分支
      * —— 项目规约：单表走 MP，出 JOIN 才写 XML。
      *
@@ -81,9 +79,6 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
      * @return id 列表，按 id 升序；未传 afterId 时从 0 开始走索引范围扫描
      */
     List<Long> selectIdsByQuestionnaire(@Param("dto") ExamUserIdQueryDTO dto);
-
-    /** 某问卷应签人数，口径与 {@link #selectIdsByQuestionnaire} 一致。 */
-    long countByQuestionnaire(@Param("questionnaireId") Integer questionnaireId);
 
     /**
      * 按市/州统计某套卷的应签人数 —— report 做「各市州提交进度」的分母。
@@ -113,4 +108,7 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
      * 调用方拿到后本地按 city 分组，展开任意市州都不再发请求。
      */
     List<CityCountyCountVO> countByCounty(@Param("questionnaireId") Integer questionnaireId);
+
+    /** 按用户 id 集合聚合市州、区县人数，供答卷报表使用。 */
+    List<UserRegionCountVO> countRegionsByIds(@Param("ids") List<Long> ids);
 }

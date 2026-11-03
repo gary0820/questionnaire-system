@@ -3,6 +3,7 @@ package com.guizhou.survey.auth;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
+import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
 import com.guizhou.survey.auth.entity.SysUser;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.support.SessionRevoker;
@@ -118,8 +119,6 @@ class SysUserServiceImplTest {
     @Test
     void updateStatus_rejectsDeactivatingSelf() {
         // 把自己的账号停掉等于把自己锁在门外，只能进库改回来
-        when(sysUserMapper.selectById(1L)).thenReturn(new SysUser());
-
         BizException ex = assertThrows(BizException.class, () -> service.updateStatus(1L, 0));
 
         assertTrue(ex.getMessage().contains("不能停用当前登录的账号"));
@@ -137,11 +136,37 @@ class SysUserServiceImplTest {
     @Test
     void updateStatus_revokesSessionsWhenDisabled() {
         // 网关只读 Redis 不查库：不删会话，旧 token 在过期前照样能进管理端
-        when(sysUserMapper.selectById(2L)).thenReturn(new SysUser());
+        when(sysUserMapper.update(isNull(), any())).thenReturn(1);
 
         service.updateStatus(2L, 0);
 
         verify(sysUserMapper).update(isNull(), any());
+        verify(sessionRevoker).revokeAdminSessions(2L);
+    }
+
+    @Test
+    void updateRoleRevokesExistingSessions() {
+        SysUser existing = new SysUser();
+        existing.setId(2L);
+        existing.setRole(Roles.ADMIN);
+        when(sysUserMapper.selectById(2L)).thenReturn(existing);
+        when(sysUserMapper.update(isNull(), any())).thenReturn(1);
+        SysUserUpdateRequestDTO dto = new SysUserUpdateRequestDTO();
+        dto.setRealName("只读账号");
+        dto.setRole(Roles.VIEWER);
+
+        service.update(2L, dto);
+
+        verify(sessionRevoker).revokeAdminSessions(2L);
+    }
+
+    @Test
+    void resetPasswordRevokesExistingSessions() {
+        when(passwordEncoder.encode("newpass123")).thenReturn("$2a$10$newhash");
+        when(sysUserMapper.update(isNull(), any())).thenReturn(1);
+
+        service.resetPassword(2L, "newpass123");
+
         verify(sessionRevoker).revokeAdminSessions(2L);
     }
 }

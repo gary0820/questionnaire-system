@@ -2,6 +2,7 @@ package com.guizhou.survey.auth.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
+import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
@@ -19,8 +20,7 @@ import java.util.Objects;
 /**
  * 角色 × 问卷映射的读写。
  *
- * <p>读走 XML（{@code selectByRoleId} 要 JOIN exam_role 取角色 code/name）；
- * 写是单表增删，走 MyBatis-Plus —— 与项目规约一致（单表 MP、有 JOIN 写 XML）。
+ * <p>角色资料由本服务先查一次，映射表本身只做单表增删查，统一走 MyBatis-Plus。
  */
 @Service
 @RequiredArgsConstructor
@@ -31,8 +31,8 @@ public class ExamRoleQuestionnaireServiceImpl implements ExamRoleQuestionnaireSe
 
     @Override
     public List<ExamRoleQuestionnaireVO.Item> listByRole(Integer roleId) {
-        requireRole(roleId);
-        return examRoleQuestionnaireMapper.selectByRoleId(roleId);
+        ExamRole role = requireRole(roleId);
+        return roleQuestionnaires(role);
     }
 
     @Override
@@ -72,9 +72,23 @@ public class ExamRoleQuestionnaireServiceImpl implements ExamRoleQuestionnaireSe
      * 也能插进去，之后永远查不出来（JOIN 不上任何角色）—— 这种脏数据只能靠人肉清理。
      * 所以在入口挡一道。
      */
-    private void requireRole(Integer roleId) {
-        if (roleId == null || examRoleMapper.selectById(roleId) == null) {
+    private ExamRole requireRole(Integer roleId) {
+        ExamRole role = roleId == null ? null : examRoleMapper.selectById(roleId);
+        if (role == null) {
             throw new BizException(ResultCode.BIZ_ERROR, "角色不存在，请刷新页面重试");
         }
+        return role;
+    }
+
+    private List<ExamRoleQuestionnaireVO.Item> roleQuestionnaires(ExamRole role) {
+        return examRoleQuestionnaireMapper.selectList(
+                        new LambdaQueryWrapper<ExamRoleQuestionnaire>()
+                                .eq(ExamRoleQuestionnaire::getRoleId, role.getId())
+                                .orderByAsc(ExamRoleQuestionnaire::getQuestionnaireId))
+                .stream()
+                .map(mapping -> new ExamRoleQuestionnaireVO.Item(
+                        role.getId(), mapping.getQuestionnaireId(),
+                        role.getCode(), role.getName(), null))
+                .toList();
     }
 }

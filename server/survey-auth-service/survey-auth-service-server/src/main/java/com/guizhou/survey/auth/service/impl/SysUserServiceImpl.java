@@ -85,14 +85,18 @@ public class SysUserServiceImpl implements SysUserService {
     @Override
     public void update(Long id, SysUserUpdateRequestDTO dto) {
         AdminOnly.check();
-        requireUser(id);
+        SysUser existing = requireUser(id);
         // 用 LambdaUpdateWrapper 显式 set，而不是 updateById 传实体：
         // 实体走 NOT_NULL 策略，null 字段会被跳过 —— "把姓名清空"就永远不生效
-        sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+        int updated = sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, id)
                 .set(SysUser::getRealName,
                         StringUtils.hasText(dto.getRealName()) ? dto.getRealName().trim() : null)
                 .set(SysUser::getRole, dto.getRole()));
+        ensureUpdated(updated);
+        if (!dto.getRole().equals(existing.getRole())) {
+            sessionRevoker.revokeAdminSessions(id);
+        }
         log.info("[后台账号编辑] id={} role={}", id, dto.getRole());
     }
 
@@ -102,8 +106,6 @@ public class SysUserServiceImpl implements SysUserService {
         if (!STATUS_ENABLED.equals(status) && !STATUS_DISABLED.equals(status)) {
             throw new BizException(ResultCode.BIZ_ERROR, "状态只能是 1（启用）或 0（停用）");
         }
-        requireUser(id);
-
         // 不许停用自己：管理员一失手就把自己锁在门外，只能进库改回来。
         // 判定要看 role —— sys_user.id 与 exam_user.id 会重号，
         // 光比 id 会把同号的答卷者误判成"自己"
@@ -113,9 +115,10 @@ public class SysUserServiceImpl implements SysUserService {
             throw new BizException(ResultCode.BIZ_ERROR, "不能停用当前登录的账号");
         }
 
-        sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+        int updated = sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, id)
                 .set(SysUser::getStatus, status));
+        ensureUpdated(updated);
 
         if (STATUS_DISABLED.equals(status)) {
             sessionRevoker.revokeAdminSessions(id);
@@ -126,10 +129,11 @@ public class SysUserServiceImpl implements SysUserService {
     @Override
     public void resetPassword(Long id, String rawPassword) {
         AdminOnly.check();
-        requireUser(id);
-        sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+        int updated = sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, id)
                 .set(SysUser::getPassword, passwordEncoder.encode(rawPassword)));
+        ensureUpdated(updated);
+        sessionRevoker.revokeAdminSessions(id);
         // 只记 id，不记密码：日志会被收集、转发、长期留存
         log.info("[后台账号重置密码] id={}", id);
     }
@@ -141,5 +145,11 @@ public class SysUserServiceImpl implements SysUserService {
             throw new BizException(ResultCode.BIZ_ERROR, "账号不存在，可能已被删除");
         }
         return user;
+    }
+
+    private void ensureUpdated(int updated) {
+        if (updated == 0) {
+            throw new BizException(ResultCode.BIZ_ERROR, "账号不存在，可能已被删除");
+        }
     }
 }
