@@ -15,6 +15,7 @@ import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
+import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.service.ExamUserService;
@@ -260,12 +261,35 @@ public class ExamUserController {
         return Result.ok(examUserService.importUsers(rows, skipExisting));
     }
 
+    /**
+     * 把名单同步成 Redis 里的登录快照，加速开考时的登录。
+     *
+     * <p><b>按批推进</b>：前端从 afterId 为空开始循环，用返回的 nextAfterId 继续，
+     * 直到 done=true。几十万行不放在一次请求里 —— 那会撞上网关读超时，也看不到进度。
+     *
+     * <p>第一批传 {@code reset=true} 先整份清空：名单里删掉的人若留在快照里，还能凭它登录。
+     */
+    @Operation(summary = "同步登录快照到 Redis",
+            description = "按批推进：第一批 reset=true 清空重建，之后带上一批返回的 nextAfterId 继续，直到 done=true")
+    @SentinelResource(value = "userSyncLoginSnapshot", blockHandler = "blockSyncLoginSnapshot")
+    @PostMapping("/api/user/sync-login-snapshot")
+    public Result<LoginSyncBatchVO> syncLoginSnapshot(
+            @RequestParam(value = "afterId", required = false) Long afterId,
+            @RequestParam(value = "limit", required = false) Integer limit,
+            @RequestParam(value = "reset", required = false, defaultValue = "false") boolean reset) {
+        return Result.ok(examUserService.syncLoginSnapshot(afterId, limit, reset));
+    }
+
     // ----- 管理员端的 Sentinel 降级处理 -----
+
+    private Result<LoginSyncBatchVO> blockSyncLoginSnapshot(
+            Long afterId, Integer limit, boolean reset, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
 
     private Result<ExamUserPageVO> blockPage(ExamUserPageDTO dto, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
-
     private Result<Long> blockCreate(ExamUserSaveDTO dto, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }

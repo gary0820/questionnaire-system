@@ -3,18 +3,23 @@ package com.guizhou.survey.auth;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.CityUserCountVO;
+import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
+import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
+import com.guizhou.survey.auth.support.ExamineePasswordEncoder;
+import com.guizhou.survey.auth.support.LoginSnapshotCache;
 import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.auth.service.impl.ExamUserServiceImpl;
@@ -35,16 +40,18 @@ import org.mockito.Mock;
 import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.data.redis.core.ValueOperations;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -74,11 +81,15 @@ class ExamUserServiceImplTest {
     @Mock
     private ObjectMapper objectMapper;
     @Mock
-    private PasswordEncoder passwordEncoder;
+    private ExamineePasswordEncoder examineePasswordEncoder;
     @Mock
     private SessionRevoker sessionRevoker;
     @Mock
     private RegionCountCache regionCountCache;
+    @Mock
+    private LoginSnapshotCache loginSnapshotCache;
+    @Mock
+    private ValueOperations<String, String> valueOperations;
 
     @InjectMocks
     private ExamUserServiceImpl service;
@@ -231,19 +242,23 @@ class ExamUserServiceImplTest {
     void resetPassword_writesPlainPassword() {
         // exam_user 是"明文 + 首次登录懒升级"，所以这里绝不能先算一次哈希
         when(examUserMapper.update(isNull(), any())).thenReturn(1);
+        when(examUserMapper.selectById(7L)).thenReturn(user(7L, "stu07", 1));
 
         service.resetPassword(7L, "newpass123");
 
         verify(examUserMapper).update(isNull(), any());
-        verify(passwordEncoder, never()).encode(any());
+        verify(examineePasswordEncoder, never()).encode(any());
         // 密码变了就必须吊销旧会话，否则手上还有没过期 token 的人照样能用
         verify(sessionRevoker).revokeExamineeSessions(7L);
+        // 快照里存着密码：必须换成新密码，删掉的话这个人会被判成"账号不存在"
+        verify(loginSnapshotCache).put(argThat(s -> "newpass123".equals(s.getPassword())));
     }
 
     @Test
     void updateStatus_revokesSessionsWhenDisabled() {
         // 网关只读 Redis 不查库：不删会话，被停用的人还能拿旧 token 继续答题
         when(examUserMapper.update(isNull(), any())).thenReturn(1);
+        when(examUserMapper.selectById(7L)).thenReturn(user(7L, "stu07", 1));
 
         service.updateStatus(7L, 0);
 
@@ -254,6 +269,7 @@ class ExamUserServiceImplTest {
     void updateStatus_keepsSessionsWhenEnabled() {
         // 启用不该踢人：刚解锁就被强制下线属于误伤
         when(examUserMapper.update(isNull(), any())).thenReturn(1);
+        when(examUserMapper.selectById(7L)).thenReturn(user(7L, "stu07", 1));
 
         service.updateStatus(7L, 1);
 
@@ -272,6 +288,7 @@ class ExamUserServiceImplTest {
     void updateRoleRevokesExistingSessions() {
         ExamUser existing = new ExamUser();
         existing.setId(7L);
+        existing.setUsername("stu07");
         existing.setRoleId(1);
         when(examUserMapper.selectById(7L)).thenReturn(existing);
         when(examRoleMapper.selectById(2)).thenReturn(role(2, "teacher_primary"));
@@ -281,6 +298,8 @@ class ExamUserServiceImplTest {
         service.update(7L, dto);
 
         verify(sessionRevoker).revokeExamineeSessions(7L);
+        // 角色/姓名/学校都进了登录快照，改完必须按新值重写（不是删掉等回填）
+        verify(loginSnapshotCache).put(any(LoginSnapshotCache.Snapshot.class));
     }
 
     // ----- 年级与角色学段（规则来自 gradeMismatchReason，通过 create 走一遍）-----
@@ -422,6 +441,7 @@ class ExamUserServiceImplTest {
     void updateStatus_人数变了要清地区统计缓存() {
         // 停用的人不算应签，各市州人数立刻就变了 —— 不能等 5 分钟 TTL 自己过期
         when(examUserMapper.update(isNull(), any())).thenReturn(1);
+        when(examUserMapper.selectById(10L)).thenReturn(user(10L, "stu10", 1));
 
         service.updateStatus(10L, 0);
 
@@ -438,5 +458,150 @@ class ExamUserServiceImplTest {
 
         assertEquals(1, rows.size());
         assertEquals(2L, rows.getFirst().getCount());
+    }
+
+    // ------------------------------------------------------------------
+    //  登录快照（加快登录）
+    // ------------------------------------------------------------------
+
+    @Test
+    void login_命中快照就不查库() {
+        // 管理员点过「同步到 Redis」之后，登录只该有一次 HGET，不再 selectOne + selectById
+        String bcrypt = "$2a$10$" + "A".repeat(53);
+        when(loginSnapshotCache.get("stu01")).thenReturn(new LoginSnapshotCache.Snapshot(
+                "stu01", 7L, bcrypt, 1, 1, "student_primary", "小学生", "张伟", "一中", "八年级"));
+        when(examineePasswordEncoder.matches("123456", bcrypt)).thenReturn(true);
+        stubSession("stu01", 7L, "tk");
+
+        ExamLoginVO vo = service.login(loginRequest("stu01", "123456"));
+
+        assertEquals("tk", vo.getToken());
+        assertEquals("student_primary", vo.getRoleCode());
+        verify(examUserMapper, never()).selectOne(any());
+        verify(examUserMapper, never()).selectById(any());
+    }
+
+    @Test
+    void login_未命中快照时查库并回写() {
+        when(loginSnapshotCache.get("stu02")).thenReturn(null);
+        ExamUser person = user(8L, "stu02", 1);
+        person.setPassword("123456");
+        person.setRealName("李静");
+        when(examUserMapper.selectOne(any())).thenReturn(person);
+        // 明文密码 → 登录时就地升级 BCrypt
+        when(examineePasswordEncoder.encode("123456")).thenReturn("$2a$10$" + "B".repeat(53));
+        when(examRoleMapper.selectById(1)).thenReturn(role(1, "student_primary", "小学生"));
+        stubSession("stu02", 8L, "tk2");
+
+        ExamLoginVO vo = service.login(loginRequest("stu02", "123456"));
+
+        assertEquals("tk2", vo.getToken());
+        verify(examUserMapper).updateById(any(ExamUser.class));
+        // 回写的快照里应当是升级后的密文，不能是明文
+        verify(loginSnapshotCache).put(any(LoginSnapshotCache.Snapshot.class));
+    }
+
+    @Test
+    void updateStatus_停用后快照要跟着改成停用() {
+        // 快照里有 status：不按新状态重写的话，停用的账号还能凭旧快照登进来
+        when(examUserMapper.update(isNull(), any())).thenReturn(1);
+        when(examUserMapper.selectById(10L)).thenReturn(user(10L, "stu10", 1));
+
+        service.updateStatus(10L, 0);
+
+        verify(loginSnapshotCache).put(argThat(s -> !s.isEnabled()));
+    }
+
+    @Test
+    void login_快照完整时未命中直接拒绝且不查库() {
+        // 同步跑完之后，快照里没有这个账号就等于「名单里没这个人」：
+        // 敲错考号的人再多也不该打到数据库
+        when(loginSnapshotCache.get("no_such_stu")).thenReturn(null);
+        when(loginSnapshotCache.isComplete()).thenReturn(true);
+
+        BizException ex = assertThrows(BizException.class,
+                () -> service.login(loginRequest("no_such_stu", "123456")));
+
+        assertTrue(ex.getMessage().contains("账号或密码错误"));
+        verify(examUserMapper, never()).selectOne(any());
+    }
+
+    @Test
+    void login_快照不完整时未命中仍查库() {
+        // 从没同步过 / 被写操作弄脏过：不能凭"快照里没有"就判死，必须查库
+        when(loginSnapshotCache.get("maybe_stu")).thenReturn(null);
+        when(loginSnapshotCache.isComplete()).thenReturn(false);
+        when(examUserMapper.selectOne(any())).thenReturn(null);
+
+        assertThrows(BizException.class, () -> service.login(loginRequest("maybe_stu", "123456")));
+
+        verify(examUserMapper).selectOne(any());
+    }
+
+    @Test
+    void syncLoginSnapshot_满批时返回下一批游标() {
+        when(examUserMapper.selectList(any())).thenReturn(List.of(user(11L, "a01", 1), user(22L, "a02", 1)));
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role(1, "student_primary", "小学生")));
+        when(loginSnapshotCache.writeBatch(any())).thenReturn(2);
+
+        LoginSyncBatchVO vo = service.syncLoginSnapshot(null, 2, true);
+
+        assertEquals(2, vo.getScanned());
+        assertEquals(2, vo.getCached());
+        assertEquals(22L, vo.getNextAfterId());
+        assertTrue(!vo.getDone());
+        // 第一批带 reset=true 要先整份清空，避免名单里删掉的人留在快照里
+        verify(loginSnapshotCache).clear();
+    }
+
+    @Test
+    void syncLoginSnapshot_不足一批即结束() {
+        when(examUserMapper.selectList(any())).thenReturn(List.of(user(11L, "a01", 1)));
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role(1, "student_primary", "小学生")));
+        when(loginSnapshotCache.writeBatch(any())).thenReturn(1);
+
+        LoginSyncBatchVO vo = service.syncLoginSnapshot(null, 5000, false);
+
+        assertEquals(1, vo.getScanned());
+        assertTrue(vo.getDone());
+        assertNull(vo.getNextAfterId());
+        verify(loginSnapshotCache, never()).clear();
+    }
+
+    /** 登录成功要写 Redis 会话：把这条链路需要的返回值都 stub 掉 */
+    private void stubSession(String username, Long userId, String token) {
+        when(jwtUtils.generate(userId, username, Roles.EXAMINEE)).thenReturn(token);
+        when(jwtUtils.getExpireMillis()).thenReturn(1000L);
+        when(redis.opsForValue()).thenReturn(valueOperations);
+        try {
+            when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private ExamLoginRequestDTO loginRequest(String username, String password) {
+        ExamLoginRequestDTO request = new ExamLoginRequestDTO();
+        request.setUsername(username);
+        request.setPassword(password);
+        return request;
+    }
+
+    private ExamUser user(Long id, String username, Integer roleId) {
+        ExamUser user = new ExamUser();
+        user.setId(id);
+        user.setUsername(username);
+        user.setStatus(1);
+        user.setRoleId(roleId);
+        return user;
+    }
+
+    private ExamRole role(Integer id, String code, String name) {
+        ExamRole role = new ExamRole();
+        role.setId(id);
+        role.setCode(code);
+        role.setName(name);
+        role.setStatus(1);
+        return role;
     }
 }

@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.guizhou.survey.auth.api.dto.ExamRoleSaveDTO;
 import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
+import com.guizhou.survey.auth.support.LoginSnapshotCache;
 import com.guizhou.survey.auth.service.impl.ExamRoleServiceImpl;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.auth.LoginUser;
@@ -39,6 +40,8 @@ class ExamRoleServiceImplTest {
 
     @Mock
     private ExamRoleMapper examRoleMapper;
+    @Mock
+    private LoginSnapshotCache loginSnapshotCache;
 
     @InjectMocks
     private ExamRoleServiceImpl service;

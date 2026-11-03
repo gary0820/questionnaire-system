@@ -16,6 +16,7 @@ import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
+import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.entity.ExamRole;
@@ -26,6 +27,8 @@ import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
 import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.auth.support.AdminOnly;
+import com.guizhou.survey.auth.support.ExamineePasswordEncoder;
+import com.guizhou.survey.auth.support.LoginSnapshotCache;
 import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.common.api.BizException;
@@ -43,7 +46,6 @@ import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -57,6 +59,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 答卷者域的全部业务实现 —— 三块：用户端 / 管理员端 / 内部调用，围绕同一张 {@code exam_user}。
@@ -133,13 +136,21 @@ public class ExamUserServiceImpl implements ExamUserService {
     /** 没传 / 传了非法值时的默认每页条数，与前端 ProTable 的默认值一致 */
     private static final int DEFAULT_PAGE_SIZE = 20;
 
+    /** 登录快照同步的默认批量：5000 行一批，前端循环调用，单批耗时控制在秒级 */
+    private static final int DEFAULT_SYNC_BATCH_SIZE = 5000;
+
+    /** 单批上限，防止前端传个巨大值把一次请求拖成几十秒 */
+    private static final int MAX_SYNC_BATCH_SIZE = 20_000;
+
     private final ExamUserMapper examUserMapper;
     private final ExamRoleMapper examRoleMapper;
     private final ExamRoleQuestionnaireMapper roleQuizMapper;
     private final QuestionClient questionClient;
-    private final PasswordEncoder passwordEncoder;
+    /** 考生专用（cost 8）：集中登录时吞吐是 cost 10 的 4 倍，见 {@code AuthConfig} */
+    private final ExamineePasswordEncoder examineePasswordEncoder;
     private final SessionRevoker sessionRevoker;
     private final RegionCountCache regionCountCache;
+    private final LoginSnapshotCache loginSnapshotCache;
     private final JwtUtils jwtUtils;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
@@ -270,6 +281,22 @@ public class ExamUserServiceImpl implements ExamUserService {
     public ExamLoginVO login(ExamLoginRequestDTO request) {
         String username = request.getUsername().trim();
 
+        // 先打登录快照：管理员在名单页点过「同步到 Redis」之后，登录只需一次 HGET，
+        // 不再 selectOne(username) + selectById(roleId)。单次省的是 2ms，
+        // 真正省掉的是开考瞬间几十万人同时登录时压在库上的那批连接。
+        LoginSnapshotCache.Snapshot snapshot = loginSnapshotCache.get(username);
+        if (snapshot != null) {
+            return loginBySnapshot(snapshot, request.getPassword());
+        }
+
+        // 快照已经跑过一次全量同步 → 里面没有这个账号，就是"名单里没有他"。
+        // 开考时敲错考号的不在少数，这一条把无效查询整个挡在库外（也顺带抹平了
+        // 「存在」与「不存在」的响应耗时差，别处再单独做哑哈希就没必要了）。
+        // 从没同步过、或写操作把快照弄脏过时 isComplete() 为 false，走下面的查库兜底。
+        if (loginSnapshotCache.isComplete()) {
+            throw new BizException(ResultCode.UNAUTHORIZED, "账号或密码错误");
+        }
+
         ExamUser person = examUserMapper.selectOne(
                 new LambdaQueryWrapper<ExamUser>().eq(ExamUser::getUsername, username));
 
@@ -279,11 +306,8 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.UNAUTHORIZED, "账号或密码错误");
         }
 
-        verifyPassword(person, request.getPassword());
-
-        if (!STATUS_ENABLED.equals(person.getStatus())) {
-            throw new BizException(ResultCode.FORBIDDEN, "该账号已停用，请联系学校");
-        }
+        String effectivePassword = verifyPassword(person.getId(), person.getPassword(), request.getPassword());
+        requireEnabled(person.getStatus());
 
         // 角色停用要在这里拦，不能只靠登录页藏选项：
         // 登录页是用户刷新之前的快照，角色刚被停用时，停在那页的学生照样会点提交。
@@ -292,27 +316,81 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
         }
 
+        // 回填快照：这次查到就是名单当前的样子，下次登录直接命中
+        loginSnapshotCache.put(snapshotOf(person, role, effectivePassword));
+
+        return issueToken(person.getId(), person.getUsername(), person.getRealName(),
+                person.getSchoolName(), person.getGrade(), role.getCode(), role.getName(), false);
+    }
+
+    /** 快照命中时的登录：姓名/角色/学校都在快照里，不再查库 */
+    private ExamLoginVO loginBySnapshot(LoginSnapshotCache.Snapshot snapshot, String rawPassword) {
+        String effectivePassword = verifyPassword(snapshot.getId(), snapshot.getPassword(), rawPassword);
+        requireEnabled(snapshot.getStatus());
+
+        if (!StringUtils.hasText(snapshot.getRoleCode())) {
+            throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
+        }
+
+        // 首次登录把明文升级成 BCrypt 后，快照里的密码要跟着换，
+        // 否则缓存里会一直躺着明文，和库里对不上
+        if (!Objects.equals(effectivePassword, snapshot.getPassword())) {
+            snapshot.setPassword(effectivePassword);
+            loginSnapshotCache.put(snapshot);
+        }
+
+        return issueToken(snapshot.getId(), snapshot.getUsername(), snapshot.getRealName(),
+                snapshot.getSchoolName(), snapshot.getGrade(), snapshot.getRoleCode(), snapshot.getRoleName(), true);
+    }
+
+    /**
+     * 签发 token + 写会话。快照与查库两条路径共用，免得登录响应拼两遍。
+     *
+     * <p>{@code fromSnapshot} 只用于日志：一眼能看出这次登录有没有打库 ——
+     * 排查"缓存到底生效没有"时，比掐耗时靠谱（密码校验固定 50ms，把差异盖住了）。
+     */
+    private ExamLoginVO issueToken(Long id, String username, String realName, String schoolName,
+                                   String grade, String roleCode, String roleName, boolean fromSnapshot) {
         // 登录只负责验明身份，不选卷。
         // 会话里 questionnaireId 恒为 null，等用户在「选择问卷」页选完，
         // 由 selectQuestionnaire() 校验并写回会话（那才是"卷在不在你角色的清单里"这道闸）。
-
-        String token = jwtUtils.generate(person.getId(), person.getUsername(), Roles.EXAMINEE);
+        String token = jwtUtils.generate(id, username, Roles.EXAMINEE);
 
         LoginUser session = LoginUser.builder()
-                .userId(person.getId())
-                .username(person.getUsername())
-                .realName(person.getRealName())
+                .userId(id)
+                .username(username)
+                .realName(realName)
                 .role(Roles.EXAMINEE)
-                .roleCode(role.getCode())
+                .roleCode(roleCode)
                 .build();
 
         writeSession(token, session);
 
-        log.info("[答卷端登录成功] username={} roleCode={}", person.getUsername(), role.getCode());
+        log.info("[答卷端登录成功] username={} roleCode={} 数据源={}", username, roleCode,
+                fromSnapshot ? "Redis快照" : "查库");
 
-        return new ExamLoginVO(token, person.getId(), person.getUsername(), person.getRealName(),
-                role.getCode(), role.getName(), null, null,
-                person.getSchoolName(), person.getGrade());
+        return new ExamLoginVO(token, id, username, realName, roleCode, roleName, null, null, schoolName, grade);
+    }
+
+    private void requireEnabled(Integer status) {
+        if (!STATUS_ENABLED.equals(status)) {
+            throw new BizException(ResultCode.FORBIDDEN, "该账号已停用，请联系学校");
+        }
+    }
+
+    /**
+     * 名单行 + 角色 → 快照。密码单独传：懒加密可能刚把它换成 BCrypt。
+     *
+     * <p>{@code role} 允许为 null：角色被删或停用的人也要进快照，否则他在快照里"不存在"，
+     * 登录会被当成账号不存在（401），而他真正该看到的是"请联系管理员配置角色"（403）。
+     * 角色为 null 时 roleCode 留空，由 {@link #loginBySnapshot} 判 403。
+     */
+    private LoginSnapshotCache.Snapshot snapshotOf(ExamUser person, ExamRole role, String effectivePassword) {
+        return new LoginSnapshotCache.Snapshot(person.getUsername(), person.getId(), effectivePassword,
+                person.getStatus(), person.getRoleId(),
+                role == null ? null : role.getCode(),
+                role == null ? null : role.getName(),
+                person.getRealName(), person.getSchoolName(), person.getGrade());
     }
 
     // ------------------------------------------------------------------
@@ -425,9 +503,7 @@ public class ExamUserServiceImpl implements ExamUserService {
      * 强制改密会制造大量"忘了自己改的是什么"的工单。
      * 加密写回对用户完全透明 —— 他仍然用 123456 登录，只是库里不再是明文。
      */
-    private void verifyPassword(ExamUser person, String rawPassword) {
-        String stored = person.getPassword();
-
+    private String verifyPassword(Long userId, String stored, String rawPassword) {
         // 库里没密码（历史数据 / 导入漏了）一律拒绝。
         // 宁可让人找管理员重置，也不能因为"这列是空的"就放行。
         if (!StringUtils.hasText(stored)) {
@@ -435,10 +511,10 @@ public class ExamUserServiceImpl implements ExamUserService {
         }
 
         if (stored.length() == BCRYPT_LENGTH && stored.startsWith("$2")) {
-            if (!passwordEncoder.matches(rawPassword, stored)) {
+            if (!examineePasswordEncoder.matches(rawPassword, stored)) {
                 throw new BizException(ResultCode.UNAUTHORIZED, "账号或密码错误");
             }
-            return;
+            return stored;
         }
 
         // 走到这里说明还是明文初始密码
@@ -449,15 +525,19 @@ public class ExamUserServiceImpl implements ExamUserService {
         // 就地升级成 BCrypt。只 new 一个带 id + password 的壳去 updateById ——
         // MyBatis-Plus 默认只更新非 null 字段，不会误伤 real_name / role_id；
         // createTime / updateTime 标了 updateStrategy = NEVER，不会被拼进 UPDATE。
+        String encoded = examineePasswordEncoder.encode(rawPassword);
         try {
             ExamUser patch = new ExamUser();
-            patch.setId(person.getId());
-            patch.setPassword(passwordEncoder.encode(rawPassword));
+            patch.setId(userId);
+            patch.setPassword(encoded);
             examUserMapper.updateById(patch);
         } catch (Exception e) {
             // 升级失败不影响本次登录 —— 密码本身是对的，大不了下次再走一遍明文比对
-            log.warn("[答卷端登录] 密码升级为 BCrypt 失败 userId={}", person.getId(), e);
+            log.warn("[答卷端登录] 密码升级为 BCrypt 失败 userId={}", userId, e);
+            return stored;
         }
+        // 返回新值：调用方要拿它刷新登录快照，别让缓存里留着明文
+        return encoded;
     }
 
     /**
@@ -573,6 +653,9 @@ public class ExamUserServiceImpl implements ExamUserService {
         user.setStatus(1);
         examUserMapper.insert(user);
         regionCountCache.evictAll();
+        // 新增的人必须立刻写进快照：只删不写的话，快照就不再等于全量名单，
+        // 「miss 即不存在」的判定会把刚建的账号当成不存在（登录报密码错误）
+        loginSnapshotCache.put(snapshotOf(user, role, user.getPassword()));
         return user.getId();
     }
 
@@ -605,7 +688,20 @@ public class ExamUserServiceImpl implements ExamUserService {
         ensureUpdated(updated);
         // 地区、角色都可能被改 —— 两者都会改变各市州/区县的应签人数
         regionCountCache.evictAll();
-        if (!Objects.equals(existing.getRoleId(), dto.getRoleId())) {
+        // 姓名/学校/年级/角色都进了登录快照 —— 直接按改后的值重写这一条
+        // （早先是删掉等下次登录回填，但删掉会让人在快照里"不存在"，
+        //  配上「miss 即不存在」的判定就成了误拒）
+        // ⚠️ 先存旧 roleId 再改 existing：下面要拿它判断"角色变了没有"，改早了就永远相等
+        Integer previousRoleId = existing.getRoleId();
+        existing.setRealName(trimToNull(dto.getRealName()));
+        existing.setSchoolName(trimToNull(dto.getSchoolName()));
+        existing.setCity(trimToNull(dto.getCity()));
+        existing.setCounty(trimToNull(dto.getCounty()));
+        existing.setGrade(trimToNull(dto.getGrade()));
+        existing.setRoleId(dto.getRoleId());
+        loginSnapshotCache.put(snapshotOf(existing, role, existing.getPassword()));
+        // 角色变了意味着"能答哪些卷"变了，旧会话里的选题权限已经不对，必须踢掉重来
+        if (!Objects.equals(previousRoleId, dto.getRoleId())) {
             sessionRevoker.revokeExamineeSessions(id);
         }
         log.info("[名单编辑] id={} roleId={}", id, dto.getRoleId());
@@ -623,6 +719,11 @@ public class ExamUserServiceImpl implements ExamUserService {
         ensureUpdated(updated);
         // 停用的人不算应签（统计口径带 status=1），人数变了
         regionCountCache.evictAll();
+        // 状态也在快照里 —— 按新状态重写这一条。停用后快照里 status=0，
+        // 登录照样查得到人、报「账号已停用」，而不是被当成"不存在"
+        ExamUser user = requireUser(id);
+        user.setStatus(status);
+        loginSnapshotCache.put(snapshotOf(user, findEnabledRole(user.getRoleId()), user.getPassword()));
         // 停用必须踢掉在线会话：网关只读 Redis、不查库，不删的话这个人
         // 还能拿着旧 token 继续答题，一直到 token 自然过期为止
         if (status == 0) {
@@ -644,6 +745,10 @@ public class ExamUserServiceImpl implements ExamUserService {
         // 密码变了，旧会话就不该继续有效 —— 否则知道旧密码的人
         // 只要手上还有一个没过期的 token，改密码就等于没改
         sessionRevoker.revokeExamineeSessions(id);
+        // 快照里存着密码 —— 用新密码重写这一条。删掉的话，配上「miss 即不存在」
+        // 的判定，这个人会被直接判成账号不存在（401），而他其实只是刚被重置了密码
+        ExamUser user = requireUser(id);
+        loginSnapshotCache.put(snapshotOf(user, findEnabledRole(user.getRoleId()), rawPassword));
         // 只记 id，不记密码：日志会被收集、转发、长期留存
         log.info("[重置密码] id={}", id);
     }
@@ -767,10 +872,12 @@ public class ExamUserServiceImpl implements ExamUserService {
         //    所以必须逐条兜住：否则第 N 条炸了，前 N-1 条已经落库、接口却报整批失败。
         //    只 catch Exception：Throwable 会连 OOM 一起吞掉，服务带病继续跑更糟。
         int inserted = 0;
+        List<Long> touchedIds = new ArrayList<>();
         for (ExamUser user : toInsert) {
             try {
                 examUserMapper.insert(user);
                 inserted++;
+                touchedIds.add(user.getId());
             } catch (Exception e) {
                 log.error("[名单导入] 插入失败：username={}", user.getUsername(), e);
                 result.addError(null, user.getUsername(), "写入失败：" + e.getMessage());
@@ -781,6 +888,7 @@ public class ExamUserServiceImpl implements ExamUserService {
             try {
                 examUserMapper.updateById(patch);
                 updated++;
+                touchedIds.add(patch.getId());
             } catch (Exception e) {
                 log.error("[名单导入] 覆盖失败：id={}", patch.getId(), e);
                 result.addError(null, String.valueOf(patch.getId()), "覆盖失败：" + e.getMessage());
@@ -793,10 +901,83 @@ public class ExamUserServiceImpl implements ExamUserService {
         // 导入动辄几万人，各市州人数全变了 —— 一行没写成功就不用清
         if (inserted + updated > 0) {
             regionCountCache.evictAll();
+            refreshSnapshots(touchedIds);
         }
         log.info("[名单导入] 本批 {} 行 → 新增 {}、覆盖 {}、跳过 {}、失败 {}",
                 rows.size(), inserted, updated, result.getSkipped(), result.getFailed());
         return result;
+    }
+
+    @Override
+    public LoginSyncBatchVO syncLoginSnapshot(Long afterId, Integer limit, Boolean reset) {
+        AdminOnly.check();
+
+        int batchSize = (limit == null || limit <= 0) ? DEFAULT_SYNC_BATCH_SIZE : Math.min(limit, MAX_SYNC_BATCH_SIZE);
+        if (Boolean.TRUE.equals(reset)) {
+            // 第一批先整份清空：名单里删掉的人若留在快照里，还能凭它登录
+            loginSnapshotCache.clear();
+        }
+
+        // 键集分页而不是 offset：几十万行时 offset 会越翻越慢（MySQL 要丢掉前面所有行）
+        List<ExamUser> batch = examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
+                .gt(ExamUser::getId, afterId == null ? 0L : afterId)
+                .orderByAsc(ExamUser::getId)
+                .last("LIMIT " + batchSize));
+
+        // 角色字典只有几行，一次查全，省掉每行一次 selectById
+        Map<Integer, ExamRole> roles = examRoleMapper.selectList(null).stream()
+                .collect(Collectors.toMap(ExamRole::getId, role -> role, (first, second) -> first));
+
+        List<LoginSnapshotCache.Snapshot> snapshots = new ArrayList<>(batch.size());
+        for (ExamUser user : batch) {
+            ExamRole role = roles.get(user.getRoleId());
+            // 角色停用 / 不存在的人也要进快照，只是 roleCode 留空（登录时判 403）。
+            // 早先这里是 continue 跳过，结果这些人在快照里"不存在"，加了完整标记后
+            // 会被当成账号不存在（401）—— 语义错位，而且当事人只会看到"密码错误"。
+            boolean roleUsable = role != null && STATUS_ENABLED.equals(role.getStatus());
+            snapshots.add(snapshotOf(user, roleUsable ? role : null, user.getPassword()));
+        }
+
+        int cached = loginSnapshotCache.writeBatch(snapshots);
+        boolean done = batch.size() < batchSize;
+        Long nextAfterId = (done || batch.isEmpty()) ? null : batch.get(batch.size() - 1).getId();
+        Boolean trusted = null;
+        if (done) {
+            // 最后一批才算"全量跑完"：中途置标记会把只同步了一半的名单当成完整名单，
+            // 剩下那一半考生登录时会被判成不存在 —— 那才是这套机制最危险的误用方式
+            trusted = cached == snapshots.size() && loginSnapshotCache.markComplete();
+            if (Boolean.FALSE.equals(trusted)) {
+                // markComplete 内部会被脏标记拦下；这里补上"本批就没写满"的情况
+                log.warn("[登录快照同步] 本批写入 {} / {} 条，快照不可信 —— 需重新全量同步", cached, snapshots.size());
+            }
+        }
+
+        log.info("[登录快照同步] 本批 {} 行 → 写入 {} 条，游标={}，完成={}，可信={}",
+                batch.size(), cached, nextAfterId, done, trusted);
+        return new LoginSyncBatchVO(batch.size(), cached, nextAfterId, done, trusted);
+    }
+
+    /**
+     * 按 id 重写这些人的登录快照（导入用）。
+     *
+     * <p>为什么要重查一遍而不是拿导入行直接拼：覆盖场景构造的是只含改动字段的 patch，
+     * 没有 username / password / status，拼出来的快照是缺的。重查一次
+     * （单条 {@code IN} 查询，最多 2000 个 id）换来快照与库完全一致。
+     */
+    private void refreshSnapshots(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        // 角色字典只有几行，一次查全，省掉每条一次 selectById
+        Map<Integer, ExamRole> roles = examRoleMapper.selectList(null).stream()
+                .collect(Collectors.toMap(ExamRole::getId, role -> role, (first, second) -> first));
+        List<LoginSnapshotCache.Snapshot> snapshots = new ArrayList<>(ids.size());
+        for (ExamUser user : examUserMapper.selectBatchIds(ids)) {
+            ExamRole role = roles.get(user.getRoleId());
+            boolean roleUsable = role != null && STATUS_ENABLED.equals(role.getStatus());
+            snapshots.add(snapshotOf(user, roleUsable ? role : null, user.getPassword()));
+        }
+        loginSnapshotCache.writeBatch(snapshots);
     }
 
 

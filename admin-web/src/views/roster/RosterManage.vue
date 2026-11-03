@@ -3,6 +3,7 @@
     <page-header title="名单管理">
       <template #actions>
         <el-button size="small" icon="el-icon-upload2" @click="importOpen = true">批量导入</el-button>
+        <el-button size="small" icon="el-icon-refresh" :loading="syncing" @click="syncToRedis">同步到 Redis</el-button>
         <el-button size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增</el-button>
       </template>
     </page-header>
@@ -143,7 +144,7 @@ import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import UserForm from '@/components/biz/UserForm.vue'
 import RoleSelect from '@/components/biz/RoleSelect.vue'
 
-import { pageUser, createUser, importRows, updateUser, updateUserStatus, resetUserPassword } from '@/api/user'
+import { pageUser, createUser, importRows, updateUser, updateUserStatus, resetUserPassword, syncLoginSnapshot } from '@/api/user'
 import { listRoles } from '@/api/role'
 import { readExamineeCsv, parseExamineeImportLine } from '@/utils/examineeImport'
 import { AREA_OPTIONS } from '@/utils/areas'
@@ -161,6 +162,8 @@ export default {
       loading: false,
       saving: false,
       importing: false,
+      /** 登录快照同步中：按钮转圈并挡住重复点击 */
+      syncing: false,
       formOpen: false,
       importOpen: false,
       isEdit: false,
@@ -393,6 +396,45 @@ export default {
     },
 
     /** 单个启用 / 停用。停用是软删：不能登录，但答卷全部保留 */
+    /**
+     * 把名单同步成 Redis 登录快照 —— 开考瞬间几十万人同时登录时，省掉每人两次查库。
+     *
+     * 按批推进：第一批 reset=true 先整份清空（否则名单里删掉的人还能凭旧快照登录），
+     * 之后用后端返回的 nextAfterId 继续，直到 done。单批 5000 行，几十万也能跑完。
+     */
+    async syncToRedis () {
+      if (this.syncing) return
+      this.syncing = true
+      const startedAt = Date.now()
+      let afterId = null
+      let scanned = 0
+      let cached = 0
+      try {
+        for (;;) {
+          const batch = await syncLoginSnapshot({ afterId, limit: 5000, reset: afterId === null })
+          scanned += batch.scanned || 0
+          cached += batch.cached || 0
+          if (batch.done) {
+            // trusted=false：本轮同步期间有写入失败，快照缺了部分账号。
+            // 不会误拒（登录 miss 会回查库兜底），但 27 万人全量打库等于快照白做，必须重跑
+            if (batch.trusted === false) {
+              this.$message.warning('同步期间有写入失败，快照不完整（登录暂回查数据库）。请重新点一次「同步到 Redis」')
+            }
+            break
+          }
+          afterId = batch.nextAfterId
+        }
+        const seconds = ((Date.now() - startedAt) / 1000).toFixed(1)
+        this.$message.success(`已同步 ${cached} 条登录快照（扫描 ${scanned} 行，用时 ${seconds} 秒）`)
+      } catch (e) {
+        // 具体错误由 request 拦截器统一弹出；这里补一句"该怎么办"，
+        // 否则状态停在"不完整"，27 万人开考时全部回查数据库
+        this.$message.warning('同步中断，快照暂不完整（登录暂回查数据库）。请重新点一次「同步到 Redis」')
+      } finally {
+        this.syncing = false
+      }
+    },
+
     async toggleStatus (row) {
       const next = row.status === 1 ? 0 : 1
       try {

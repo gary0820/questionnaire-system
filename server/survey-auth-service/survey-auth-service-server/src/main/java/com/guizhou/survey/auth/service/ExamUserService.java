@@ -10,6 +10,7 @@ import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
+import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
@@ -84,6 +85,18 @@ public interface ExamUserService {
     // ==================================================================
     //  二、管理员端：管理员维护答卷者名单
     // ==================================================================
+
+    /**
+     * 把名单同步成 Redis 里的登录快照（管理员在名单页手动触发，前端按批循环调用）。
+     *
+     * <p>同步之后登录只打一次 {@code HGET}，不再 {@code selectOne(username)} + {@code selectById(roleId)}。
+     * 名单本身没变时这份快照一直有效；名单一改（新增/编辑/启停/重置密码/导入）会自动清掉受影响的账号。
+     *
+     * @param afterId 上一批的游标，null 表示从第一条开始
+     * @param limit   本批最多处理多少行（服务端会夹在 1~20000）
+     * @param reset   是否先整份清空（第一批传 true，之后传 false）
+     */
+    LoginSyncBatchVO syncLoginSnapshot(Long afterId, Integer limit, Boolean reset);
 
     /**
      * 分页查询名单。

@@ -88,3 +88,16 @@ export function importRows (rows, options = {}) {
     params: options.skipExisting ? { skipExisting: true } : undefined
   })
 }
+
+/**
+ * 把名单同步成 Redis 里的登录快照（加速开考时的登录）。
+ *
+ * 按批推进：第一批 reset=true 先整份清空，之后带上返回的 nextAfterId 继续，
+ * 直到 done=true。调用方（名单页）负责循环，这样单次请求不会撞上网关超时。
+ *
+ * @param {{afterId?: string|number, limit?: number, reset?: boolean}} params
+ * @returns {Promise<{scanned:number, cached:number, nextAfterId:string|null, done:boolean}>}
+ */
+export function syncLoginSnapshot (params) {
+  return request.post('/user/sync-login-snapshot', null, { params, timeout: 120000 })
+}
