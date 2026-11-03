@@ -15,23 +15,15 @@ import java.util.List;
 @Schema(description = "管理端未答卷人员分页结果")
 public class UnsubmittedPageVO {
 
-    @Schema(description = "未答卷总数；索引构建期间为 0，完成后为精确总数")
+    @Schema(description = "当前筛选条件下的未答卷精确总数")
     private long total;
 
     @Schema(description = "当前页人员，无数据时为空列表")
     private List<Item> rows;
 
-    @Schema(description = "后台是否正在生成或重建未答卷索引")
-    private boolean indexing;
-
     public UnsubmittedPageVO(long total, List<Item> rows) {
-        this(total, rows, false);
-    }
-
-    public UnsubmittedPageVO(long total, List<Item> rows, boolean indexing) {
         this.total = total;
         this.rows = rows;
-        this.indexing = indexing;
     }
 
     /**

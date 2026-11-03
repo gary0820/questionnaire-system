@@ -19,6 +19,8 @@ import com.guizhou.survey.exam.api.vo.AnswerPageVO;
 import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
+import com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper;
+import com.guizhou.survey.exam.mapper.model.UnsubmittedAnswerRow;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
@@ -31,9 +33,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.List;
 
@@ -44,11 +43,9 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class AdminAnswerServiceImplTest {
     @Mock private AnswerMapper mapper;
+    @Mock private UnsubmittedAnswerMapper unsubmittedMapper;
     @Mock private AuthUserClient auth;
     @Mock private QuestionClient questionClient;
-    @Mock private StringRedisTemplate redis;
-    @Mock private ValueOperations<String, String> valueOperations;
-    @Mock private ThreadPoolTaskExecutor indexExecutor;
     private AdminAnswerServiceImpl service;
 
     @BeforeAll
@@ -58,11 +55,9 @@ class AdminAnswerServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        lenient().when(redis.opsForValue()).thenReturn(valueOperations);
-        lenient().when(valueOperations.get(anyString())).thenReturn(null);
         service = new AdminAnswerServiceImpl(mapper,
                 new AdminAnswerQuerySupport(
-                        mapper, auth, questionClient, redis, new ObjectMapper(), indexExecutor),
+                        mapper, unsubmittedMapper, auth, questionClient),
                 questionClient, new ObjectMapper());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
@@ -167,10 +162,11 @@ class AdminAnswerServiceImplTest {
 
     @Test
     void unsubmittedPageIncludesQuestionnaireIdentity() {
-        when(auth.listIdsByCondition(any())).thenReturn(Result.ok(List.of(10L, 20L)));
-        Answer submitted = answer(1, 10);
-        submitted.setQuestionnaireId(1);
-        when(mapper.selectList(any())).thenReturn(List.of(submitted));
+        UnsubmittedAnswerRow row = new UnsubmittedAnswerRow();
+        row.setUserId(20L);
+        row.setTotalRows(1L);
+        when(unsubmittedMapper.selectPage(
+                1, "张", null, null, null, 0L, 10)).thenReturn(List.of(row));
         QuestionnaireBriefDTO brief = new QuestionnaireBriefDTO();
         brief.setId(1);
         brief.setName("小学学生问卷");

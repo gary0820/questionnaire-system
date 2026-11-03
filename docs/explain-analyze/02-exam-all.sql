@@ -9,7 +9,8 @@
 --   AnswerReportServiceImpl
 --   AnswerReportMapper.xml
 --
--- exam 通过 AuthUserClient 查询 exam_user 的 SQL 见 01-auth-exam-user.sql。
+-- exam 多数通过 AuthUserClient 查询 exam_user，SQL 见 01-auth-exam-user.sql；
+-- 未答卷实时分页直接只读反连接 survey_auth 的名单、角色映射与 survey_exam.answer。
 -- exam 调 question 服务获取题卷，不在 exam 数据库执行 SQL。
 -- INSERT 默认注释，防止整文件执行时新增示例答卷。
 --
@@ -20,12 +21,8 @@
 --   实测第 1 页 4.8 秒、第 2500001 页 7.4 秒、最后一页 3.1 秒，
 --   只筛问卷 1 时的首页约 0.6 秒。
 --   导出改为异步任务和 (create_time,id) 键集游标，不再递增 OFFSET。
---   未答卷页只允许单问卷：首次请求立即返回 indexing=true，后台按 5000 个用户
---   一块生成 Redis 差集索引（实测约 52 秒），完成后 900214 条数据任意页约 15~30 ms；
---   索引 TTL 10 分钟。
---   带姓名/地区/学校筛选时，命中不超过 5000 人直接同步查询；超过 5000 人时按筛选条件
---   生成独立的 Redis 索引，不再返回“请缩小范围”错误。
---   新答卷落库会递增问卷索引版本，旧差集索引立即失效。
+--   未答卷页只允许单问卷，直接只读跨 schema 反连接 exam_user / role mapping / answer，
+--   实时计算 COUNT(*) OVER() 和当前页；不生成 Redis 差集索引，不要求前端轮询。
 --   auth 内部按问卷取人时必须保留 id > 0 的范围条件；缺失 afterId 时 MySQL 会
 --   退化为千万行全表扫描并排序（约 2.5 秒），补齐后走 idx_user_id_real_name。
 -- ============================================================================
@@ -259,7 +256,7 @@ GROUP BY user_id;
 -- 来源：AdminAnswerQuerySupport.submittedUserIds
 --
 -- 每批最多 1000 个应签用户；这里示例 3 个。
--- 后台索引构建扫描期间使用本查询；前端请求不直接承担全量差集。
+-- 导出仍使用本查询流式计算差集；分页使用跨 schema 反连接。
 -- ============================================================================
 
 EXPLAIN ANALYZE

@@ -131,9 +131,6 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         AdminAnswerQuerySupport.UnsubmittedPageResult pageResult =
                 querySupport.unsubmittedPage(query);
         long total = pageResult.total();
-        if (pageResult.indexing()) {
-            return new UnsubmittedPageVO(total, List.of(), true);
-        }
         if (total == 0) {
             return new UnsubmittedPageVO(0, List.of());
         }
@@ -164,7 +161,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             return item;
         }).toList();
 
-        return new UnsubmittedPageVO(total, rows, false);
+        return new UnsubmittedPageVO(total, rows);
     }
 
     @Override

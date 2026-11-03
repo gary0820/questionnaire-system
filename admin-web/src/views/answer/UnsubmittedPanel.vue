@@ -34,12 +34,12 @@
     >
       <template #toolbar>
         <div class="unsubmitted__toolbar">
-          <span class="unsubmitted__count">{{ indexing ? '正在生成未答卷索引，请稍候…' : searched ? `共 ${total} 条未答卷记录` : '请选择一份问卷后查询' }}</span>
+          <span class="unsubmitted__count">{{ searched ? `共 ${total} 条未答卷记录` : '请选择一份问卷后查询' }}</span>
           <el-button
             size="small"
             icon="el-icon-download"
             :loading="exporting"
-            :disabled="!applied || loading || indexing"
+            :disabled="!applied || loading"
             @click="exportUnsubmitted"
           >{{ exportButtonText }}</el-button>
         </div>
@@ -67,7 +67,7 @@
 <script>
 /**
  * 未答卷人员：每次选择一份问卷，按“应签用户减去已交用户”展示。
- * 首次查询由后端异步构建 Redis 索引，本页轮询到可读状态后展示并允许导出。
+ * 分页由后端实时反连接当前名单和答卷表，不使用索引缓存。
  */
 import QueryBar from '@/components/base/QueryBar.vue'
 import ProTable from '@/components/base/ProTable.vue'
@@ -96,7 +96,6 @@ export default {
       exporting: false,
       exportPercent: null,
       exportStatus: null,
-      indexing: false,
       searched: false,
       initialized: false,
       page: 1,
@@ -150,25 +149,14 @@ export default {
         const result = await getUnsubmittedPage(params)
         this.rows = Array.isArray(result && result.rows) ? result.rows : []
         this.total = Number(result && result.total) || 0
-        this.indexing = result && result.indexing === true
-        if (this.indexing) {
-          this.searched = false
-          this.scheduleIndexPoll()
-        }
       } catch (error) {
         this.rows = []
         this.total = 0
+        this.$message.error(error.message || '查询未答卷人员失败')
       } finally {
         this.loading = false
-        if (!this.indexing) this.searched = true
+        this.searched = true
       }
-    },
-
-    scheduleIndexPoll () {
-      if (this._indexTimer) window.clearTimeout(this._indexTimer)
-      this._indexTimer = window.setTimeout(() => {
-        if (this.applied) this.loadPage()
-      }, 2000)
     },
 
     async exportUnsubmitted () {
@@ -212,14 +200,12 @@ export default {
     },
 
     handlePageChange (page) {
-      this.indexing = false
       this.page = page
       this.loadPage()
     },
 
     handlePageSizeChange (pageSize) {
       this.page = 1
-      this.indexing = false
       this.pageSize = pageSize
       this.loadPage()
     },
@@ -233,8 +219,6 @@ export default {
         this.$message.warning('请选择一份问卷')
         return
       }
-      if (this._indexTimer) window.clearTimeout(this._indexTimer)
-      this.indexing = false
       this.page = 1
       this.applied = {
         questionnaireIds: [this.query.questionnaireId],
@@ -248,13 +232,11 @@ export default {
 
     reset () {
       this.query = { questionnaireId: null, city: '', county: '', realName: '', schoolName: '' }
-      if (this._indexTimer) window.clearTimeout(this._indexTimer)
       this.applied = this.defaultApplied()
       this.page = 1
       this.total = 0
       this.rows = []
       this.searched = false
-      this.indexing = false
     }
   },
 
@@ -272,7 +254,6 @@ export default {
 
   beforeDestroy () {
     this._exportPolling = false
-    if (this._indexTimer) window.clearTimeout(this._indexTimer)
   }
 }
 </script>

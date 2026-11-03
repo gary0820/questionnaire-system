@@ -23,6 +23,7 @@ spring:
 
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
+    # survey_exam 为主库；未答卷实时分页会只读 survey_auth.exam_user / exam_role_questionnaire。
     url: jdbc:mysql://127.0.0.1:3306/survey_exam?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&rewriteBatchedStatements=true&useServerPrepStmts=true&cachePrepStmts=true
     username: ${DB_USER:root}
     password: ${DB_PASSWORD:zhanshen0019}

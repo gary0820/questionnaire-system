@@ -13,6 +13,7 @@ import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
+import com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AnswerExportRowRenderer;
 import com.guizhou.survey.exam.support.AnswerXlsxRenderer;
@@ -27,8 +28,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -47,10 +46,9 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class AdminAnswerExportServiceImplTest {
     @Mock private AnswerMapper answerMapper;
+    @Mock private UnsubmittedAnswerMapper unsubmittedAnswerMapper;
     @Mock private AuthUserClient authUserClient;
     @Mock private QuestionClient questionClient;
-    @Mock private StringRedisTemplate redis;
-    @Mock private ThreadPoolTaskExecutor indexExecutor;
     private AdminAnswerExportServiceImpl service;
 
     @BeforeAll
@@ -63,8 +61,8 @@ class AdminAnswerExportServiceImplTest {
     void setUp() {
         service = new AdminAnswerExportServiceImpl(answerMapper,
                 new AdminAnswerQuerySupport(
-                        answerMapper, authUserClient, questionClient, redis, new ObjectMapper(),
-                        indexExecutor), questionClient,
+                        answerMapper, unsubmittedAnswerMapper, authUserClient, questionClient),
+                questionClient,
                 new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }

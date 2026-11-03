@@ -62,15 +62,15 @@ public class AdminAnswerController {
     /**
      * 分页查询未答卷人员。
      * <p>每次只查询一份问卷，每行代表一个尚未交卷的用户。
-     * 首次访问在后台生成 Redis 差集索引，完成后可稳定读取任意页。
+     * 直接实时反连接名单与答卷表，不构建索引。
      *
      * @param query 分页参数与可选筛选条件
-     * @return 未答卷人员分页结果；索引构建期间 indexing=true
+     * @return 未答卷人员分页结果
      */
     @GetMapping("/unsubmitted")
     @Operation(summary = "未答卷人员分页查询",
-            description = "仅 admin；必须指定一份问卷，支持地区、姓名和学校筛选。"
-                    + "首次访问立即返回 indexing=true，后台索引完成后自动返回分页数据")
+            description = "仅 admin；必须指定一份问卷，支持地区、姓名和学校筛选，"
+                    + "每次请求实时返回当前分页")
     public Result<UnsubmittedPageVO> unsubmitted(@Valid @ParameterObject UnsubmittedPageRequestDTO query) {
         return Result.ok(adminAnswerService.pageUnsubmitted(query));
     }

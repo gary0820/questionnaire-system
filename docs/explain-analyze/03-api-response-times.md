@@ -56,10 +56,10 @@
 | `GET /answer/page` 最后一页 | 成功 | 18 |
 | `GET /answer/page?questionnaireId=1` | 成功 | 20 |
 | `GET /answer/{id}` | 成功 | 36 |
-| `GET /answer/unsubmitted` 首页，已建索引 | 成功 | 39 |
-| `GET /answer/unsubmitted` 中页，已建索引 | 成功 | 28 |
-| `GET /answer/unsubmitted` 最后一页，已建索引 | 成功 | 25 |
-| `GET /answer/unsubmitted` 首次触发生成 | `indexing=true` | 12 |
+| `GET /answer/unsubmitted` 首页 | 成功 | 5335 |
+| `GET /answer/unsubmitted` 第 45001 页 | 成功 | 3642 |
+| `GET /answer/unsubmitted` 最后一页 | 成功 | 3737 |
+| `GET /answer/unsubmitted` 贵阳市筛选 | 成功 | 873 |
 | `POST /answer/export/tasks` | 任务创建成功 | 86 |
 | `GET /answer/export/tasks/{id}` | 运行中/已完成 | 10～30 |
 | `GET /answer/export/download` | ZIP 下载成功 | 10～22 |
@@ -98,13 +98,10 @@
 
 - 原实现每个请求都从第一条用户开始做完整差集，并按 1000 人反复查询答卷；
   单问卷首屏在首次加载阶段约 5～7 秒，多问卷会直接超过 15 秒。
-- 现在分页只接受一份问卷。首次访问立即返回 `indexing=true`，后台按 5000 人一批
-  生成 Redis 差集索引；本机 290 万应签用户首次构建约 52 秒。
-- 前端每 2 秒轮询，不保持长请求；索引完成前禁用导出，避免重复触发大任务。
-- 构建完成后，q1 的 900214 条未答卷记录首页、中页和最后一页为 25～39 毫秒。
-- 新答卷落库后递增该问卷的索引版本；旧 Redis 差集索引会被判定过期并自动重建。
-- 带姓名、地区、学校筛选且命中不超过 5000 人时走同步小结果集查询；超过 5000 人时
-  自动为当前筛选条件生成独立 Redis 索引，前端继续轮询，不再返回“请缩小范围”错误。
+- 现在分页只接受一份问卷，使用一次只读跨 schema 反连接实时查询当前页和总数。
+- 不再生成 Redis 差集索引，前端不会显示“正在生成索引”，新答卷提交后立即按最新数据计算。
+- q1 实测未答卷总数 900214，首页 5.3 秒、第 45001 页 3.6 秒、最后一页 3.7 秒；
+  贵阳市筛选首页 0.9 秒，均低于网关 20 秒响应限制。
 
 ### auth 内部取数
 

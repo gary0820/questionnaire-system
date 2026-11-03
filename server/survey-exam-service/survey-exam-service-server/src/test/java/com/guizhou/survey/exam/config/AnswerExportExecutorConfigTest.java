@@ -13,19 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class AnswerExportExecutorConfigTest {
 
     @Test
-    void unsubmittedIndexExecutorRejectsInsteadOfRunningOnCallerThread() {
-        AnswerExportExecutorConfig config = new AnswerExportExecutorConfig();
-        ThreadPoolTaskExecutor executor = config.unsubmittedIndexExecutor();
-
-        try {
-            assertEquals(ThreadPoolExecutor.AbortPolicy.class,
-                    executor.getThreadPoolExecutor().getRejectedExecutionHandler().getClass());
-        } finally {
-            executor.shutdown();
-        }
-    }
-
-    @Test
     void reportAggregationExecutorUsesBoundedFixedPool() {
         AnswerExportExecutorConfig config = new AnswerExportExecutorConfig();
         ThreadPoolTaskExecutor executor = config.reportAggregationExecutor();

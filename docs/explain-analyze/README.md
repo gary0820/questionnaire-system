@@ -13,14 +13,15 @@
 
 ## 调用链
 
-- exam 不直接查询 `survey_auth.exam_user`。
+- exam 原则上不直接查询 `survey_auth.exam_user`；唯一例外是未答卷分页的只读
+  实时反连接，用于避免生成差集索引，要求 exam 数据源对 `survey_auth` 有只读权限。
 - exam 通过 `AuthUserClient` 调 auth 的 `/inner/user/ids` 和
   `/inner/user/brief`。
 - `AnswerReportServiceImpl` 还会通过 `AuthUserClient` 调
   `/inner/user/count-by-city` 和 `/inner/user/count-by-county`。
 - auth 的 `ExamUserServiceImpl` 负责把上述请求转换为
   `01-auth-exam-user.sql` 中的 SQL。
-- exam 自己只直接读写 `survey_exam.answer`。
+- exam 直接读写 `survey_exam.answer`，并在上述例外中只读 `survey_auth` 名单和角色映射。
 - exam 调 question 服务取题卷，不直接持有 question 库 SQL。
 
 ## 使用说明

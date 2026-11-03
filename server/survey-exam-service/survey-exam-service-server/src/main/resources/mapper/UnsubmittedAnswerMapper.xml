@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper">
+
+  <resultMap id="UnsubmittedAnswerRowMap"
+             type="com.guizhou.survey.exam.mapper.model.UnsubmittedAnswerRow">
+    <id column="user_id" property="userId"/>
+    <result column="total_rows" property="totalRows"/>
+  </resultMap>
+
+  <sql id="UnsubmittedFilter">
+    FROM survey_auth.exam_user AS u
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
+    WHERE u.status = 1
+    <if test="realName != null and realName != ''">
+      AND u.real_name LIKE CONCAT(#{realName}, '%')
+    </if>
+    <if test="city != null and city != ''">
+      AND u.city = #{city}
+    </if>
+    <if test="county != null and county != ''">
+      AND u.county = #{county}
+    </if>
+    <if test="schoolName != null and schoolName != ''">
+      AND u.school_name LIKE CONCAT(#{schoolName}, '%')
+    </if>
+    AND NOT EXISTS (
+      SELECT 1
+      FROM answer AS a
+      WHERE a.questionnaire_id = #{questionnaireId}
+        AND a.user_id = u.id
+    )
+  </sql>
+
+  <select id="selectPage" resultMap="UnsubmittedAnswerRowMap">
+    SELECT u.id AS user_id,
+           COUNT(*) OVER() AS total_rows
+    <include refid="UnsubmittedFilter"/>
+    ORDER BY u.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="selectCount" resultType="long">
+    SELECT COUNT(*)
+    <include refid="UnsubmittedFilter"/>
+  </select>
+
+</mapper>
