@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.guizhou.survey.exam.mapper.AnswerMapper">
+
+  <resultMap id="AnswerMap" type="com.guizhou.survey.exam.entity.Answer">
+    <id column="id" property="id"/>
+    <result column="user_id" property="userId"/>
+    <result column="questionnaire_id" property="questionnaireId"/>
+    <result column="answers" property="answers"/>
+    <result column="create_time" property="createTime"/>
+    <result column="update_time" property="updateTime"/>
+  </resultMap>
+
+  <sql id="ProfileConditions">
+    <if test="userId != null">
+      AND a.user_id = #{userId}
+    </if>
+    <if test="questionnaireId != null">
+      AND a.questionnaire_id = #{questionnaireId}
+    </if>
+    <if test="realName != null and realName != ''">
+      AND u.real_name LIKE CONCAT(#{realName}, '%')
+    </if>
+    <if test="schoolName != null and schoolName != ''">
+      AND u.school_name LIKE CONCAT(#{schoolName}, '%')
+    </if>
+    <if test="city != null and city != ''">
+      AND u.city = #{city}
+    </if>
+    <if test="county != null and county != ''">
+      AND u.county = #{county}
+    </if>
+  </sql>
+
+  <select id="countByProfile" resultType="long">
+    SELECT COUNT(*)
+    FROM survey_exam.answer AS a
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE 1 = 1
+    <include refid="ProfileConditions"/>
+  </select>
+
+  <select id="selectIdsByProfileDescending" resultType="java.lang.Long">
+    SELECT a.id
+    FROM survey_exam.answer AS a
+    <choose>
+      <when test="questionnaireId != null">
+        FORCE INDEX(idx_questionnaire_time)
+      </when>
+      <when test="userId != null">
+        FORCE INDEX(idx_user_questionnaire_time)
+      </when>
+      <otherwise>
+        FORCE INDEX(idx_create_time_id_desc)
+      </otherwise>
+    </choose>
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE 1 = 1
+    <include refid="ProfileConditions"/>
+    ORDER BY a.create_time DESC, a.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="selectIdsByProfileAscending" resultType="java.lang.Long">
+    SELECT a.id
+    FROM survey_exam.answer AS a
+    <choose>
+      <when test="questionnaireId != null">
+        FORCE INDEX(idx_questionnaire_time)
+      </when>
+      <when test="userId != null">
+        FORCE INDEX(idx_user_questionnaire_time)
+      </when>
+      <otherwise>
+        FORCE INDEX(idx_create_time_id)
+      </otherwise>
+    </choose>
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE 1 = 1
+    <include refid="ProfileConditions"/>
+    ORDER BY a.create_time ASC, a.id ASC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="selectQuestionnaireIdsByProfile" resultType="java.lang.Integer">
+    SELECT DISTINCT a.questionnaire_id
+    FROM survey_exam.answer AS a
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE 1 = 1
+    <if test="userId != null">
+      AND a.user_id = #{userId}
+    </if>
+    <if test="realName != null and realName != ''">
+      AND u.real_name LIKE CONCAT(#{realName}, '%')
+    </if>
+    <if test="schoolName != null and schoolName != ''">
+      AND u.school_name LIKE CONCAT(#{schoolName}, '%')
+    </if>
+    <if test="city != null and city != ''">
+      AND u.city = #{city}
+    </if>
+    <if test="county != null and county != ''">
+      AND u.county = #{county}
+    </if>
+    ORDER BY a.questionnaire_id
+  </select>
+
+  <select id="countByProfileBefore" resultType="long">
+    SELECT COUNT(*)
+    FROM survey_exam.answer AS a
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE 1 = 1
+    <include refid="ProfileConditions"/>
+      AND a.create_time &lt;= #{cutoff}
+  </select>
+
+  <select id="selectByProfileDescendingAfter" resultMap="AnswerMap">
+    SELECT
+      a.id,
+      a.user_id,
+      a.questionnaire_id,
+      a.answers,
+      a.create_time,
+      a.update_time
+    FROM survey_exam.answer AS a FORCE INDEX(idx_questionnaire_time)
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE 1 = 1
+    <include refid="ProfileConditions"/>
+      AND a.create_time &lt;= #{cutoff}
+    <if test="afterTime != null and afterId != null">
+      AND (
+        a.create_time &lt; #{afterTime}
+        OR (a.create_time = #{afterTime} AND a.id &lt; #{afterId})
+      )
+    </if>
+    ORDER BY a.create_time DESC, a.id DESC
+    LIMIT #{limit}
+  </select>
+
+</mapper>

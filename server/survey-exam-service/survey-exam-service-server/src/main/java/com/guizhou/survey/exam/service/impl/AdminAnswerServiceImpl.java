@@ -53,18 +53,15 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
     public AnswerPageVO page(AnswerPageRequestDTO query) {
         requireAdmin("仅管理员可查询答题记录");
 
-        List<Long> matchedUserIds = querySupport.matchedSubmittedUserIds(query);
-        if (matchedUserIds != null && matchedUserIds.isEmpty()) {
-            return new AnswerPageVO(0, List.of());
+        if (querySupport.hasProfileFilter(query)) {
+            return pageByProfile(query);
         }
 
         LambdaQueryWrapper<Answer> wrapper = new LambdaQueryWrapper<Answer>()
                 .eq(query.getUserId() != null, Answer::getUserId, query.getUserId())
-                .eq(query.getQuestionnaireId() != null, Answer::getQuestionnaireId, query.getQuestionnaireId())
-                .in(matchedUserIds != null, Answer::getUserId, matchedUserIds);
+                .eq(query.getQuestionnaireId() != null, Answer::getQuestionnaireId, query.getQuestionnaireId());
 
-        boolean globalQuery = matchedUserIds == null
-                && query.getUserId() == null
+        boolean globalQuery = query.getUserId() == null
                 && query.getQuestionnaireId() == null;
         long total = globalQuery
                 ? realtimeAnswerCountService.countAll()
@@ -95,6 +92,51 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             pageIds = new ArrayList<>(pageIds);
             Collections.reverse(pageIds);
         }
+        return buildPage(total, pageIds);
+    }
+
+    /**
+     * 姓名、学校、地区条件直接在数据库内关联 auth 名单。
+     *
+     * <p>不再把命中用户批量拉回应用拼 IN，因此不会因为命中超过 5000 人而拒绝查询。
+     * 页面 ID 仍强制走答卷时间索引，回表和用户摘要批量处理与普通分页共用。
+     */
+    private AnswerPageVO pageByProfile(AnswerPageRequestDTO query) {
+        String realName = StringUtils.trimWhitespace(query.getRealName());
+        String schoolName = StringUtils.trimWhitespace(query.getSchoolName());
+        String city = StringUtils.trimWhitespace(query.getCity());
+        String county = StringUtils.trimWhitespace(query.getCounty());
+        long total = answerMapper.countByProfile(
+                query.getUserId(), query.getQuestionnaireId(),
+                realName, schoolName, city, county);
+        if (total == 0) {
+            return new AnswerPageVO(0, List.of());
+        }
+
+        long totalPages = (total + query.getSize() - 1) / query.getSize();
+        int pageNo = (int) Math.min(query.getPage(), totalPages);
+        long offset = (long) (pageNo - 1) * query.getSize();
+        if (offset >= total) {
+            return new AnswerPageVO(total, List.of());
+        }
+        int limit = (int) Math.min(query.getSize(), total - offset);
+        boolean reverse = offset > total / 2;
+        long pageOffset = reverse ? total - offset - limit : offset;
+        List<Long> pageIds = reverse
+                ? answerMapper.selectIdsByProfileAscending(
+                        query.getUserId(), query.getQuestionnaireId(),
+                        realName, schoolName, city, county, pageOffset, limit)
+                : answerMapper.selectIdsByProfileDescending(
+                        query.getUserId(), query.getQuestionnaireId(),
+                        realName, schoolName, city, county, pageOffset, limit);
+        if (reverse) {
+            pageIds = new ArrayList<>(pageIds);
+            Collections.reverse(pageIds);
+        }
+        return buildPage(total, pageIds);
+    }
+
+    private AnswerPageVO buildPage(long total, List<Long> pageIds) {
         List<Answer> records = pageIds.isEmpty() ? List.of()
                 : answerMapper.selectList(new LambdaQueryWrapper<Answer>()
                         .select(Answer::getId, Answer::getUserId,

@@ -5,7 +5,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
-import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
@@ -90,8 +89,11 @@ class AdminAnswerServiceImplTest {
 
     @Test
     void combinesNameAndQuestionnaireFilters() {
-        when(auth.listIdsByCondition(any())).thenReturn(Result.ok(List.of(10L, 20L)));
-        stubFilteredPage(List.of(), 12);
+        when(mapper.countByProfile(null, 7, "张", null, null, null))
+                .thenReturn(12L);
+        when(mapper.selectIdsByProfileDescending(
+                null, 7, "张", null, null, null, 5L, 5))
+                .thenReturn(List.of());
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setRealName("  张  ");
         query.setQuestionnaireId(7);
@@ -100,29 +102,21 @@ class AdminAnswerServiceImplTest {
 
         service.page(query);
 
-        ArgumentCaptor<ExamUserIdQueryDTO> userQuery = ArgumentCaptor.forClass(ExamUserIdQueryDTO.class);
-        verify(auth).listIdsByCondition(userQuery.capture());
-        assertEquals("张", userQuery.getValue().getRealName());
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<LambdaQueryWrapper<Answer>> wrapper = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
-        verify(mapper).selectList(wrapper.capture());
-        String sql = wrapper.getValue().getSqlSegment();
-        assertTrue(sql.contains("questionnaire_id ="));
-        assertTrue(sql.contains("user_id IN"));
-        assertTrue(sql.contains("LIMIT 5 OFFSET 5"));
-        assertTrue(wrapper.getValue().getParamNameValuePairs().containsValue(7));
-        assertTrue(wrapper.getValue().getParamNameValuePairs().values().containsAll(List.of(10L, 20L)));
+        verify(mapper).countByProfile(null, 7, "张", null, null, null);
+        verify(mapper).selectIdsByProfileDescending(
+                null, 7, "张", null, null, null, 5L, 5);
+        verify(auth, never()).listIdsByCondition(any());
     }
 
     @Test
-    void noMatchingUsersReturnsEmptyWithoutQueryingAnswers() {
-        when(auth.listIdsByCondition(any())).thenReturn(Result.ok(List.of()));
+    void noMatchingProfileReturnsEmptyWithoutFetchingUserIds() {
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setRealName("不存在");
         AnswerPageVO result = service.page(query);
         assertEquals(0, result.getTotal());
         assertTrue(result.getRows().isEmpty());
-        verifyNoInteractions(mapper);
+        verify(mapper).countByProfile(null, null, "不存在", null, null, null);
+        verify(auth, never()).listIdsByCondition(any());
         verify(auth, never()).listByIds(anyList());
     }
 
@@ -190,13 +184,6 @@ class AdminAnswerServiceImplTest {
 
     private void stubGlobalPage(List<Answer> records, long total) {
         when(realtimeAnswerCountService.countAll()).thenReturn(total);
-        if (total > 0) {
-            when(mapper.selectList(any())).thenReturn(records, records);
-        }
-    }
-
-    private void stubFilteredPage(List<Answer> records, long total) {
-        when(mapper.selectCount(any())).thenReturn(total);
         if (total > 0) {
             when(mapper.selectList(any())).thenReturn(records, records);
         }

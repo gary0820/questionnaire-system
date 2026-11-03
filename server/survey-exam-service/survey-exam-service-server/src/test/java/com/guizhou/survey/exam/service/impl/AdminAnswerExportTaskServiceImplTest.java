@@ -8,7 +8,6 @@ import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
 import com.guizhou.survey.exam.config.AnswerExportProperties;
-import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AnswerExportJobStore;
 import com.guizhou.survey.exam.support.AnswerExportJobStore.StoredJob;
 import com.guizhou.survey.exam.support.AnswerExportTaskWorker;
@@ -30,7 +29,6 @@ import static org.mockito.Mockito.when;
 class AdminAnswerExportTaskServiceImplTest {
     @Mock private AnswerExportJobStore jobStore;
     @Mock private AnswerExportTaskWorker taskWorker;
-    @Mock private AdminAnswerQuerySupport querySupport;
     @Mock private ThreadPoolTaskExecutor exportExecutor;
     private AdminAnswerExportTaskServiceImpl service;
 
@@ -38,7 +36,7 @@ class AdminAnswerExportTaskServiceImplTest {
     void setUp() {
         AnswerExportProperties properties = new AnswerExportProperties();
         service = new AdminAnswerExportTaskServiceImpl(jobStore, taskWorker, properties,
-                new ObjectMapper(), querySupport);
+                new ObjectMapper());
         ReflectionTestUtils.setField(service, "exportExecutor", exportExecutor);
         UserContext.set(LoginUser.builder()
                 .userId(1L).username("admin").role(Roles.ADMIN).build());

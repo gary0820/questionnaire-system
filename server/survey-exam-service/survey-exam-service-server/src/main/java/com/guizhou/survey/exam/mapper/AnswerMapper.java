@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 答题数据。纯 INSERT 追加（仅 Consumer 消费落库一条写入路径；一人一卷可多次提交、每次一行，取最新）。
@@ -55,4 +56,61 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             WHERE create_time >= #{from}
             """)
     long countByCreateTimeFrom(@Param("from") LocalDateTime from);
+
+    /** 按答卷者资料筛选已答卷，直接在数据库内关联名单，不把用户 ID 拉回应用。 */
+    long countByProfile(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county);
+
+    List<Long> selectIdsByProfileDescending(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("offset") long offset,
+            @Param("limit") int limit);
+
+    List<Long> selectIdsByProfileAscending(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("offset") long offset,
+            @Param("limit") int limit);
+
+    List<Integer> selectQuestionnaireIdsByProfile(
+            @Param("userId") Long userId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county);
+
+    long countByProfileBefore(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("cutoff") LocalDateTime cutoff);
+
+    List<Answer> selectByProfileDescendingAfter(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("cutoff") LocalDateTime cutoff,
+            @Param("afterTime") LocalDateTime afterTime,
+            @Param("afterId") Long afterId,
+            @Param("limit") int limit);
 }

@@ -3,7 +3,6 @@ package com.guizhou.survey.exam.support;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
-import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
@@ -17,8 +16,6 @@ import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.task.SyncTaskExecutor;
@@ -28,7 +25,9 @@ import java.util.List;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -70,19 +69,14 @@ class AdminAnswerQuerySupportTest {
     }
 
     @Test
-    void delegatesSchoolFilterToAuthAndBoundsCandidateCount() {
-        when(authUserClient.listIdsByCondition(any())).thenReturn(Result.ok(List.of(10L)));
-
+    void detectsProfileFiltersForDirectDatabaseJoin() {
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setQuestionnaireId(1);
         query.setSchoolName("  guiyang  ");
 
-        assertEquals(List.of(10L), support().matchedSubmittedUserIds(query));
-        ArgumentCaptor<ExamUserIdQueryDTO> captor = ArgumentCaptor.forClass(ExamUserIdQueryDTO.class);
-        verify(authUserClient).listIdsByCondition(captor.capture());
-        assertEquals("guiyang", captor.getValue().getSchoolName());
-        assertEquals(1, captor.getValue().getQuestionnaireId());
-        assertEquals(5001, captor.getValue().getLimit());
+        assertTrue(support().hasProfileFilter(query));
+        query.setSchoolName(" ");
+        assertFalse(support().hasProfileFilter(query));
     }
 
     @Test

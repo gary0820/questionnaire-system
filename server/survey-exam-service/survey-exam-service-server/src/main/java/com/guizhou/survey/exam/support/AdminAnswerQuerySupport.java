@@ -35,7 +35,6 @@ import java.util.stream.Collectors;
 public class AdminAnswerQuerySupport {
     private static final int USER_BATCH_SIZE = 1000;
     private static final int USER_PAGE_SIZE = 5000;
-    private static final int MAX_FILTERED_USER_COUNT = 5000;
     private static final int UNSUBMITTED_COUNT_BUCKETS = 4;
     private static final long PARALLEL_COUNT_MIN_CANDIDATES = 10_000L;
     private static final long DIRECT_PAGE_MAX_OFFSET = 50_000L;
@@ -57,34 +56,6 @@ public class AdminAnswerQuerySupport {
         this.authUserClient = authUserClient;
         this.questionClient = questionClient;
         this.unsubmittedQueryExecutor = unsubmittedQueryExecutor;
-    }
-
-    /**
-     * 解析已答卷查询中的用户条件。返回 null 表示不限制用户，空列表表示确定无命中。
-     */
-    public List<Long> matchedSubmittedUserIds(AnswerPageRequestDTO query) {
-        boolean hasProfileFilter = StringUtils.hasText(query.getRealName())
-                || StringUtils.hasText(query.getCity())
-                || StringUtils.hasText(query.getCounty())
-                || StringUtils.hasText(query.getSchoolName());
-        if (!hasProfileFilter) {
-            return null;
-        }
-
-        ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
-        userQuery.setRealName(normalize(query.getRealName()));
-        userQuery.setCity(normalize(query.getCity()));
-        userQuery.setCounty(normalize(query.getCounty()));
-        userQuery.setSchoolName(normalize(query.getSchoolName()));
-        userQuery.setQuestionnaireId(query.getQuestionnaireId());
-        // 多取一条只用于判断超限，绝不把百万级用户 ID 塞进 answer 的 IN 条件。
-        userQuery.setLimit(MAX_FILTERED_USER_COUNT + 1);
-        List<Long> candidates = authUserClient.listIdsByCondition(userQuery).orThrow();
-        if (candidates.size() > MAX_FILTERED_USER_COUNT) {
-            throw new BizException(ResultCode.BIZ_ERROR,
-                    "筛选命中超过5000人，请继续缩小姓名、地区或学校范围");
-        }
-        return candidates;
     }
 
     /**
@@ -351,6 +322,14 @@ public class AdminAnswerQuerySupport {
                     fromInclusive, toExclusive, remainingOffset, limit);
         }
         return List.of();
+    }
+
+    /** 是否使用了必须关联 auth 名单才能解析的答卷者资料条件。 */
+    public boolean hasProfileFilter(AnswerPageRequestDTO query) {
+        return StringUtils.hasText(query.getRealName())
+                || StringUtils.hasText(query.getCity())
+                || StringUtils.hasText(query.getCounty())
+                || StringUtils.hasText(query.getSchoolName());
     }
 
     private boolean hasProfileFilter(UnsubmittedPageRequestDTO query) {

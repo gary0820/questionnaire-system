@@ -24,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.io.FilterOutputStream;
 import java.io.IOException;
@@ -59,20 +60,25 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                                        ExportProgress progress) throws IOException {
         requireAdmin();
         AnswerPageRequestDTO pageQuery = toPageQuery(query);
-        List<Long> matchedUserIds = querySupport.matchedSubmittedUserIds(pageQuery);
+        boolean profileFilter = querySupport.hasProfileFilter(pageQuery);
         List<Integer> questionnaireIds = query.getQuestionnaireId() != null
                 ? List.of(query.getQuestionnaireId())
-                : matchedUserIds != null && matchedUserIds.isEmpty()
-                        ? List.of()
-                        : submittedQuestionnaireIds(pageQuery, matchedUserIds);
+                : profileFilter
+                        ? submittedQuestionnaireIdsByProfile(pageQuery)
+                        : submittedQuestionnaireIds(pageQuery);
         LocalDateTime cutoff = LocalDateTime.now();
 
         Map<Integer, Long> totalByQuestionnaire = new LinkedHashMap<>();
         for (Integer questionnaireId : questionnaireIds) {
             totalByQuestionnaire.put(questionnaireId,
-                    answerMapper.selectCount(submittedFilter(pageQuery, matchedUserIds)
-                            .eq(Answer::getQuestionnaireId, questionnaireId)
-                            .le(Answer::getCreateTime, cutoff)));
+                    profileFilter
+                            ? answerMapper.countByProfileBefore(
+                                    pageQuery.getUserId(), questionnaireId,
+                                    trim(pageQuery.getRealName()), trim(pageQuery.getSchoolName()),
+                                    trim(pageQuery.getCity()), trim(pageQuery.getCounty()), cutoff)
+                            : answerMapper.selectCount(submittedFilter(pageQuery)
+                                    .eq(Answer::getQuestionnaireId, questionnaireId)
+                                    .le(Answer::getCreateTime, cutoff)));
         }
         long total = totalByQuestionnaire.values().stream().mapToLong(Long::longValue).sum();
 
@@ -90,7 +96,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                         rowRenderer.buildSubmittedLayout(List.of(paper));
                 String fileName = xlsxRenderer.uniqueSheetName(paper.getName(), usedFileNames) + ".xlsx";
                 zip.putNextEntry(new ZipEntry(fileName));
-                writeSubmittedWorkbook(zip, pageQuery, matchedUserIds, questionnaireId,
+                writeSubmittedWorkbook(zip, pageQuery, profileFilter, questionnaireId,
                         paper, layout, cutoff, processed, total, progress);
                 zip.closeEntry();
             }
@@ -122,7 +128,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     private void writeSubmittedWorkbook(
             OutputStream outputStream,
             AnswerPageRequestDTO query,
-            List<Long> matchedUserIds,
+            boolean profileFilter,
             Integer questionnaireId,
             QuestionnairePaperDTO paper,
             AnswerExportRowRenderer.SubmittedLayout layout,
@@ -138,18 +144,23 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             while (true) {
                 final LocalDateTime boundaryTime = afterTime;
                 final Long boundaryId = afterId;
-                LambdaQueryWrapper<Answer> wrapper = submittedFilter(query, matchedUserIds)
-                        .select(Answer::getId, Answer::getUserId, Answer::getQuestionnaireId,
-                                Answer::getAnswers, Answer::getCreateTime)
-                        .eq(Answer::getQuestionnaireId, questionnaireId)
-                        .le(Answer::getCreateTime, cutoff)
-                        .and(boundaryTime != null, condition -> condition
-                                .lt(Answer::getCreateTime, boundaryTime)
-                                .or(tie -> tie.eq(Answer::getCreateTime, boundaryTime)
-                                        .lt(Answer::getId, boundaryId)))
-                        .orderByDesc(Answer::getCreateTime, Answer::getId)
-                        .last("LIMIT " + ANSWER_BATCH_SIZE);
-                List<Answer> records = answerMapper.selectList(wrapper);
+                List<Answer> records = profileFilter
+                        ? answerMapper.selectByProfileDescendingAfter(
+                                query.getUserId(), questionnaireId,
+                                trim(query.getRealName()), trim(query.getSchoolName()),
+                                trim(query.getCity()), trim(query.getCounty()),
+                                cutoff, boundaryTime, boundaryId, ANSWER_BATCH_SIZE)
+                        : answerMapper.selectList(submittedFilter(query)
+                                .select(Answer::getId, Answer::getUserId, Answer::getQuestionnaireId,
+                                        Answer::getAnswers, Answer::getCreateTime)
+                                .eq(Answer::getQuestionnaireId, questionnaireId)
+                                .le(Answer::getCreateTime, cutoff)
+                                .and(boundaryTime != null, condition -> condition
+                                        .lt(Answer::getCreateTime, boundaryTime)
+                                        .or(tie -> tie.eq(Answer::getCreateTime, boundaryTime)
+                                                .lt(Answer::getId, boundaryId)))
+                                .orderByDesc(Answer::getCreateTime, Answer::getId)
+                                .last("LIMIT " + ANSWER_BATCH_SIZE));
                 if (records.isEmpty()) {
                     break;
                 }
@@ -290,18 +301,27 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     }
 
     private LambdaQueryWrapper<Answer> submittedFilter(
-            AnswerPageRequestDTO query, List<Long> matchedUserIds) {
+            AnswerPageRequestDTO query) {
         return new LambdaQueryWrapper<Answer>()
-                .eq(query.getUserId() != null, Answer::getUserId, query.getUserId())
-                .in(matchedUserIds != null, Answer::getUserId, matchedUserIds);
+                .eq(query.getUserId() != null, Answer::getUserId, query.getUserId());
     }
 
     private List<Integer> submittedQuestionnaireIds(
-            AnswerPageRequestDTO query, List<Long> matchedUserIds) {
-        return answerMapper.selectList(submittedFilter(query, matchedUserIds)
+            AnswerPageRequestDTO query) {
+        return answerMapper.selectList(submittedFilter(query)
                         .select(Answer::getQuestionnaireId)
                         .groupBy(Answer::getQuestionnaireId))
                 .stream().map(Answer::getQuestionnaireId).distinct().sorted().toList();
+    }
+
+    private List<Integer> submittedQuestionnaireIdsByProfile(AnswerPageRequestDTO query) {
+        return answerMapper.selectQuestionnaireIdsByProfile(
+                query.getUserId(), trim(query.getRealName()), trim(query.getSchoolName()),
+                trim(query.getCity()), trim(query.getCounty()));
+    }
+
+    private String trim(String value) {
+        return StringUtils.trimWhitespace(value);
     }
 
     private AnswerPageRequestDTO toPageQuery(AnswerExportRequestDTO query) {

@@ -7,12 +7,10 @@ import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
-import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerExportTaskVO;
 import com.guizhou.survey.exam.config.AnswerExportProperties;
 import com.guizhou.survey.exam.service.AdminAnswerExportTaskService;
-import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AnswerExportJobStore;
 import com.guizhou.survey.exam.support.AnswerExportJobStore.DownloadGrant;
 import com.guizhou.survey.exam.support.AnswerExportJobStore.StoredJob;
@@ -44,7 +42,6 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
     private final AnswerExportTaskWorker taskWorker;
     private final AnswerExportProperties properties;
     private final ObjectMapper objectMapper;
-    private final AdminAnswerQuerySupport querySupport;
 
     @Resource(name = "answerExportExecutor")
     private ThreadPoolTaskExecutor exportExecutor;
@@ -52,8 +49,6 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
     @Override
     public AnswerExportTaskVO createSubmitted(AnswerExportRequestDTO query) {
         LoginUser user = requireAdmin();
-        // 在提交阶段就拒绝超宽筛人条件，避免任务进入队列后才失败。
-        querySupport.matchedSubmittedUserIds(toPageQuery(query));
         String taskId = createTask(user, AnswerExportJobStore.KIND_SUBMITTED, query);
         return get(taskId);
     }
@@ -176,17 +171,6 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
             throw new BizException(ResultCode.NOT_FOUND, "导出任务不存在");
         }
         return job;
-    }
-
-    private AnswerPageRequestDTO toPageQuery(AnswerExportRequestDTO query) {
-        AnswerPageRequestDTO pageQuery = new AnswerPageRequestDTO();
-        pageQuery.setUserId(query.getUserId());
-        pageQuery.setQuestionnaireId(query.getQuestionnaireId());
-        pageQuery.setRealName(query.getRealName());
-        pageQuery.setSchoolName(query.getSchoolName());
-        pageQuery.setCity(query.getCity());
-        pageQuery.setCounty(query.getCounty());
-        return pageQuery;
     }
 
     private Path filePath(String taskId) {
