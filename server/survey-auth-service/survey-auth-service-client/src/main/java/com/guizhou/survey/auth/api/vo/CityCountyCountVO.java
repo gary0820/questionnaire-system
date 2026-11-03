@@ -3,6 +3,7 @@ package com.guizhou.survey.auth.api.vo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 /**
  * 按市/州 + 区县统计的应签人数。
@@ -15,8 +16,11 @@ import lombok.Data;
  * <p>与 {@code countByCity} 是同一套口径（status=1 且角色挂到这套卷），
  * 所以<b>同一个市州的区县人数之和，必须等于该市州那一行的人数</b> ——
  * 报表上这两处并排显示，对不上就是 bug。
+ *
+ * <p>⚠️ {@code @NoArgsConstructor} 供地区统计缓存反序列化，理由同 {@link CityUserCountVO}。
  */
 @Data
+@NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "按市州+区县统计的应签人数")
 public class CityCountyCountVO {

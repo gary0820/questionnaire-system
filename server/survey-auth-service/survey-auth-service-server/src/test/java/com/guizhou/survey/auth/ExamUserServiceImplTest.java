@@ -7,6 +7,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
+import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.entity.ExamRole;
@@ -14,6 +15,7 @@ import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
+import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.auth.service.impl.ExamUserServiceImpl;
 import com.guizhou.survey.common.api.BizException;
@@ -75,6 +77,8 @@ class ExamUserServiceImplTest {
     private PasswordEncoder passwordEncoder;
     @Mock
     private SessionRevoker sessionRevoker;
+    @Mock
+    private RegionCountCache regionCountCache;
 
     @InjectMocks
     private ExamUserServiceImpl service;
@@ -358,6 +362,8 @@ class ExamUserServiceImplTest {
     @Test
     void countByCounty_按市和区县两级返回() {
         // 报表「市州明细」往下展开看区县用的分母：同一个市下面按区县分几行
+        // ⚠️ mock 的 List 方法默认返回空集合（不是 null），不写这句会被当成缓存命中
+        when(regionCountCache.countyCounts(1)).thenReturn(null);
         when(examUserMapper.countByCounty(1)).thenReturn(List.of(
                 new CityCountyCountVO("贵阳市", "南明区", 2L),
                 new CityCountyCountVO("贵阳市", "云岩区", 3L),
@@ -377,6 +383,7 @@ class ExamUserServiceImplTest {
     void countByCounty_未填区县的行照实返回() {
         // 名单里存在「只填了市、没填区县」的人。实现若把它们过滤掉，
         // 区县之和就会小于市州汇总值，报表上下两行对不上账。
+        when(regionCountCache.countyCounts(1)).thenReturn(null);
         when(examUserMapper.countByCounty(1)).thenReturn(List.of(
                 new CityCountyCountVO("贵阳市", "南明区", 2L),
                 new CityCountyCountVO("贵阳市", null, 1L)));
@@ -385,6 +392,40 @@ class ExamUserServiceImplTest {
 
         assertEquals(2, rows.size());
         assertTrue(rows.stream().anyMatch(r -> r.getCounty() == null));
+    }
+
+    @Test
+    void countByCounty_缓存命中就不查库() {
+        // report 一次首页会调它两次（总览算分母 + 地区表），命中后第二次不该再打库
+        when(regionCountCache.countyCounts(1))
+                .thenReturn(List.of(new CityCountyCountVO("贵阳市", "南明区", 2L)));
+
+        List<CityCountyCountVO> rows = service.countByCounty(1);
+
+        assertEquals(1, rows.size());
+        verify(examUserMapper, never()).countByCounty(any());
+    }
+
+    @Test
+    void countByCity_未命中时查库并回写缓存() {
+        // ⚠️ 同上：null 才代表未命中，不写这句 mock 会返回空集合被当成命中
+        when(regionCountCache.cityCounts(1)).thenReturn(null);
+        when(examUserMapper.countByCity(1)).thenReturn(List.of(new CityUserCountVO("贵阳市", 5L)));
+
+        List<CityUserCountVO> rows = service.countByCity(1);
+
+        assertEquals(1, rows.size());
+        verify(regionCountCache).cacheCityCounts(1, rows);
+    }
+
+    @Test
+    void updateStatus_人数变了要清地区统计缓存() {
+        // 停用的人不算应签，各市州人数立刻就变了 —— 不能等 5 分钟 TTL 自己过期
+        when(examUserMapper.update(isNull(), any())).thenReturn(1);
+
+        service.updateStatus(10L, 0);
+
+        verify(regionCountCache).evictAll();
     }
 
     @Test

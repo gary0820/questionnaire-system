@@ -26,6 +26,7 @@ import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
 import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.auth.support.AdminOnly;
+import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -138,6 +139,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     private final QuestionClient questionClient;
     private final PasswordEncoder passwordEncoder;
     private final SessionRevoker sessionRevoker;
+    private final RegionCountCache regionCountCache;
     private final JwtUtils jwtUtils;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
@@ -570,6 +572,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         user.setRoleId(dto.getRoleId());
         user.setStatus(1);
         examUserMapper.insert(user);
+        regionCountCache.evictAll();
         return user.getId();
     }
 
@@ -600,6 +603,8 @@ public class ExamUserServiceImpl implements ExamUserService {
                 .set(ExamUser::getGrade, trimToNull(dto.getGrade()))
                 .set(ExamUser::getRoleId, dto.getRoleId()));
         ensureUpdated(updated);
+        // 地区、角色都可能被改 —— 两者都会改变各市州/区县的应签人数
+        regionCountCache.evictAll();
         if (!Objects.equals(existing.getRoleId(), dto.getRoleId())) {
             sessionRevoker.revokeExamineeSessions(id);
         }
@@ -616,6 +621,8 @@ public class ExamUserServiceImpl implements ExamUserService {
                 .eq(ExamUser::getId, id)
                 .set(ExamUser::getStatus, status));
         ensureUpdated(updated);
+        // 停用的人不算应签（统计口径带 status=1），人数变了
+        regionCountCache.evictAll();
         // 停用必须踢掉在线会话：网关只读 Redis、不查库，不删的话这个人
         // 还能拿着旧 token 继续答题，一直到 token 自然过期为止
         if (status == 0) {
@@ -783,6 +790,10 @@ public class ExamUserServiceImpl implements ExamUserService {
         // ⑥ 计数一律用"实际成功数"：toInsert.size() 是打算插多少，不等于插成了多少
         result.setImported(inserted);
         result.setUpdated(updated);
+        // 导入动辄几万人，各市州人数全变了 —— 一行没写成功就不用清
+        if (inserted + updated > 0) {
+            regionCountCache.evictAll();
+        }
         log.info("[名单导入] 本批 {} 行 → 新增 {}、覆盖 {}、跳过 {}、失败 {}",
                 rows.size(), inserted, updated, result.getSkipped(), result.getFailed());
         return result;
@@ -874,7 +885,15 @@ public class ExamUserServiceImpl implements ExamUserService {
         // 口径必须与 listIdsByCondition 传问卷时严格一致（status=1 且角色挂到这套卷），
         // 否则「各市州人数之和」会和「应签总数」对不上，报表的分子分母自相矛盾。
         // 分组在库里做：几万个应签人只返回几十行，不把 id 搬回 Java 再逐个查地区。
+        //
+        // report 一次首页会调它两次（总览算分母 + 地区表），一千万名单实测 1.1 秒，
+        // 走缓存后这两次只剩一次查库 —— 名单没变时结果是一样的，没必要算两遍。
+        List<CityUserCountVO> cached = regionCountCache.cityCounts(questionnaireId);
+        if (cached != null) {
+            return cached;
+        }
         List<CityUserCountVO> rows = examUserMapper.countByCity(questionnaireId);
+        regionCountCache.cacheCityCounts(questionnaireId, rows);
         log.info("[内部按市州统计] questionnaireId={} → {} 个市州", questionnaireId, rows.size());
         return rows;
     }
@@ -883,7 +902,12 @@ public class ExamUserServiceImpl implements ExamUserService {
     public List<CityCountyCountVO> countByCounty(Integer questionnaireId) {
         // 与 countByCity 同一条 JOIN、同一个 WHERE，只多分一层区县：
         // 口径一漂移，市州行和区县行就对不上账，而报表上它们是并排显示的。
+        List<CityCountyCountVO> cached = regionCountCache.countyCounts(questionnaireId);
+        if (cached != null) {
+            return cached;
+        }
         List<CityCountyCountVO> rows = examUserMapper.countByCounty(questionnaireId);
+        regionCountCache.cacheCountyCounts(questionnaireId, rows);
         log.info("[内部按区县统计] questionnaireId={} → {} 个区县", questionnaireId, rows.size());
         return rows;
     }

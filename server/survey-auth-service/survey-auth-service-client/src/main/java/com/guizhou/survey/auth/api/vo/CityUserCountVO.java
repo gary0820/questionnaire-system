@@ -3,14 +3,19 @@ package com.guizhou.survey.auth.api.vo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 /**
  * 按市/州统计的应签人数。
  *
  * <p>给 report 做「各市州提交进度」的分母用：分子是 exam 的已交人数，
  * 分母是这里的应签人数。两边都按 city 分组，前端直接相除就是进度。
+ *
+ * <p>⚠️ {@code @NoArgsConstructor} 是给地区统计缓存用的：Jackson 反序列化必须有空构造，
+ * 只有 {@code @AllArgsConstructor} 时读缓存会直接失败。与 {@link UserRegionCountVO} 同。
  */
 @Data
+@NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "按市/州统计的应签人数")
 public class CityUserCountVO {
