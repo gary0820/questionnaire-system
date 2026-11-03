@@ -46,6 +46,24 @@ public class AnswerExportExecutorConfig {
         return executor;
     }
 
+    /**
+     * 答卷全量计数使用独立小线程池。
+     *
+     * <p>每个分页请求最多提交四个按时间切分的 COUNT(*)；使用 CallerRunsPolicy，
+     * 队列满时由请求线程执行，保证统计能力降级但不会拒绝正常查询。
+     */
+    @Bean(name = "answerCountExecutor")
+    public ThreadPoolTaskExecutor answerCountExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(4);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(16);
+        executor.setThreadNamePrefix("answer-count-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.initialize();
+        return executor;
+    }
+
     @Bean(name = "answerExportHeartbeatScheduler")
     public ThreadPoolTaskScheduler answerExportHeartbeatScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();

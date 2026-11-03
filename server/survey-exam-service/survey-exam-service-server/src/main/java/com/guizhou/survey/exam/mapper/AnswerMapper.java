@@ -3,10 +3,56 @@ package com.guizhou.survey.exam.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.guizhou.survey.exam.entity.Answer;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.time.LocalDateTime;
 
 /**
  * 答题数据。纯 INSERT 追加（仅 Consumer 消费落库一条写入路径；一人一卷可多次提交、每次一行，取最新）。
  */
 @Mapper
 public interface AnswerMapper extends BaseMapper<Answer> {
+
+    /** 从提交时间升序索引读取最早边界，单行定位，不扫描整表。 */
+    @Select("""
+            SELECT MIN(create_time)
+            FROM answer FORCE INDEX(idx_create_time_id)
+            """)
+    LocalDateTime selectMinCreateTime();
+
+    /** 从提交时间升序索引反向读取最晚边界，单行定位，不扫描整表。 */
+    @Select("""
+            SELECT MAX(create_time)
+            FROM answer FORCE INDEX(idx_create_time_id)
+            """)
+    LocalDateTime selectMaxCreateTime();
+
+    /**
+     * 统计一个互不重叠的提交时间范围。
+     *
+     * <p>强制使用 (create_time,id) 覆盖索引，和同表总 COUNT(*) 相比不读取答案大字段；
+     * 多个范围由服务层并行执行，最终求和仍然是实时精确总数。
+     */
+    @Select("""
+            SELECT COUNT(*)
+            FROM answer FORCE INDEX(idx_create_time_id)
+            WHERE create_time >= #{from}
+              AND create_time < #{to}
+            """)
+    long countByCreateTimeRange(
+            @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
+
+    /**
+     * 统计最后一个开放时间桶。
+     *
+     * <p>不设置未来上限，边界查询之后刚提交的新答卷仍会被计入本次结果。
+     */
+    @Select("""
+            SELECT COUNT(*)
+            FROM answer FORCE INDEX(idx_create_time_id)
+            WHERE create_time >= #{from}
+            """)
+    long countByCreateTimeFrom(@Param("from") LocalDateTime from);
 }

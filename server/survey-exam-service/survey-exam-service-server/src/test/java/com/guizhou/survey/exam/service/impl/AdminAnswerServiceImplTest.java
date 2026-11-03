@@ -22,6 +22,7 @@ import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper;
 import com.guizhou.survey.exam.mapper.model.UnsubmittedAnswerRow;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
+import com.guizhou.survey.exam.support.RealtimeAnswerCountService;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -46,6 +47,7 @@ class AdminAnswerServiceImplTest {
     @Mock private UnsubmittedAnswerMapper unsubmittedMapper;
     @Mock private AuthUserClient auth;
     @Mock private QuestionClient questionClient;
+    @Mock private RealtimeAnswerCountService realtimeAnswerCountService;
     private AdminAnswerServiceImpl service;
 
     @BeforeAll
@@ -58,7 +60,7 @@ class AdminAnswerServiceImplTest {
         service = new AdminAnswerServiceImpl(mapper,
                 new AdminAnswerQuerySupport(
                         mapper, unsubmittedMapper, auth, questionClient),
-                questionClient, new ObjectMapper());
+                realtimeAnswerCountService, questionClient, new ObjectMapper());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
 
@@ -69,7 +71,7 @@ class AdminAnswerServiceImplTest {
 
     @Test
     void enrichesUsersInOneBatchAndKeepsRowsWithMissingProfiles() {
-        stubPage(List.of(answer(1, 10), answer(2, 10), answer(3, 20)), 3);
+        stubGlobalPage(List.of(answer(1, 10), answer(2, 10), answer(3, 20)), 3);
         when(auth.listByIds(List.of(10L, 20L))).thenReturn(Result.ok(List.of(
                 new UserBriefVO(10L, "account", "姓名", "学校", "市", "县"))));
 
@@ -88,7 +90,7 @@ class AdminAnswerServiceImplTest {
     @Test
     void combinesNameAndQuestionnaireFilters() {
         when(auth.listIdsByCondition(any())).thenReturn(Result.ok(List.of(10L, 20L)));
-        stubPage(List.of(), 12);
+        stubFilteredPage(List.of(), 12);
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setRealName("  张  ");
         query.setQuestionnaireId(7);
@@ -125,7 +127,7 @@ class AdminAnswerServiceImplTest {
 
     @Test
     void emptyPagePreservesTotalAndSkipsEnrichment() {
-        stubPage(List.of(), 12);
+        stubGlobalPage(List.of(), 12);
         AnswerPageVO result = service.page(new AnswerPageRequestDTO());
         assertEquals(12, result.getTotal());
         assertTrue(result.getRows().isEmpty());
@@ -134,7 +136,7 @@ class AdminAnswerServiceImplTest {
 
     @Test
     void deepPageReadsAscendingAndRestoresDescendingOrder() {
-        stubPage(List.of(answer(1, 10), answer(2, 10)), 30);
+        stubGlobalPage(List.of(answer(1, 10), answer(2, 10)), 30);
         when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of()));
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setPage(3);
@@ -185,7 +187,14 @@ class AdminAnswerServiceImplTest {
         assertEquals("student20", result.getRows().getFirst().getAccount());
     }
 
-    private void stubPage(List<Answer> records, long total) {
+    private void stubGlobalPage(List<Answer> records, long total) {
+        when(realtimeAnswerCountService.countAll()).thenReturn(total);
+        if (total > 0) {
+            when(mapper.selectList(any())).thenReturn(records, records);
+        }
+    }
+
+    private void stubFilteredPage(List<Answer> records, long total) {
         when(mapper.selectCount(any())).thenReturn(total);
         if (total > 0) {
             when(mapper.selectList(any())).thenReturn(records, records);

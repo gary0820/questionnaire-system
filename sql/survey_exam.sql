@@ -55,6 +55,7 @@ CREATE TABLE answer (
   update_time      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后修改时间（本行被改时刷新；正常不被改）',
   PRIMARY KEY (id),
   KEY idx_create_time_id (create_time, id),
+  KEY idx_create_time_id_desc (create_time DESC, id DESC),
   KEY idx_questionnaire_count (questionnaire_id),
   KEY idx_questionnaire_user (questionnaire_id, user_id),
   KEY idx_questionnaire_time (questionnaire_id, create_time),

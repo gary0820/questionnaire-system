@@ -15,12 +15,17 @@
 -- INSERT 默认注释，防止整文件执行时新增示例答卷。
 --
 -- 深分页优化（2026-11-03，answer 50000010 行）：
---   不新增表、不改字段；分页继续使用 idx_create_time_id。
---   每次请求实时计算 COUNT(*)，不使用定时总数缓存或分页锚点。
+--   不新增表、不改字段；分页使用正序和倒序两个 (create_time,id) 覆盖索引。
+--   第一半页通过 idx_create_time_id_desc 正向读取，避免较慢的反向索引扫描；
+--   第二半页从升序索引最近端读取，再在应用内恢复倒序。
+--   每次请求实时计算精确 COUNT(*)，不使用定时总数缓存或分页锚点；
+--   全局计数按提交时间拆成四个互不重叠的索引范围并行统计后求和。
 --   新增 idx_questionnaire_count(questionnaire_id) 窄索引：全局 COUNT(*) 5.5s -> 3.1s。
+--   新增 idx_create_time_id_desc(create_time DESC,id DESC)：中段页 5.1s -> 2.1～2.5s。
+--   四路时间范围 COUNT(*) 并行后，50,000,010 行精确计数 3.1s -> 约 1.8s。
 --   先从覆盖索引取当页 ID，再按最多 200 个主键回表；接近末尾时反向读取。
---   实测第 1 页 4.8 秒、第 2500001 页 7.4 秒、最后一页 3.1 秒，
---   只筛问卷 1 时的首页约 0.6 秒。
+--   实测第 1 页 1.95～3.19 秒、第 2500001 页 3.92～4.24 秒、
+--   最后一页 2.08～2.45 秒，只筛问卷 1 时的首页约 0.71 秒。
 --   导出改为异步任务和 (create_time,id) 键集游标，不再递增 OFFSET。
 --   未答卷页只允许单问卷，直接只读跨 schema 反连接 exam_user / role mapping / answer，
 --   实时计算 COUNT(*) OVER() 和当前页；不生成 Redis 差集索引，不要求前端轮询。
@@ -92,6 +97,14 @@ EXPLAIN ANALYZE
 SELECT COUNT(*) AS total
 FROM answer;
 
+-- 实际执行时按最早/最晚 create_time 切成四个互不重叠的区间并并行统计。
+-- 下面是一条分桶 SQL 示例；FORCE INDEX 防止优化器对第二索引列使用较慢的 skip scan。
+EXPLAIN ANALYZE
+SELECT COUNT(*) AS total
+FROM answer FORCE INDEX(idx_create_time_id)
+WHERE create_time >= '2024-11-01 00:00:00'
+  AND create_time < '2025-05-01 00:00:00';
+
 -- ============================================================================
 -- 3. 管理端答卷记录：分页列表
 -- 来源：AdminAnswerServiceImpl.page
@@ -154,6 +167,7 @@ ORDER BY
 LIMIT 10 OFFSET 0;
 
 -- 无筛选第一页：
+-- 倒序覆盖索引直接正向扫描，不产生 filesort 或 Backward index scan。
 EXPLAIN ANALYZE
 SELECT
   id,
@@ -165,6 +179,15 @@ ORDER BY
   create_time DESC,
   id DESC
 LIMIT 10 OFFSET 0;
+
+-- 第 2500001 页：倒序索引正向跳过 2500 万行，实测约 2.1～2.5 秒。
+EXPLAIN ANALYZE
+SELECT id
+FROM answer FORCE INDEX(idx_create_time_id_desc)
+ORDER BY
+  create_time DESC,
+  id DESC
+LIMIT 10 OFFSET 25000000;
 
 -- 深页仍使用索引范围内 OFFSET；接近末尾时 Service 改为正向读取并恢复倒序。
 EXPLAIN ANALYZE

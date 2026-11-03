@@ -19,6 +19,7 @@ import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.service.AdminAnswerService;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport.UnsubmittedAssignment;
+import com.guizhou.survey.exam.support.RealtimeAnswerCountService;
 import com.guizhou.survey.exam.util.MojibakeRepair;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
@@ -44,6 +45,7 @@ import java.util.stream.Stream;
 public class AdminAnswerServiceImpl implements AdminAnswerService {
     private final AnswerMapper answerMapper;
     private final AdminAnswerQuerySupport querySupport;
+    private final RealtimeAnswerCountService realtimeAnswerCountService;
     private final QuestionClient questionClient;
     private final ObjectMapper objectMapper;
 
@@ -61,7 +63,12 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
                 .eq(query.getQuestionnaireId() != null, Answer::getQuestionnaireId, query.getQuestionnaireId())
                 .in(matchedUserIds != null, Answer::getUserId, matchedUserIds);
 
-        long total = answerMapper.selectCount(wrapper);
+        boolean globalQuery = matchedUserIds == null
+                && query.getUserId() == null
+                && query.getQuestionnaireId() == null;
+        long total = globalQuery
+                ? realtimeAnswerCountService.countAll()
+                : answerMapper.selectCount(wrapper);
         if (total == 0) {
             return new AnswerPageVO(0, List.of());
         }
