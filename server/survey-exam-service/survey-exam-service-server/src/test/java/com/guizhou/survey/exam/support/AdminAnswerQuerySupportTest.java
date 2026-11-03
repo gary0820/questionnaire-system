@@ -28,6 +28,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -91,6 +92,8 @@ class AdminAnswerQuerySupportTest {
     void streamsUnsubmittedPageAndKeepsExactTotal() {
         when(authUserClient.listIdsByCondition(any())).thenReturn(Result.ok(List.of(10L, 20L)));
         when(answerMapper.selectList(any())).thenReturn(List.of());
+        when(redis.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(anyString())).thenReturn(null);
 
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
@@ -105,7 +108,7 @@ class AdminAnswerQuerySupportTest {
         assertEquals(List.of(new UnsubmittedAssignment(1, 10L)), result.assignments());
         ArgumentCaptor<ExamUserIdQueryDTO> captor = ArgumentCaptor.forClass(ExamUserIdQueryDTO.class);
         org.mockito.Mockito.verify(authUserClient).listIdsByCondition(captor.capture());
-        assertEquals(5000, captor.getValue().getLimit());
+        assertEquals(5001, captor.getValue().getLimit());
         assertEquals(0L, captor.getValue().getAfterId());
     }
 
@@ -127,6 +130,38 @@ class AdminAnswerQuerySupportTest {
         assertEquals(0, result.total());
         verify(unsubmittedIndexExecutor).execute(any(Runnable.class));
         verify(authUserClient, never()).listIdsByCondition(any());
+    }
+
+    @Test
+    void broadFilterStartsScopedIndexInsteadOfRejectingAtFiveThousand() {
+        List<Long> candidateIds = LongStream.rangeClosed(1, 5001).boxed().toList();
+        when(redis.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(anyString())).thenReturn(null);
+        when(valueOperations.setIfAbsent(anyString(), eq("1"), eq(Duration.ofMinutes(30))))
+                .thenReturn(true);
+        when(authUserClient.listIdsByCondition(any())).thenReturn(Result.ok(candidateIds));
+        doNothing().when(unsubmittedIndexExecutor).execute(any(Runnable.class));
+
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setQuestionnaireIds(List.of(1));
+        query.setSchoolName("实验");
+        AdminAnswerQuerySupport.UnsubmittedPageResult result = support().unsubmittedPage(query);
+
+        assertTrue(result.indexing());
+        verify(answerMapper, never()).selectList(any());
+    }
+
+    @Test
+    void streamingUnsubmittedDoesNotApplySubmittedPageLimit() {
+        List<Long> candidateIds = LongStream.rangeClosed(1, 5001).boxed().toList();
+        when(authUserClient.listIdsByCondition(any()))
+                .thenReturn(Result.ok(candidateIds), Result.ok(List.of()));
+        when(answerMapper.selectList(any())).thenReturn(List.of());
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setQuestionnaireIds(List.of(1));
+        query.setRealName("张");
+
+        assertEquals(5001, collect(support(), query).size());
     }
 
     @Test

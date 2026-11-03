@@ -21,11 +21,15 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,6 +46,7 @@ public class AdminAnswerQuerySupport {
     private static final int USER_PAGE_SIZE = 5000;
     private static final int UNSUBMITTED_INDEX_CHUNK_SIZE = 5000;
     private static final int MAX_FILTERED_USER_COUNT = 5000;
+    private static final String ALL_PROFILE_SCOPE = "all";
     private static final String UNSUBMITTED_INDEX_KEY_FORMAT =
             "survey:exam:{unsubmitted-%d}:%s";
     private static final Duration UNSUBMITTED_INDEX_TTL = Duration.ofMinutes(10);
@@ -109,35 +114,33 @@ public class AdminAnswerQuerySupport {
             throw new BizException(ResultCode.BIZ_ERROR,
                     "未答卷分页一次只能查询一份问卷，请先选择问卷");
         }
-        boolean profileFiltered = StringUtils.hasText(query.getRealName())
-                || StringUtils.hasText(query.getCity())
-                || StringUtils.hasText(query.getCounty())
-                || StringUtils.hasText(query.getSchoolName());
+        boolean profileFiltered = hasProfileFilter(query);
         Integer questionnaireId = questionnaireIds.getFirst();
-        if (!profileFiltered) {
-            UnsubmittedIndexMeta meta = loadUnsubmittedIndexMeta(questionnaireId);
-            if (meta != null && "READY".equals(meta.status())) {
-                return readUnsubmittedIndexPage(questionnaireId, meta,
+        String scope = profileFiltered ? filterScope(query) : ALL_PROFILE_SCOPE;
+        UnsubmittedIndexMeta meta = loadUnsubmittedIndexMeta(questionnaireId, scope);
+        if (meta != null && "READY".equals(meta.status())) {
+            return readUnsubmittedIndexPage(questionnaireId, scope, meta,
+                    (long) (pageNo - 1) * pageSize, pageSize);
+        }
+        String lockKey = indexBuildLockKey(questionnaireId, scope);
+        boolean staleBuilding = meta != null && "BUILDING".equals(meta.status())
+                && System.currentTimeMillis() - meta.updatedAt()
+                > Duration.ofMinutes(2).toMillis();
+        if (staleBuilding) {
+            redis.delete(lockKey);
+        }
+        boolean buildActive = Boolean.TRUE.equals(redis.hasKey(lockKey));
+        if (profileFiltered && !buildActive) {
+            List<Long> filteredUserIds = listFilteredShouldAnswerIds(query, questionnaireId);
+            if (filteredUserIds.size() <= MAX_FILTERED_USER_COUNT) {
+                return filteredPage(questionnaireId, filteredUserIds,
                         (long) (pageNo - 1) * pageSize, pageSize);
             }
-            String lockKey = indexKey(questionnaireId, "build-lock");
-            boolean staleBuilding = meta != null && "BUILDING".equals(meta.status())
-                    && System.currentTimeMillis() - meta.updatedAt()
-                    > Duration.ofMinutes(2).toMillis();
-            if (staleBuilding) {
-                redis.delete(lockKey);
-            }
-            if (meta == null || staleBuilding || !Boolean.TRUE.equals(redis.hasKey(lockKey))) {
-                startUnsubmittedIndexBuild(query, questionnaireId);
-            }
-            return new UnsubmittedPageResult(0, List.of(), true);
         }
-        List<UnsubmittedAssignment> assignments = new ArrayList<>();
-        forEachUnsubmittedAssignment(query, assignments::add);
-        int from = (int) Math.min(assignments.size(), (long) (pageNo - 1) * pageSize);
-        int to = Math.min(assignments.size(), from + pageSize);
-        return new UnsubmittedPageResult(assignments.size(),
-                List.copyOf(assignments.subList(from, to)), false);
+        if (meta == null || staleBuilding || !buildActive) {
+            startUnsubmittedIndexBuild(query, questionnaireId, scope, lockKey);
+        }
+        return new UnsubmittedPageResult(0, List.of(), true);
     }
 
     /**
@@ -147,13 +150,8 @@ public class AdminAnswerQuerySupport {
             UnsubmittedPageRequestDTO query,
             Consumer<UnsubmittedAssignment> consumer) {
         List<Integer> questionnaireIds = questionnaireIds(query);
-        boolean profileFiltered = StringUtils.hasText(query.getRealName())
-                || StringUtils.hasText(query.getCity())
-                || StringUtils.hasText(query.getCounty())
-                || StringUtils.hasText(query.getSchoolName());
         for (Integer questionnaireId : questionnaireIds) {
             Long afterId = 0L;
-            long matchedUsers = 0;
             while (true) {
                 ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
                 userQuery.setQuestionnaireId(questionnaireId);
@@ -168,11 +166,6 @@ public class AdminAnswerQuerySupport {
                     break;
                 }
 
-                matchedUsers += userIds.size();
-                if (profileFiltered && matchedUsers > MAX_FILTERED_USER_COUNT) {
-                    throw new BizException(ResultCode.BIZ_ERROR,
-                            "筛选命中超过5000人，请继续缩小姓名、地区或学校范围");
-                }
                 Set<Long> submittedIds = submittedUserIds(questionnaireId, userIds);
                 for (Long userId : userIds) {
                     if (!submittedIds.contains(userId)) {
@@ -227,19 +220,46 @@ public class AdminAnswerQuerySupport {
         return normalized;
     }
 
-    private UnsubmittedIndexMeta loadUnsubmittedIndexMeta(Integer questionnaireId) {
+    private List<Long> listFilteredShouldAnswerIds(
+            UnsubmittedPageRequestDTO query, Integer questionnaireId) {
+        ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
+        userQuery.setQuestionnaireId(questionnaireId);
+        userQuery.setRealName(normalize(query.getRealName()));
+        userQuery.setCity(normalize(query.getCity()));
+        userQuery.setCounty(normalize(query.getCounty()));
+        userQuery.setSchoolName(normalize(query.getSchoolName()));
+        userQuery.setAfterId(0L);
+        userQuery.setLimit(MAX_FILTERED_USER_COUNT + 1);
+        return authUserClient.listIdsByCondition(userQuery).orThrow();
+    }
+
+    private UnsubmittedPageResult filteredPage(
+            Integer questionnaireId, List<Long> shouldAnswerIds, long requestedOffset, int pageSize) {
+        Set<Long> submittedIds = submittedUserIds(questionnaireId, shouldAnswerIds);
+        List<UnsubmittedAssignment> all = shouldAnswerIds.stream()
+                .filter(userId -> !submittedIds.contains(userId))
+                .map(userId -> new UnsubmittedAssignment(questionnaireId, userId))
+                .toList();
+        int from = (int) Math.min(all.size(), requestedOffset);
+        int to = Math.min(all.size(), from + pageSize);
+        return new UnsubmittedPageResult(all.size(), List.copyOf(all.subList(from, to)), false);
+    }
+
+    private UnsubmittedIndexMeta loadUnsubmittedIndexMeta(
+            Integer questionnaireId, String scope) {
         try {
-            String json = redis.opsForValue().get(indexKey(questionnaireId, "meta"));
+            String json = redis.opsForValue().get(indexKey(questionnaireId, scope, "meta"));
             return json == null ? null : objectMapper.readValue(json, UnsubmittedIndexMeta.class);
         } catch (Exception e) {
-            log.warn("[未答卷索引] 读取索引元数据失败 questionnaireId={}", questionnaireId, e);
+            log.warn("[未答卷索引] 读取索引元数据失败 questionnaireId={} scope={}",
+                    questionnaireId, scope, e);
             return null;
         }
     }
 
     private void startUnsubmittedIndexBuild(
-            UnsubmittedPageRequestDTO query, Integer questionnaireId) {
-        String lockKey = indexKey(questionnaireId, "build-lock");
+            UnsubmittedPageRequestDTO query, Integer questionnaireId,
+            String scope, String lockKey) {
         Boolean locked = null;
         try {
             locked = redis.opsForValue().setIfAbsent(lockKey, "1", Duration.ofMinutes(30));
@@ -247,12 +267,13 @@ public class AdminAnswerQuerySupport {
                 return;
             }
             writeUnsubmittedIndexMeta(
-                    questionnaireId, new UnsubmittedIndexMeta(
+                    questionnaireId, scope, new UnsubmittedIndexMeta(
                             "BUILDING", 0, 0, null, System.currentTimeMillis()));
             unsubmittedIndexExecutor.execute(
-                    () -> buildUnsubmittedIndex(query, questionnaireId, lockKey));
+                    () -> buildUnsubmittedIndex(query, questionnaireId, scope, lockKey));
         } catch (RuntimeException e) {
-            log.warn("[未答卷索引] 启动后台构建失败 questionnaireId={}", questionnaireId, e);
+            log.warn("[未答卷索引] 启动后台构建失败 questionnaireId={} scope={}",
+                    questionnaireId, scope, e);
             if (Boolean.TRUE.equals(locked)) {
                 redis.delete(lockKey);
             }
@@ -260,7 +281,8 @@ public class AdminAnswerQuerySupport {
     }
 
     private void buildUnsubmittedIndex(
-            UnsubmittedPageRequestDTO query, Integer questionnaireId, String lockKey) {
+            UnsubmittedPageRequestDTO query, Integer questionnaireId,
+            String scope, String lockKey) {
         String version = UUID.randomUUID().toString().replace("-", "");
         List<Long> buffer = new ArrayList<>(UNSUBMITTED_INDEX_CHUNK_SIZE);
         long[] total = {0};
@@ -271,28 +293,31 @@ public class AdminAnswerQuerySupport {
                 buffer.add(assignment.userId());
                 total[0]++;
                 if (buffer.size() == UNSUBMITTED_INDEX_CHUNK_SIZE) {
-                    writeUnsubmittedChunk(questionnaireId, version, chunks[0]++, buffer);
+                    writeUnsubmittedChunk(
+                            questionnaireId, scope, version, chunks[0]++, buffer);
                 }
                 long now = System.currentTimeMillis();
                 if (now - lastMetaUpdate[0] >= Duration.ofSeconds(30).toMillis()) {
-                    writeUnsubmittedIndexMeta(questionnaireId,
+                    writeUnsubmittedIndexMeta(questionnaireId, scope,
                             new UnsubmittedIndexMeta(
                                     "BUILDING", total[0], chunks[0], version, now));
                     lastMetaUpdate[0] = now;
                 }
             });
             if (!buffer.isEmpty()) {
-                writeUnsubmittedChunk(questionnaireId, version, chunks[0]++, buffer);
+                writeUnsubmittedChunk(
+                        questionnaireId, scope, version, chunks[0]++, buffer);
             }
-            writeUnsubmittedIndexMeta(questionnaireId,
+            writeUnsubmittedIndexMeta(questionnaireId, scope,
                     new UnsubmittedIndexMeta(
                             "READY", total[0], chunks[0], version, System.currentTimeMillis()));
-            log.info("[未答卷索引] 构建完成 questionnaireId={} total={} chunks={}",
-                    questionnaireId, total[0], chunks[0]);
+            log.info("[未答卷索引] 构建完成 questionnaireId={} scope={} total={} chunks={}",
+                    questionnaireId, scope, total[0], chunks[0]);
         } catch (Exception e) {
-            log.warn("[未答卷索引] 构建失败 questionnaireId={}", questionnaireId, e);
+            log.warn("[未答卷索引] 构建失败 questionnaireId={} scope={}",
+                    questionnaireId, scope, e);
             try {
-                redis.delete(indexKey(questionnaireId, "meta"));
+                redis.delete(indexKey(questionnaireId, scope, "meta"));
             } catch (RuntimeException ignored) {
                 // 下次请求重新尝试构建。
             }
@@ -306,9 +331,10 @@ public class AdminAnswerQuerySupport {
     }
 
     private void writeUnsubmittedChunk(
-            Integer questionnaireId, String version, int chunkNo, List<Long> buffer) {
+            Integer questionnaireId, String scope,
+            String version, int chunkNo, List<Long> buffer) {
         try {
-            String key = indexChunkKey(questionnaireId, version, chunkNo);
+            String key = indexChunkKey(questionnaireId, scope, version, chunkNo);
             redis.opsForList().rightPush(key, objectMapper.writeValueAsString(buffer));
             redis.expire(key, UNSUBMITTED_INDEX_TTL);
             buffer.clear();
@@ -318,9 +344,9 @@ public class AdminAnswerQuerySupport {
     }
 
     private void writeUnsubmittedIndexMeta(
-            Integer questionnaireId, UnsubmittedIndexMeta meta) {
+            Integer questionnaireId, String scope, UnsubmittedIndexMeta meta) {
         try {
-            redis.opsForValue().set(indexKey(questionnaireId, "meta"),
+            redis.opsForValue().set(indexKey(questionnaireId, scope, "meta"),
                     objectMapper.writeValueAsString(meta), UNSUBMITTED_INDEX_TTL);
         } catch (Exception e) {
             throw new IllegalStateException("写入未答卷索引元数据失败", e);
@@ -328,7 +354,8 @@ public class AdminAnswerQuerySupport {
     }
 
     private UnsubmittedPageResult readUnsubmittedIndexPage(
-            Integer questionnaireId, UnsubmittedIndexMeta meta, long requestedOffset, int pageSize) {
+            Integer questionnaireId, String scope, UnsubmittedIndexMeta meta,
+            long requestedOffset, int pageSize) {
         try {
             List<UnsubmittedAssignment> pageItems = new ArrayList<>(pageSize);
             long cursor = requestedOffset;
@@ -336,7 +363,7 @@ public class AdminAnswerQuerySupport {
                 int chunkNo = (int) (cursor / UNSUBMITTED_INDEX_CHUNK_SIZE);
                 int from = (int) (cursor % UNSUBMITTED_INDEX_CHUNK_SIZE);
                 List<String> chunkJson = redis.opsForList().range(
-                        indexChunkKey(questionnaireId, meta.version(), chunkNo), 0, 0);
+                        indexChunkKey(questionnaireId, scope, meta.version(), chunkNo), 0, 0);
                 if (chunkJson == null || chunkJson.isEmpty()) {
                     throw new IllegalStateException("未答卷索引分片缺失");
                 }
@@ -350,10 +377,10 @@ public class AdminAnswerQuerySupport {
             }
             return new UnsubmittedPageResult(meta.total(), pageItems, false);
         } catch (Exception e) {
-            log.warn("[未答卷索引] 读取分页失败，转为后台重建 questionnaireId={}",
-                    questionnaireId, e);
+            log.warn("[未答卷索引] 读取分页失败，转为后台重建 questionnaireId={} scope={}",
+                    questionnaireId, scope, e);
             try {
-                redis.delete(indexKey(questionnaireId, "meta"));
+                redis.delete(indexKey(questionnaireId, scope, "meta"));
             } catch (RuntimeException ignored) {
                 // 下次请求重新构建。
             }
@@ -361,12 +388,19 @@ public class AdminAnswerQuerySupport {
         }
     }
 
-    private String indexKey(Integer questionnaireId, String suffix) {
-        return String.format(UNSUBMITTED_INDEX_KEY_FORMAT, questionnaireId, suffix);
+    private String indexBuildLockKey(Integer questionnaireId, String scope) {
+        return indexKey(questionnaireId, scope, "build-lock");
     }
 
-    private String indexChunkKey(Integer questionnaireId, String version, int chunkNo) {
-        return String.format(UNSUBMITTED_INDEX_KEY_FORMAT, questionnaireId,
+    private String indexKey(Integer questionnaireId, String scope, String suffix) {
+        String scopedSuffix = ALL_PROFILE_SCOPE.equals(scope)
+                ? suffix : scope + ":" + suffix;
+        return String.format(UNSUBMITTED_INDEX_KEY_FORMAT, questionnaireId, scopedSuffix);
+    }
+
+    private String indexChunkKey(
+            Integer questionnaireId, String scope, String version, int chunkNo) {
+        return indexKey(questionnaireId, scope,
                 "chunk:" + version + ":" + chunkNo);
     }
 
@@ -384,6 +418,28 @@ public class AdminAnswerQuerySupport {
                     .forEach(submitted::add);
         }
         return submitted;
+    }
+
+    private boolean hasProfileFilter(UnsubmittedPageRequestDTO query) {
+        return StringUtils.hasText(query.getRealName())
+                || StringUtils.hasText(query.getCity())
+                || StringUtils.hasText(query.getCounty())
+                || StringUtils.hasText(query.getSchoolName());
+    }
+
+    private String filterScope(UnsubmittedPageRequestDTO query) {
+        String canonical = String.join("\u0000",
+                Objects.toString(normalize(query.getRealName()), ""),
+                Objects.toString(normalize(query.getCity()), ""),
+                Objects.toString(normalize(query.getCounty()), ""),
+                Objects.toString(normalize(query.getSchoolName()), ""));
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.getBytes(StandardCharsets.UTF_8));
+            return "filter-" + HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("当前 JDK 不支持 SHA-256", e);
+        }
     }
 
     private String normalize(String value) {
