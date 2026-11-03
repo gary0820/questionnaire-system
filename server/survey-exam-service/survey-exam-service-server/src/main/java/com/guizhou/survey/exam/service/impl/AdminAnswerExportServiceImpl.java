@@ -184,7 +184,9 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                 for (SubmittedExportRow record : records) {
                     if (state.sheet == null || state.dataRows >= MAX_DATA_ROWS_PER_SHEET) {
                         if (state.sheet != null) {
-                            xlsxRenderer.finish(state.sheet, state.rowIndex);
+                            xlsxRenderer.finish(
+                                    state.sheet, state.rowIndex,
+                                    7 + layout.questionHeaders().size());
                         }
                         state.sheet = xlsxRenderer.createSheet(
                                 workbook, paper.getName(), layout, usedSheetNames);
@@ -210,7 +212,9 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                         workbook, paper.getName(), layout, usedSheetNames);
                 state.rowIndex = 1;
             }
-            xlsxRenderer.finish(state.sheet, state.rowIndex);
+            xlsxRenderer.finish(
+                    state.sheet, state.rowIndex,
+                    7 + layout.questionHeaders().size());
             workbook.write(nonClosing(outputStream));
             progress.update(processed.get(), total);
         } finally {
@@ -267,7 +271,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                         workbook, questionnaireName, headers, widths, usedSheetNames);
                 state.rowIndex = 1;
             }
-            xlsxRenderer.finish(state.sheet, state.rowIndex);
+            xlsxRenderer.finish(state.sheet, state.rowIndex, 8);
             workbook.write(nonClosing(outputStream));
             progress.update(processed.get(), total);
         }
@@ -284,7 +288,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             Set<String> usedSheetNames) {
         if (state.sheet == null || state.dataRows >= MAX_DATA_ROWS_PER_SHEET) {
             if (state.sheet != null) {
-                xlsxRenderer.finish(state.sheet, state.rowIndex);
+                xlsxRenderer.finish(state.sheet, state.rowIndex, 8);
             }
             state.sheet = xlsxRenderer.createSheet(
                     workbook, questionnaireName, headers, widths, usedSheetNames);
@@ -395,7 +399,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                         workbook, "说明", List.of("说明"), new int[]{40},
                         xlsxRenderer.newSheetNameSet());
                 xlsxRenderer.writeRow(sheet, 1, List.of(message));
-                xlsxRenderer.finish(sheet, 2);
+                xlsxRenderer.finish(sheet, 2, 1);
                 workbook.write(nonClosing(output));
             }
         });

@@ -79,9 +79,15 @@ public final class AnswerXlsxRenderer {
         }
     }
 
-    public void finish(Sheet sheet, int rowIndex) {
+    /**
+     * 完成 Sheet 的筛选区设置。
+     *
+     * <p>SXSSF 会把超出内存窗口的行刷到临时文件，此时不能再通过
+     * {@code sheet.getRow(0)} 回读表头。列数必须由调用方显式传入。
+     */
+    public void finish(Sheet sheet, int rowIndex, int columnCount) {
         int lastRow = Math.max(0, rowIndex - 1);
-        int lastColumn = Math.max(0, sheet.getRow(0).getLastCellNum() - 1);
+        int lastColumn = Math.max(0, columnCount - 1);
         sheet.setAutoFilter(new CellRangeAddress(0, lastRow, 0, lastColumn));
     }
 

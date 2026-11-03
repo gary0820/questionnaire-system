@@ -38,6 +38,7 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -104,6 +105,33 @@ class AdminAnswerExportServiceImplTest {
             var sheet = workbook.getSheetAt(0);
             assertEquals("student", sheet.getRow(1).getCell(0).getStringCellValue());
             assertEquals("小学学生问卷", sheet.getRow(1).getCell(5).getStringCellValue());
+        }
+    }
+
+    @Test
+    void exportsMoreRowsThanStreamingWindowWithoutHeaderLookupFailure() throws Exception {
+        List<SubmittedExportRow> rows = IntStream.rangeClosed(1, 150)
+                .mapToObj(index -> submittedRow(
+                        index, 10_000L + index, 1, "student" + index, "姓名" + index))
+                .toList();
+        when(answerMapper.selectCount(any())).thenReturn(150L);
+        when(answerMapper.selectExportRowsAfter(
+                nullable(Long.class), any(), nullable(String.class), nullable(String.class),
+                nullable(String.class), nullable(String.class),
+                nullable(LocalDateTime.class), nullable(LocalDateTime.class),
+                nullable(Long.class), anyInt()))
+                .thenReturn(rows, List.of());
+        when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "小学学生问卷")));
+
+        AnswerExportRequestDTO query = new AnswerExportRequestDTO();
+        query.setQuestionnaireId(1);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        service.exportSubmittedPackage(query, output, (processed, total) -> { });
+
+        Map<String, byte[]> entries = unzip(output.toByteArray());
+        try (XSSFWorkbook workbook = new XSSFWorkbook(
+                new ByteArrayInputStream(entries.values().iterator().next()))) {
+            assertEquals(150, workbook.getSheetAt(0).getLastRowNum());
         }
     }
 
