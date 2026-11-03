@@ -218,7 +218,8 @@ export default {
 
     async loadPage () {
       this.loading = true
-      this.pageRows = []
+      // 与名单管理保持一致：翻页时保留上一页数据并用 loading 遮罩，
+      // 不清空 table data，避免表格高度塌陷导致分页按钮上下跳动。
       try {
         const params = { ...this.filterParams(), page: this.page, size: this.pageSize }
         const result = await getAnswerPage(params)

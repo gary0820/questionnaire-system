@@ -143,7 +143,8 @@ export default {
     async loadPage () {
       if (!this.applied || !this.applied.questionnaireIds.length) return
       this.loading = true
-      this.rows = []
+      // 与名单管理保持一致：翻页期间保留当前页数据，只显示 loading 遮罩。
+      // 提前清空 rows 会让表格和分页栏上下跳动。
       try {
         const params = { ...this.appliedParams(), page: this.page, size: this.pageSize }
         const result = await getUnsubmittedPage(params)
