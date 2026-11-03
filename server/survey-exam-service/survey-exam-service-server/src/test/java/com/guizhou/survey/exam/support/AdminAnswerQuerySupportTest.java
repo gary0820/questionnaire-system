@@ -11,7 +11,6 @@ import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper;
-import com.guizhou.survey.exam.mapper.model.UnsubmittedAnswerRow;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport.UnsubmittedAssignment;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -22,6 +21,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.task.SyncTaskExecutor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,8 +30,13 @@ import java.util.stream.LongStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -82,10 +87,13 @@ class AdminAnswerQuerySupportTest {
 
     @Test
     void unsubmittedPageUsesRealtimeAntiJoinAndCurrentTotal() {
-        when(unsubmittedAnswerMapper.selectPage(
-                eq(1), eq("张"), eq("贵阳市"), eq("云岩区"), eq("实验"),
-                eq(0L), eq(10)))
-                .thenReturn(List.of(row(20L, 2)));
+        when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
+        when(unsubmittedAnswerMapper.selectPageByRole(
+                eq(1), eq(1), eq("张"), eq("贵阳市"), eq("云岩区"), eq("实验"),
+                eq(0L), eq(10))).thenReturn(List.of(20L));
+        when(unsubmittedAnswerMapper.countByRole(
+                eq(1), eq(1), eq("张"), eq("贵阳市"), eq("云岩区"), eq("实验")))
+                .thenReturn(2L);
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
         query.setRealName(" 张 ");
@@ -105,11 +113,16 @@ class AdminAnswerQuerySupportTest {
 
     @Test
     void pagePastEndFallsBackToExactCountAndLastPage() {
-        when(unsubmittedAnswerMapper.selectPage(1, null, null, null, null, 20L, 10))
+        when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
+        when(unsubmittedAnswerMapper.countCandidatesByRole(1)).thenReturn(12L);
+        when(unsubmittedAnswerMapper.selectPageByRole(
+                1, 1, null, null, null, null, 20L, 10))
                 .thenReturn(List.of());
-        when(unsubmittedAnswerMapper.selectCount(1, null, null, null, null)).thenReturn(12L);
-        when(unsubmittedAnswerMapper.selectPage(1, null, null, null, null, 10L, 10))
-                .thenReturn(List.of(row(20L, 12)));
+        when(unsubmittedAnswerMapper.countByRole(
+                1, 1, null, null, null, null)).thenReturn(12L);
+        when(unsubmittedAnswerMapper.selectPageByRole(
+                1, 1, null, null, null, null, 10L, 10))
+                .thenReturn(List.of(20L));
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
         query.setPage(3);
@@ -120,6 +133,77 @@ class AdminAnswerQuerySupportTest {
 
         assertEquals(12, result.total());
         assertEquals(List.of(new UnsubmittedAssignment(1, 20L)), result.assignments());
+    }
+
+    @Test
+    void largeSingleRoleCountUsesFourExactIdRanges() {
+        when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
+        when(unsubmittedAnswerMapper.countCandidatesByRole(1)).thenReturn(40_000L);
+        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, 10_000L))
+                .thenReturn(100L);
+        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, 20_000L))
+                .thenReturn(200L);
+        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, 30_000L))
+                .thenReturn(300L);
+        when(unsubmittedAnswerMapper.selectPageByRole(
+                1, 1, null, null, null, null, 0L, 10)).thenReturn(List.of(20L));
+        when(unsubmittedAnswerMapper.countByRoleIdRange(
+                1, 1, null, null, null, null, 0L, 100L)).thenReturn(2_500L);
+        when(unsubmittedAnswerMapper.countByRoleIdRange(
+                1, 1, null, null, null, null, 100L, 200L)).thenReturn(2_500L);
+        when(unsubmittedAnswerMapper.countByRoleIdRange(
+                1, 1, null, null, null, null, 200L, 300L)).thenReturn(2_500L);
+        when(unsubmittedAnswerMapper.countByRoleIdRange(
+                1, 1, null, null, null, null, 300L, null)).thenReturn(2_500L);
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setQuestionnaireIds(List.of(1));
+        query.setPage(1);
+        query.setSize(10);
+
+        AdminAnswerQuerySupport.UnsubmittedPageResult result =
+                support().unsubmittedPage(query);
+
+        assertEquals(10_000L, result.total());
+        assertEquals(List.of(new UnsubmittedAssignment(1, 20L)), result.assignments());
+        verify(unsubmittedAnswerMapper, times(4))
+                .countByRoleIdRange(
+                        eq(1), eq(1), isNull(), isNull(), isNull(), isNull(),
+                        anyLong(), nullable(Long.class));
+    }
+
+    @Test
+    void deepPageIsLocatedInsideOneExactIdPartition() {
+        when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
+        when(unsubmittedAnswerMapper.countCandidatesByRole(1)).thenReturn(40_000L);
+        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, 10_000L))
+                .thenReturn(100L);
+        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, 20_000L))
+                .thenReturn(200L);
+        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, 30_000L))
+                .thenReturn(300L);
+        when(unsubmittedAnswerMapper.countByRoleIdRange(
+                1, 1, null, null, null, null, 0L, 100L)).thenReturn(2_500L);
+        when(unsubmittedAnswerMapper.countByRoleIdRange(
+                1, 1, null, null, null, null, 100L, 200L)).thenReturn(2_500L);
+        when(unsubmittedAnswerMapper.countByRoleIdRange(
+                1, 1, null, null, null, null, 200L, 300L)).thenReturn(2_500L);
+        when(unsubmittedAnswerMapper.countByRoleIdRange(
+                1, 1, null, null, null, null, 300L, null)).thenReturn(2_500L);
+        when(unsubmittedAnswerMapper.selectPageByRoleIdRange(
+                1, 1, null, null, null, null, 300L, null, 2_490L, 10))
+                .thenReturn(List.of(20L));
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setQuestionnaireIds(List.of(1));
+        query.setPage(5_001);
+        query.setSize(10);
+
+        AdminAnswerQuerySupport.UnsubmittedPageResult result =
+                support().unsubmittedPage(query);
+
+        assertEquals(10_000L, result.total());
+        assertEquals(List.of(new UnsubmittedAssignment(1, 20L)), result.assignments());
+        verify(unsubmittedAnswerMapper, never()).selectPageByRole(
+                any(), any(), any(), any(), any(), any(), anyLong(), anyInt());
     }
 
     @Test
@@ -140,13 +224,7 @@ class AdminAnswerQuerySupportTest {
 
     private AdminAnswerQuerySupport support() {
         return new AdminAnswerQuerySupport(
-                answerMapper, unsubmittedAnswerMapper, authUserClient, questionClient);
-    }
-
-    private static UnsubmittedAnswerRow row(long userId, long total) {
-        UnsubmittedAnswerRow row = new UnsubmittedAnswerRow();
-        row.setUserId(userId);
-        row.setTotalRows(total);
-        return row;
+                answerMapper, unsubmittedAnswerMapper, authUserClient, questionClient,
+                new SyncTaskExecutor());
     }
 }

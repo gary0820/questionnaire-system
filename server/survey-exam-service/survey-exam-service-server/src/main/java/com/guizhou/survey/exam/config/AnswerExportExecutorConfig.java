@@ -64,6 +64,24 @@ public class AnswerExportExecutorConfig {
         return executor;
     }
 
+    /**
+     * 未答卷实时分页的任务池。
+     *
+     * <p>单个请求最多同时执行一个页面查询和四段范围计数；独立成池可避免与
+     * exam_user 登录、导出任务争用线程。队列满时回落到调用线程执行。
+     */
+    @Bean(name = "unsubmittedQueryExecutor")
+    public ThreadPoolTaskExecutor unsubmittedQueryExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(6);
+        executor.setMaxPoolSize(6);
+        executor.setQueueCapacity(32);
+        executor.setThreadNamePrefix("unsubmitted-query-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.initialize();
+        return executor;
+    }
+
     @Bean(name = "answerExportHeartbeatScheduler")
     public ThreadPoolTaskScheduler answerExportHeartbeatScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();

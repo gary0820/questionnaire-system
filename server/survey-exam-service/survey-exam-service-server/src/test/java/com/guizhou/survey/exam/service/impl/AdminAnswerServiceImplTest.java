@@ -20,7 +20,6 @@ import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper;
-import com.guizhou.survey.exam.mapper.model.UnsubmittedAnswerRow;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.RealtimeAnswerCountService;
 import com.guizhou.survey.question.api.client.QuestionClient;
@@ -34,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.task.SyncTaskExecutor;
 
 import java.util.List;
 
@@ -59,7 +59,8 @@ class AdminAnswerServiceImplTest {
     void setUp() {
         service = new AdminAnswerServiceImpl(mapper,
                 new AdminAnswerQuerySupport(
-                        mapper, unsubmittedMapper, auth, questionClient),
+                        mapper, unsubmittedMapper, auth, questionClient,
+                        new SyncTaskExecutor()),
                 realtimeAnswerCountService, questionClient, new ObjectMapper());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
@@ -164,11 +165,11 @@ class AdminAnswerServiceImplTest {
 
     @Test
     void unsubmittedPageIncludesQuestionnaireIdentity() {
-        UnsubmittedAnswerRow row = new UnsubmittedAnswerRow();
-        row.setUserId(20L);
-        row.setTotalRows(1L);
-        when(unsubmittedMapper.selectPage(
-                1, "张", null, null, null, 0L, 10)).thenReturn(List.of(row));
+        when(unsubmittedMapper.selectRoleIds(1)).thenReturn(List.of(1));
+        when(unsubmittedMapper.selectPageByRole(
+                1, 1, "张", null, null, null, 0L, 10)).thenReturn(List.of(20L));
+        when(unsubmittedMapper.countByRole(
+                1, 1, "张", null, null, null)).thenReturn(1L);
         QuestionnaireBriefDTO brief = new QuestionnaireBriefDTO();
         brief.setId(1);
         brief.setName("小学学生问卷");

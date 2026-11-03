@@ -1,6 +1,5 @@
 package com.guizhou.survey.exam.mapper;
 
-import com.guizhou.survey.exam.mapper.model.UnsubmittedAnswerRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -12,7 +11,9 @@ import java.util.List;
 @Mapper
 public interface UnsubmittedAnswerMapper {
 
-    List<UnsubmittedAnswerRow> selectPage(
+    List<Integer> selectRoleIds(@Param("questionnaireId") Integer questionnaireId);
+
+    List<Long> selectPage(
             @Param("questionnaireId") Integer questionnaireId,
             @Param("realName") String realName,
             @Param("city") String city,
@@ -27,4 +28,50 @@ public interface UnsubmittedAnswerMapper {
             @Param("city") String city,
             @Param("county") String county,
             @Param("schoolName") String schoolName);
+
+    List<Long> selectPageByRole(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("roleId") Integer roleId,
+            @Param("realName") String realName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("schoolName") String schoolName,
+            @Param("offset") long offset,
+            @Param("limit") int limit);
+
+    long countByRole(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("roleId") Integer roleId,
+            @Param("realName") String realName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("schoolName") String schoolName);
+
+    List<Long> selectPageByRoleIdRange(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("roleId") Integer roleId,
+            @Param("realName") String realName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("schoolName") String schoolName,
+            @Param("fromInclusive") long fromInclusive,
+            @Param("toExclusive") Long toExclusive,
+            @Param("offset") long offset,
+            @Param("limit") int limit);
+
+    long countCandidatesByRole(@Param("roleId") Integer roleId);
+
+    Long selectCandidateIdAtOffset(
+            @Param("roleId") Integer roleId,
+            @Param("offset") long offset);
+
+    long countByRoleIdRange(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("roleId") Integer roleId,
+            @Param("realName") String realName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("schoolName") String schoolName,
+            @Param("fromInclusive") long fromInclusive,
+            @Param("toExclusive") Long toExclusive);
 }

@@ -3,18 +3,7 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper">
 
-  <resultMap id="UnsubmittedAnswerRowMap"
-             type="com.guizhou.survey.exam.mapper.model.UnsubmittedAnswerRow">
-    <id column="user_id" property="userId"/>
-    <result column="total_rows" property="totalRows"/>
-  </resultMap>
-
-  <sql id="UnsubmittedFilter">
-    FROM survey_auth.exam_user AS u
-    JOIN survey_auth.exam_role_questionnaire AS m
-      ON m.role_id = u.role_id
-     AND m.questionnaire_id = #{questionnaireId}
-    WHERE u.status = 1
+  <sql id="ProfileFilters">
     <if test="realName != null and realName != ''">
       AND u.real_name LIKE CONCAT(#{realName}, '%')
     </if>
@@ -27,25 +16,102 @@
     <if test="schoolName != null and schoolName != ''">
       AND u.school_name LIKE CONCAT(#{schoolName}, '%')
     </if>
+  </sql>
+
+  <sql id="NotSubmitted">
     AND NOT EXISTS (
       SELECT 1
-      FROM answer AS a
+      FROM survey_exam.answer AS a FORCE INDEX(idx_questionnaire_user)
       WHERE a.questionnaire_id = #{questionnaireId}
         AND a.user_id = u.id
     )
   </sql>
 
-  <select id="selectPage" resultMap="UnsubmittedAnswerRowMap">
-    SELECT u.id AS user_id,
-           COUNT(*) OVER() AS total_rows
-    <include refid="UnsubmittedFilter"/>
+  <sql id="SingleRoleFilter">
+    FROM survey_auth.exam_user AS u
+    WHERE u.role_id = #{roleId}
+      AND u.status = 1
+    <include refid="ProfileFilters"/>
+    <include refid="NotSubmitted"/>
+  </sql>
+
+  <select id="selectRoleIds" resultType="java.lang.Integer">
+    SELECT m.role_id
+    FROM survey_auth.exam_role_questionnaire AS m
+    WHERE m.questionnaire_id = #{questionnaireId}
+    ORDER BY m.role_id
+  </select>
+
+  <select id="selectPage" resultType="java.lang.Long">
+    SELECT u.id
+    FROM survey_auth.exam_user AS u
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
+    WHERE u.status = 1
+    <include refid="ProfileFilters"/>
+    <include refid="NotSubmitted"/>
     ORDER BY u.id
     LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="selectCount" resultType="long">
     SELECT COUNT(*)
-    <include refid="UnsubmittedFilter"/>
+    FROM survey_auth.exam_user AS u
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
+    WHERE u.status = 1
+    <include refid="ProfileFilters"/>
+    <include refid="NotSubmitted"/>
+  </select>
+
+  <select id="selectPageByRole" resultType="java.lang.Long">
+    SELECT u.id
+    <include refid="SingleRoleFilter"/>
+    ORDER BY u.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="selectPageByRoleIdRange" resultType="java.lang.Long">
+    SELECT u.id
+    <include refid="SingleRoleFilter"/>
+      AND u.id &gt;= #{fromInclusive}
+    <if test="toExclusive != null">
+      AND u.id &lt; #{toExclusive}
+    </if>
+    ORDER BY u.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countByRole" resultType="long">
+    SELECT COUNT(*)
+    <include refid="SingleRoleFilter"/>
+  </select>
+
+  <select id="countCandidatesByRole" resultType="long">
+    SELECT COUNT(*)
+    FROM survey_auth.exam_user AS u
+    WHERE u.role_id = #{roleId}
+      AND u.status = 1
+  </select>
+
+  <select id="selectCandidateIdAtOffset" resultType="java.lang.Long">
+    SELECT u.id
+    FROM survey_auth.exam_user AS u
+    WHERE u.role_id = #{roleId}
+      AND u.status = 1
+    ORDER BY u.id
+    LIMIT 1 OFFSET #{offset}
+  </select>
+
+  <select id="countByRoleIdRange" resultType="long">
+    SELECT COUNT(*)
+    <include refid="SingleRoleFilter"/>
+      AND u.id &gt;= #{fromInclusive}
+    <if test="toExclusive != null">
+      AND u.id &lt; #{toExclusive}
+    </if>
   </select>
 
 </mapper>

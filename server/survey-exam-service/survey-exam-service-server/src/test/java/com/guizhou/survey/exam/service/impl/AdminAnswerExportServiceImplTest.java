@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.task.SyncTaskExecutor;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -61,7 +62,8 @@ class AdminAnswerExportServiceImplTest {
     void setUp() {
         service = new AdminAnswerExportServiceImpl(answerMapper,
                 new AdminAnswerQuerySupport(
-                        answerMapper, unsubmittedAnswerMapper, authUserClient, questionClient),
+                        answerMapper, unsubmittedAnswerMapper, authUserClient, questionClient,
+                        new SyncTaskExecutor()),
                 questionClient,
                 new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());

@@ -57,10 +57,12 @@
 | `GET /answer/page` 最后一页 | 成功 | 2076～2446 |
 | `GET /answer/page?questionnaireId=1` | 成功 | 709 |
 | `GET /answer/{id}` | 成功 | 36 |
-| `GET /answer/unsubmitted` 首页 | 成功 | 5335 |
-| `GET /answer/unsubmitted` 第 45001 页 | 成功 | 3642 |
-| `GET /answer/unsubmitted` 最后一页 | 成功 | 3737 |
-| `GET /answer/unsubmitted` 贵阳市筛选 | 成功 | 873 |
+| `GET /answer/unsubmitted` 首页 | 成功 | 1900（首次 3082） |
+| `GET /answer/unsubmitted` 第 45001 页 | 成功 | 1877 |
+| `GET /answer/unsubmitted` 最后一页 | 成功 | 2215 |
+| `GET /answer/unsubmitted` 超界页，自动回末页 | 成功 | 2134 |
+| `GET /answer/unsubmitted` 贵阳市筛选 | 成功 | 860 |
+| `GET /answer/unsubmitted` 姓名“张”筛选 | 成功 | 562 |
 | `POST /answer/export/tasks` | 任务创建成功 | 86 |
 | `GET /answer/export/tasks/{id}` | 运行中/已完成 | 10～30 |
 | `GET /answer/export/download` | ZIP 下载成功 | 10～22 |
@@ -109,10 +111,14 @@
 
 - 原实现每个请求都从第一条用户开始做完整差集，并按 1000 人反复查询答卷；
   单问卷首屏在首次加载阶段约 5～7 秒，多问卷会直接超过 15 秒。
-- 现在分页只接受一份问卷，使用一次只读跨 schema 反连接实时查询当前页和总数。
+- 现在分页只接受一份问卷。先解析问卷对应角色；单角色时直接沿
+  `(role_id,status,id)` 读取，不再先 JOIN 映射再对整个未答结果做临时表排序。
+- 页面查询和精确计数并行；全局计数按角色实际 ID 分位数拆成四个互不重叠范围，
+  深页利用这些实时范围定位到最多约四分之一候选名单内，不再从第一条用户开始扫描。
 - 不再生成 Redis 差集索引，前端不会显示“正在生成索引”，新答卷提交后立即按最新数据计算。
-- q1 实测未答卷总数 900214，首页 5.3 秒、第 45001 页 3.6 秒、最后一页 3.7 秒；
-  贵阳市筛选首页 0.9 秒，均低于网关 20 秒响应限制。
+- q1 实测未答卷总数 900214，预热后首页约 1.9 秒、第 45001 页约 1.9 秒、
+  最后一页约 2.2 秒；超界页约 2.1 秒并正确回到末页。
+- 贵阳市筛选约 0.86 秒，姓名“张”筛选约 0.56 秒。
 
 ### auth 内部取数
 

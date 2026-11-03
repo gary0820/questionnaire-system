@@ -28,7 +28,10 @@
 --   最后一页 2.08～2.45 秒，只筛问卷 1 时的首页约 0.71 秒。
 --   导出改为异步任务和 (create_time,id) 键集游标，不再递增 OFFSET。
 --   未答卷页只允许单问卷，直接只读跨 schema 反连接 exam_user / role mapping / answer，
---   实时计算 COUNT(*) OVER() 和当前页；不生成 Redis 差集索引，不要求前端轮询。
+--   先解析问卷对应的角色，单角色时直接沿 (role_id,status,id) 扫描，避免映射 JOIN
+--   后的临时表排序和 COUNT(*) OVER() 缓冲；页面查询与精确计数并行。
+--   全局计数按角色实际 ID 分位数拆成四段并行，深页再定位到包含目标偏移的 ID 区间。
+--   不生成 Redis 差集索引，不要求前端轮询，新增答卷仍在下一次请求实时生效。
 --   auth 内部按问卷取人时必须保留 id > 0 的范围条件；缺失 afterId 时 MySQL 会
 --   退化为千万行全表扫描并排序（约 2.5 秒），补齐后走 idx_user_id_real_name。
 -- ============================================================================
@@ -294,7 +297,82 @@ WHERE questionnaire_id = 10
   );
 
 -- ============================================================================
--- 7. 导出：已答卷涉及哪些问卷
+-- 7. 未答卷：单角色实时分页
+-- 来源：UnsubmittedAnswerMapper.xml
+--
+-- 先查询问卷对应角色；当前 14 份问卷均只对应一个角色。
+-- ============================================================================
+
+SELECT role_id
+FROM survey_auth.exam_role_questionnaire
+WHERE questionnaire_id = 1
+ORDER BY role_id;
+
+-- 候选人数用于生成实际 ID 分位边界，不是未答卷总数。
+EXPLAIN ANALYZE
+SELECT COUNT(*)
+FROM survey_auth.exam_user AS u
+WHERE u.role_id = 1
+  AND u.status = 1;
+
+-- 在 (role_id,status,id) 覆盖索引上直接取分位边界。
+EXPLAIN ANALYZE
+SELECT u.id
+FROM survey_auth.exam_user AS u
+WHERE u.role_id = 1
+  AND u.status = 1
+ORDER BY u.id
+LIMIT 1 OFFSET 725001;
+
+-- 首页直接按 id 顺序读取，反连接命中 idx_questionnaire_user；
+-- 不再产生 COUNT(*) OVER() 临时表，也不做 90 万行全局排序。
+EXPLAIN ANALYZE
+SELECT u.id
+FROM survey_auth.exam_user AS u
+WHERE u.role_id = 1
+  AND u.status = 1
+  AND NOT EXISTS (
+    SELECT 1
+    FROM survey_exam.answer AS a FORCE INDEX(idx_questionnaire_user)
+    WHERE a.questionnaire_id = 1
+      AND a.user_id = u.id
+  )
+ORDER BY u.id
+LIMIT 10 OFFSET 0;
+
+-- 深页按四段 ID 范围分别精确计数，再在命中范围内使用小的区内 OFFSET。
+EXPLAIN ANALYZE
+SELECT COUNT(*)
+FROM survey_auth.exam_user AS u
+WHERE u.role_id = 1
+  AND u.status = 1
+  AND u.id >= 1000000000002499926
+  AND u.id < 1000000000004999926
+  AND NOT EXISTS (
+    SELECT 1
+    FROM survey_exam.answer AS a FORCE INDEX(idx_questionnaire_user)
+    WHERE a.questionnaire_id = 1
+      AND a.user_id = u.id
+  );
+
+EXPLAIN ANALYZE
+SELECT u.id
+FROM survey_auth.exam_user AS u
+WHERE u.role_id = 1
+  AND u.status = 1
+  AND u.id >= 1000000000004999926
+  AND u.id < 1000000000007499926
+  AND NOT EXISTS (
+    SELECT 1
+    FROM survey_exam.answer AS a FORCE INDEX(idx_questionnaire_user)
+    WHERE a.questionnaire_id = 1
+      AND a.user_id = u.id
+  )
+ORDER BY u.id
+LIMIT 10 OFFSET 50000;
+
+-- ============================================================================
+-- 8. 导出：已答卷涉及哪些问卷
 -- 来源：AdminAnswerExportServiceImpl.submittedQuestionnaireIds
 --
 -- 查完整列表时走这条；已知 questionnaireId 时该 SQL 不执行。
@@ -317,7 +395,7 @@ WHERE user_id IN (
 GROUP BY questionnaire_id;
 
 -- ============================================================================
--- 8. 导出：按问卷使用键集游标读取已答卷
+-- 9. 导出：按问卷使用键集游标读取已答卷
 -- 来源：AdminAnswerExportServiceImpl.writeSubmittedWorkbook
 --
 -- 异步任务冻结 cutoff，之后按 (create_time,id) 向前翻页，永远不出现递增 OFFSET。
@@ -366,7 +444,7 @@ ORDER BY
 LIMIT 500;
 
 -- ============================================================================
--- 9. 参与人数统计：整卷，不按地区筛用户
+-- 10. 参与人数统计：整卷，不按地区筛用户
 -- 来源：AnswerReportMapper.xml selectParticipants
 --
 -- 参数 userIds=null 时执行这条。
@@ -391,7 +469,7 @@ FROM (
 ) AS t;
 
 -- ============================================================================
--- 10. 参与人数统计：按地区筛出的 userIds
+-- 11. 参与人数统计：按地区筛出的 userIds
 -- 来源：AnswerReportMapper.xml selectParticipants
 --
 -- auth 每 1000 个 userId 调一次。这里示例 3 个。
@@ -421,7 +499,7 @@ FROM (
 ) AS t;
 
 -- ============================================================================
--- 11. 已答卷用户 ID 去重列表
+-- 12. 已答卷用户 ID 去重列表
 -- 来源：AnswerReportMapper.xml selectSubmittedUserIdsPage
 --
 -- countByCity/countByCounty 从 user_id=0 开始执行键集分页，再把本页批量交给
@@ -443,7 +521,7 @@ ORDER BY a.user_id
 LIMIT 5000;
 
 -- ============================================================================
--- 12. 提交趋势：按小时
+-- 13. 提交趋势：按小时
 -- 来源：AnswerReportMapper.xml selectTrendByHour
 -- ============================================================================
 
@@ -481,7 +559,7 @@ GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00')
 ORDER BY MIN(a.create_time);
 
 -- ============================================================================
--- 13. 提交趋势：按天
+-- 14. 提交趋势：按天
 -- 来源：AnswerReportMapper.xml selectTrendByDay
 -- ============================================================================
 
@@ -519,7 +597,7 @@ GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d')
 ORDER BY MIN(a.create_time);
 
 -- ============================================================================
--- 14. exam 调 auth 的用户 SQL
+-- 15. exam 调 auth 的用户 SQL
 -- ============================================================================
 
 -- 本文件只包含 exam 本地 answer 表的 SQL。

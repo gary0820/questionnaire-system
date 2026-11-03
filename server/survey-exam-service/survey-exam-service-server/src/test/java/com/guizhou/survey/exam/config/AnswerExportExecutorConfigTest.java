@@ -42,4 +42,20 @@ class AnswerExportExecutorConfigTest {
             executor.shutdown();
         }
     }
+
+    @Test
+    void unsubmittedQueryExecutorUsesBoundedSixThreadPool() {
+        AnswerExportExecutorConfig config = new AnswerExportExecutorConfig();
+        ThreadPoolTaskExecutor executor = config.unsubmittedQueryExecutor();
+
+        try {
+            assertEquals(6, executor.getCorePoolSize());
+            assertEquals(6, executor.getMaxPoolSize());
+            assertEquals(32, executor.getThreadPoolExecutor().getQueue().remainingCapacity());
+            assertEquals(ThreadPoolExecutor.CallerRunsPolicy.class,
+                    executor.getThreadPoolExecutor().getRejectedExecutionHandler().getClass());
+        } finally {
+            executor.shutdown();
+        }
+    }
 }
