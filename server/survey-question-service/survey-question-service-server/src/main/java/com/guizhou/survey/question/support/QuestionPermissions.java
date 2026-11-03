@@ -2,6 +2,7 @@ package com.guizhou.survey.question.support;
 
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
+import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 
@@ -22,6 +23,20 @@ public final class QuestionPermissions {
     public static void requireAdmin() {
         if (!Roles.ADMIN.equals(UserContext.require().getRole())) {
             throw new BizException(ResultCode.FORBIDDEN, "仅管理员可执行此操作");
+        }
+    }
+
+    /** 学生取题以可信会话中auth校验并写入的选卷结果为准，不能只相信查询参数。 */
+    public static void requireSelectedQuestionnaire(Integer questionnaireId) {
+        LoginUser user = UserContext.require();
+        if (!Roles.EXAMINEE.equals(user.getRole())) {
+            throw new BizException(ResultCode.FORBIDDEN, "仅答卷账号可以读取答题题库");
+        }
+        if (user.getQuestionnaireId() == null) {
+            throw new BizException(ResultCode.BIZ_ERROR, "请先选择问卷");
+        }
+        if (!user.getQuestionnaireId().equals(questionnaireId)) {
+            throw new BizException(ResultCode.FORBIDDEN, "只能读取当前已选问卷");
         }
     }
 }

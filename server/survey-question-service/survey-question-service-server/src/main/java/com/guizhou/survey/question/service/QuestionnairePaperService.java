@@ -1,6 +1,7 @@
 package com.guizhou.survey.question.service;
 
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
+import com.guizhou.survey.question.api.vo.QuestionPaperVO;
 
 /** 问卷发布、整卷读取及提交后快照刷新。@author question @since 2026-10-31 */
 public interface QuestionnairePaperService {
@@ -10,6 +11,8 @@ public interface QuestionnairePaperService {
     QuestionnairePaperDTO getPaper(Integer id);
     /** 内部读取已发布整卷，缓存命中不查库，缺失时受控回源。 */
     QuestionnairePaperDTO getPublished(Integer id);
+    /** 学生端读取会话中已选的已发布整卷，权限校验先于缓存/数据库访问。 */
+    QuestionPaperVO getForExaminee(Integer questionnaireId);
     /** 变更提交后在独立事务中刷新最新已发布快照。 */
     void refresh(Integer id);
 }

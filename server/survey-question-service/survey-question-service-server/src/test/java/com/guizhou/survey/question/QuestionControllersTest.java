@@ -10,8 +10,10 @@ import com.guizhou.survey.common.web.GlobalExceptionHandler;
 import com.guizhou.survey.common.web.InnerAuthInterceptor;
 import com.guizhou.survey.question.api.dto.QuestionOptionDTO;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
+import com.guizhou.survey.question.component.QuestionMapping;
 import com.guizhou.survey.question.controller.InnerQuestionnaireController;
 import com.guizhou.survey.question.controller.QuestionController;
+import com.guizhou.survey.question.controller.QuestionPaperController;
 import com.guizhou.survey.question.controller.QuestionRuleController;
 import com.guizhou.survey.question.controller.QuestionnaireController;
 import com.guizhou.survey.question.service.QuestionRuleService;
@@ -68,7 +70,7 @@ class QuestionControllersTest {
         validator.afterPropertiesSet();
         mvc = MockMvcBuilders.standaloneSetup(new QuestionnaireController(questionnaires, papers),
                         new QuestionController(questions), new QuestionRuleController(rules),
-                        new InnerQuestionnaireController(questionnaires, papers))
+                        new InnerQuestionnaireController(questionnaires, papers), new QuestionPaperController(papers))
                 .setControllerAdvice(new QuestionRequestExceptionHandler(), new GlobalExceptionHandler())
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
                 .setValidator(validator)
@@ -78,7 +80,7 @@ class QuestionControllersTest {
     }
 
     @Test
-    void bindsAllSixteenCoreRoutes() throws Exception {
+    void bindsAllSeventeenCoreRoutes() throws Exception {
         when(questionnaires.list()).thenReturn(List.of());
         when(questions.list(1001)).thenReturn(List.of());
         when(rules.list(1001)).thenReturn(List.of());
@@ -88,6 +90,7 @@ class QuestionControllersTest {
         when(questionnaires.names(List.of(1001))).thenReturn(List.of());
         when(papers.getPublished(1001)).thenReturn(fixture);
         when(papers.getPaper(1001)).thenReturn(fixture);
+        when(papers.getForExaminee(1001)).thenReturn(new QuestionMapping(mapper).toPaperVO(fixture));
         String create = "{\"name\":\"测试卷\",\"allowMultiple\":1,\"sortNo\":0}";
         String update = "{\"name\":\"测试卷\",\"allowMultiple\":1,\"sortNo\":0,\"status\":0}";
         String question = mapper.writeValueAsString(
@@ -102,6 +105,7 @@ class QuestionControllersTest {
                 delete("/api/question/100101"), get("/api/rule/list?questionnaireId=1001"),
                 post("/api/rule").content(rule), put("/api/rule/200101").content(rule),
                 delete("/api/rule/200101"),
+                get("/api/question/paper?questionnaireId=1001"),
                 post("/inner/questionnaire/names").content("[1001]").header(AuthHeaders.INTERNAL_CALLER, "auth")
                         .header(AuthHeaders.INTERNAL_TOKEN, "test-auth"),
                 get("/inner/questionnaire/1001/paper").header(AuthHeaders.INTERNAL_CALLER, "exam")

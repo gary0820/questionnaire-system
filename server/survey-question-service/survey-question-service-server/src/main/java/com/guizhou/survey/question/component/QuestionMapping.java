@@ -9,6 +9,8 @@ import com.guizhou.survey.question.api.dto.QuestionDTO;
 import com.guizhou.survey.question.api.dto.QuestionMatrixDTO;
 import com.guizhou.survey.question.api.dto.QuestionOptionDTO;
 import com.guizhou.survey.question.api.dto.QuestionRuleDTO;
+import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
+import com.guizhou.survey.question.api.vo.QuestionPaperVO;
 import com.guizhou.survey.question.api.vo.QuestionRuleVO;
 import com.guizhou.survey.question.api.vo.QuestionVO;
 import com.guizhou.survey.question.entity.Question;
@@ -50,7 +52,11 @@ public class QuestionMapping {
 
     /** 管理端输出与题库定义形状一致，但不混用Entity。 */
     public QuestionVO toVO(Question question) {
-        QuestionDTO dto = toDTO(question);
+        return toVO(toDTO(question));
+    }
+
+    /** 复用题目展示字段，不修改来自共享发布快照的定义。 */
+    public QuestionVO toVO(QuestionDTO dto) {
         return QuestionVO.builder().id(dto.getId()).questionnaireId(dto.getQuestionnaireId())
                 .orderNo(dto.getOrderNo()).qNo(dto.getQNo()).section(dto.getSection()).title(dto.getTitle())
                 .qType(dto.getQType()).required(dto.getRequired()).scoreType(dto.getScoreType())
@@ -72,6 +78,17 @@ public class QuestionMapping {
     public QuestionRuleVO toVO(QuestionRule rule) {
         return new QuestionRuleVO(rule.getId(), rule.getSourceQuestionId(), rule.getTriggerValue(),
                 rule.getTargetQuestionId(), rule.getAction());
+    }
+
+    /** 仅公开入口适配嵌套问卷信息和布尔提交策略；内部DTO及Redis缓存结构保持不变。 */
+    public QuestionPaperVO toPaperVO(QuestionnairePaperDTO paper) {
+        var questionnaire = new QuestionPaperVO.QuestionnaireInfo(paper.getId(), paper.getName(),
+                Integer.valueOf(1).equals(paper.getAllowMultiple()), paper.getStatus(), paper.getSortNo());
+        List<QuestionVO> questions = paper.getQuestions().stream().map(this::toVO).toList();
+        List<QuestionRuleVO> rules = paper.getRules().stream().map(rule -> new QuestionRuleVO(rule.getId(),
+                rule.getSourceQuestionId(), rule.getTriggerValue(), rule.getTargetQuestionId(), rule.getAction()))
+                .toList();
+        return new QuestionPaperVO(questionnaire, questions, rules);
     }
 
     /** 将确定类型配置写入JSON列，null保留为SQL NULL。 */

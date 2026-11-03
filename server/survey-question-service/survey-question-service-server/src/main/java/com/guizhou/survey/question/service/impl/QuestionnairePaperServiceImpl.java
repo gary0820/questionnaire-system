@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
+import com.guizhou.survey.question.api.vo.QuestionPaperVO;
 import com.guizhou.survey.question.component.QuestionDefinitionValidator;
 import com.guizhou.survey.question.component.QuestionMapping;
 import com.guizhou.survey.question.component.QuestionnaireCache;
@@ -148,6 +149,13 @@ public class QuestionnairePaperServiceImpl implements QuestionnairePaperService 
                 loadPermits.release();
             }
         }
+    }
+
+    /** 先校验会话身份和已选卷，再复用已发布缓存读取，不访问允许草稿/归档的当前定义入口。 */
+    @Override
+    public QuestionPaperVO getForExaminee(Integer questionnaireId) {
+        QuestionPermissions.requireSelectedQuestionnaire(questionnaireId);
+        return mapping.toPaperVO(getPublished(questionnaireId));
     }
 
     /** 提交后开启新事务并重新锁行，旧事件也只能缓存最新已提交状态，不能覆盖新发布。 */

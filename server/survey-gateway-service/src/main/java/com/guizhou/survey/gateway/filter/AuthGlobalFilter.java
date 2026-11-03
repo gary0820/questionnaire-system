@@ -38,7 +38,7 @@ import java.util.Set;
  *   <li>放行白名单：两端登录、登出、登录页问卷选项、CORS 预检</li>
  *   <li>验签与过期（纯 CPU，不碰 Redis）</li>
  *   <li>查 Redis 会话：既做吊销检查，又顺便把身份取回来</li>
- *   <li>端隔离：答卷者的 token 只对 /api/exam/** 有效</li>
+ *   <li>端隔离：答卷者只可访问 /api/exam/** 和精确的 GET /api/question/paper</li>
  *   <li>把身份塞进 X-User-Info 头往下一跳传</li>
  * </ol>
  *
@@ -133,7 +133,9 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
                     }
 
                     // ③ 端隔离：少了这一条，学生拿着自己的 token 就能试打后台接口（比如 /api/user/page）
-                    if (Roles.EXAMINEE.equals(user.getRole()) && !path.startsWith("/api/exam/")) {
+                    boolean studentPaper = HttpMethod.GET.equals(request.getMethod())
+                            && "/api/question/paper".equals(path);
+                    if (Roles.EXAMINEE.equals(user.getRole()) && !path.startsWith("/api/exam/") && !studentPaper) {
                         return reject(cleanExchange, ResultCode.FORBIDDEN, "该账号只能用于答卷，不能访问管理端");
                     }
 

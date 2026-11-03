@@ -9,11 +9,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.data.redis.core.ReactiveValueOperations;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
@@ -21,6 +24,7 @@ import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -32,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -203,5 +208,92 @@ class AuthGlobalFilterTest {
         assertNotNull(body);
         assertTrue(body.contains("\"code\":401"), body);
         assertNull(forwarded.get(), "被吊销的会话不该被转发");
+    }
+
+    @Test
+    void examineeCanGetExactStudentPaperPathWithSessionIdentityNotForgedHeader() throws Exception {
+        LoginUser examinee = user("examinee");
+        examinee.setQuestionnaireId(1001);
+        String token = tokenOf(examinee);
+        stubSession(token, examinee);
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/question/paper?questionnaireId=1001")
+                        .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token)
+                        .header(AuthHeaders.USER_INFO, Base64.getEncoder().encodeToString(
+                                objectMapper.writeValueAsBytes(user("admin"))))
+                        .header(AuthHeaders.INTERNAL_TOKEN, "forged-internal-token")
+                        .build());
+        filter.filter(exchange, chain).block();
+        assertNotNull(forwarded.get());
+        var headers = forwarded.get().getRequest().getHeaders();
+        LoginUser actual = objectMapper.readValue(Base64.getDecoder().decode(
+                headers.getFirst(AuthHeaders.USER_INFO)), LoginUser.class);
+        assertEquals("examinee", actual.getRole());
+        assertEquals(1001, actual.getQuestionnaireId());
+        assertNull(headers.getFirst(AuthHeaders.INTERNAL_TOKEN));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/question/list", "/api/questionnaire/list", "/api/rule/list",
+            "/api/question/paper/", "/api/question/paper/other", "/api/question/paperx",
+            "/inner/questionnaires/1001/questions"})
+    void studentPaperExceptionDoesNotOpenOtherQuestionOrInternalPaths(String path) throws Exception {
+        LoginUser examinee = user("examinee");
+        String token = tokenOf(examinee);
+        stubSession(token, examinee);
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path)
+                .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token).build());
+        filter.filter(exchange, chain).block();
+        assertTrue(exchange.getResponse().getBodyAsString().block().contains("\"code\":403"));
+        assertNull(forwarded.get());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"POST", "PUT", "DELETE", "PATCH", "HEAD"})
+    void onlyGetMethodIsAllowedForStudentPaperException(String method) throws Exception {
+        LoginUser examinee = user("examinee");
+        String token = tokenOf(examinee);
+        stubSession(token, examinee);
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .method(HttpMethod.valueOf(method), URI.create("/api/question/paper?questionnaireId=1001"))
+                .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token).build());
+        filter.filter(exchange, chain).block();
+        assertTrue(exchange.getResponse().getBodyAsString().block().contains("\"code\":403"));
+        assertNull(forwarded.get());
+    }
+
+    @Test
+    void studentPaperIsNotAnAnonymousWhitelistPath() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/api/question/paper?questionnaireId=1001").header(AuthHeaders.USER_INFO, "forged").build());
+        filter.filter(exchange, chain).block();
+        assertTrue(exchange.getResponse().getBodyAsString().block().contains("\"code\":401"));
+        assertNull(forwarded.get());
+        verifyNoInteractions(redis);
+    }
+
+    @Test
+    void invalidJwtCannotUseStudentPaperException() {
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/api/question/paper?questionnaireId=1001")
+                .header(AuthHeaders.AUTHORIZATION, "Bearer not-a-signed-token").build());
+        filter.filter(exchange, chain).block();
+        assertTrue(exchange.getResponse().getBodyAsString().block().contains("\"code\":401"));
+        assertNull(forwarded.get());
+        verifyNoInteractions(redis);
+    }
+
+    @Test
+    void revokedStudentSessionCannotUseStudentPaperException() {
+        LoginUser examinee = user("examinee");
+        String token = tokenOf(examinee);
+        when(redis.opsForValue()).thenReturn(valueOps);
+        when(valueOps.get(RedisKeys.token(token))).thenReturn(Mono.empty());
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/api/question/paper?questionnaireId=1001")
+                .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token).build());
+        filter.filter(exchange, chain).block();
+        assertTrue(exchange.getResponse().getBodyAsString().block().contains("\"code\":401"));
+        assertNull(forwarded.get());
     }
 }
