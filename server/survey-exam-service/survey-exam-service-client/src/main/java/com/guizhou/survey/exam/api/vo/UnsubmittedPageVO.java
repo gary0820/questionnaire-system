@@ -3,7 +3,6 @@ package com.guizhou.survey.exam.api.vo;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import io.swagger.v3.oas.annotations.media.Schema;
-import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -13,15 +12,27 @@ import java.util.List;
  * 管理端未答卷人员分页结果。
  */
 @Data
-@AllArgsConstructor
 @Schema(description = "管理端未答卷人员分页结果")
 public class UnsubmittedPageVO {
 
-    @Schema(description = "未答卷记录总数，一行代表一个用户与问卷组合")
+    @Schema(description = "未答卷总数；索引构建期间为 0，完成后为精确总数")
     private long total;
 
     @Schema(description = "当前页人员，无数据时为空列表")
     private List<Item> rows;
+
+    @Schema(description = "后台是否正在生成或重建未答卷索引")
+    private boolean indexing;
+
+    public UnsubmittedPageVO(long total, List<Item> rows) {
+        this(total, rows, false);
+    }
+
+    public UnsubmittedPageVO(long total, List<Item> rows, boolean indexing) {
+        this.total = total;
+        this.rows = rows;
+        this.indexing = indexing;
+    }
 
     /**
      * 一名应答但尚未交过指定问卷的答卷者；不同问卷会形成不同记录。

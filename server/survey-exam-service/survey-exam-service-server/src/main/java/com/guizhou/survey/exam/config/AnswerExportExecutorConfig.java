@@ -34,6 +34,19 @@ public class AnswerExportExecutorConfig {
         return executor;
     }
 
+    @Bean(name = "unsubmittedIndexExecutor")
+    public ThreadPoolTaskExecutor unsubmittedIndexExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(8);
+        executor.setThreadNamePrefix("unsubmitted-index-");
+        // 索引构建耗时数十秒，队列饱和时直接拒绝，禁止回落到 HTTP 请求线程执行。
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.initialize();
+        return executor;
+    }
+
     @Bean(name = "answerExportHeartbeatScheduler")
     public ThreadPoolTaskScheduler answerExportHeartbeatScheduler() {
         ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();

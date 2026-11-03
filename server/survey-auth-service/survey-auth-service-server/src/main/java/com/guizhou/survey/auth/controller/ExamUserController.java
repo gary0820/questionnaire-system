@@ -305,24 +305,31 @@ public class ExamUserController {
      * SQL 只取主键一列，能走索引，筛完再决定要不要为这几百人去拉档案。
      * 摘要另有 {@code /inner/user/brief}，两个接口配合用。
      *
-     * <p>入参<b>不能为空</b>（全空要报错，不是返回全表）：四个条件都空时筛选条件为零，
+     * <p>入参<b>不能为空</b>（全空要报错，不是返回全表）：五个条件都空时筛选条件为零，
      * 调用方拿到的必然是几十万人，既慢又没人用得上。
      *
      * <p>传了 {@code questionnaireId} 就是「这套卷的应签名单」：只返回 status=1、
      * 且角色在 exam_role_questionnaire 里挂到这套卷的人。report 拿它减掉已交名单
-     * 就是未提交名单，所以此时<b>不设条数上限</b> —— 整卷应签本来就可能是几万人，
-     * 截断或报错都会让报表静默少人。
+     * 就是未提交名单。批量调用应传 afterId + limit 做键集分页；
+     * 不传 limit 时保持旧的全量返回行为。
      */
     @Operation(summary = "按姓名/地区/问卷筛答卷者 id", tags = "答卷者档案（内部接口）",
-            description = "四条件至少填一个（全空报错）；姓名前缀、市/区县精确；"
+            description = "五项条件至少填一个（全空报错）；姓名/学校前缀、市/区县精确；"
                     + "传 questionnaireId 时只返回该卷应签的人（status=1 且角色挂到这套卷）；"
-                    + "返回 id 列表按 id 升序；可用 afterId + limit（最多 5000）键集分页，"
+                    + "返回 id 列表按 id 升序；可用 afterId + limit（最多 50000）键集分页，"
                     + "不传 limit 时保持旧的全量返回行为")
     @Hidden
     @SentinelResource(value = "innerUserIdList", blockHandler = "blockListIds")
     @PostMapping("/inner/user/ids")
     public Result<List<Long>> listIds(@RequestBody ExamUserIdQueryDTO dto) {
         return Result.ok(examUserService.listIdsByCondition(dto));
+    }
+
+    @Operation(summary = "统计某问卷应签人数", tags = "答卷者档案（内部接口）")
+    @Hidden
+    @GetMapping("/inner/user/count")
+    public Result<Long> countByQuestionnaire(@RequestParam("questionnaireId") Integer questionnaireId) {
+        return Result.ok(examUserService.countByQuestionnaire(questionnaireId));
     }
 
     private Result<List<Long>> blockListIds(ExamUserIdQueryDTO dto, BlockException ex) {

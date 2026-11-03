@@ -19,7 +19,7 @@ spring:
             - id: auth-exam-endpoints
               uri: lb://survey-auth-service-server
               predicates:
-                - Path=/api/exam/login,/api/exam/logout,/api/exam/me,/api/exam/questionnaires
+                - Path=/api/exam/login,/api/exam/logout,/api/exam/me,/api/exam/questionnaires,/api/exam/my-questionnaires,/api/exam/questionnaire/**
             - id: auth
               uri: lb://survey-auth-service-server
               predicates:

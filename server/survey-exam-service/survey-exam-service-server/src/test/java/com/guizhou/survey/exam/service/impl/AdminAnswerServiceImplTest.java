@@ -59,7 +59,7 @@ class AdminAnswerServiceImplTest {
         lenient().when(redis.opsForValue()).thenReturn(valueOperations);
         lenient().when(valueOperations.get(anyString())).thenReturn(null);
         service = new AdminAnswerServiceImpl(mapper,
-                new AdminAnswerQuerySupport(mapper, auth, questionClient),
+                new AdminAnswerQuerySupport(mapper, auth, questionClient, redis, new ObjectMapper()),
                 questionClient, new ObjectMapper(), redis);
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
@@ -187,6 +187,7 @@ class AdminAnswerServiceImplTest {
 
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
+        query.setRealName("张");
         UnsubmittedPageVO result = service.pageUnsubmitted(query);
 
         assertEquals(1, result.getTotal());

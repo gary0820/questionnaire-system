@@ -16,6 +16,16 @@ public interface AnswerReportMapper {
             @Param("questionnaireId") Integer questionnaireId,
             @Param("userIds") List<Long> userIds);
 
+    /** 全卷提交行数及首末提交时间，使用问卷+时间索引。 */
+    AnswerParticipantAggregate selectQuestionnaireTimeSummary(
+            @Param("questionnaireId") Integer questionnaireId);
+
+    /** 全卷去重提交人数。 */
+    long selectSubmittedPeople(@Param("questionnaireId") Integer questionnaireId);
+
+    /** 全卷提交次数不少于两次的人数。 */
+    long selectRepeatPeople(@Param("questionnaireId") Integer questionnaireId);
+
     List<Long> selectSubmittedUserIds(@Param("questionnaireId") Integer questionnaireId);
 
     List<Long> selectSubmittedUserIdsPage(

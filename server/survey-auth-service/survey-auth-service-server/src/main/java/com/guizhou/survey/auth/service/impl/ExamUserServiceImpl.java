@@ -138,6 +138,8 @@ public class ExamUserServiceImpl implements ExamUserService {
     private static final long PAGE_ANCHOR_REFRESH_DELAY_MILLIS = 1_800_000L;
     private static final String PAGE_ANCHOR_KEY = "survey:auth:user-page-anchors:v1";
     private static final String PAGE_ANCHOR_LOCK_KEY = "survey:auth:user-page-anchors:builder-lock";
+    private static final String PAGE_ANCHOR_BUILT_AT_KEY =
+            "survey:auth:user-page-anchors:built-at";
     private static final Duration PAGE_ANCHOR_TTL = Duration.ofHours(2);
     private static final Duration PAGE_ANCHOR_LOCK_TTL = Duration.ofMinutes(30);
 
@@ -860,16 +862,21 @@ public class ExamUserServiceImpl implements ExamUserService {
         //    这不是「同一条 SQL 的两种条件」，而是两件事（「按卷找应签」vs「按人找 id」），
         //    所以各写各的、各自演进 —— 也就不存在"两处条件必须一致"的漂移问题。
         //
-        //    ⚠️ 两条都不设条数上限：调用方是 report（内部 /inner/**，Feign 直连不过网关），
-        //    要的是整卷应签全量。截断或超限报错都会让「未提交名单」静默算错，
-        //    而这类错在报表上只表现为"人数少了"，极难发现。
-        //    代价是失去防呆，所以留一条命中条数的日志：报表慢了一眼就能看出是条件太宽。
+        //    大批量调用使用 afterId + limit 做键集分页；不传 limit 时兼容旧的全量调用。
         List<Long> ids = dto.getQuestionnaireId() != null
                 ? examUserMapper.selectIdsByQuestionnaire(dto)
                 : selectIdsByProfile(dto);
         log.info("[内部筛id] questionnaireId={} realName={} city={} county={} → 命中 {} 人",
                 dto.getQuestionnaireId(), dto.getRealName(), dto.getCity(), dto.getCounty(), ids.size());
         return ids;
+    }
+
+    @Override
+    public long countByQuestionnaire(Integer questionnaireId) {
+        if (questionnaireId == null || questionnaireId <= 0) {
+            throw new BizException(ResultCode.BIZ_ERROR, "问卷 ID 必须为正整数");
+        }
+        return examUserMapper.countByQuestionnaire(questionnaireId);
     }
 
     @Override
@@ -912,7 +919,7 @@ public class ExamUserServiceImpl implements ExamUserService {
                         ExamUser::getSchoolName, dto.getSchoolName())
                 .gt(dto.getAfterId() != null, ExamUser::getId, dto.getAfterId())
                 .orderByAsc(ExamUser::getId);
-        // limit 已在 validateIdPage 中收口为最多 5001 的整数，不存在拼接注入。
+        // limit 已在 validateIdPage 中收口为最多 50000 的整数，不存在拼接注入。
         if (dto.getLimit() != null) {
             wrapper.last("LIMIT " + dto.getLimit());
         }
@@ -924,8 +931,8 @@ public class ExamUserServiceImpl implements ExamUserService {
         if (dto.getAfterId() != null && dto.getAfterId() < 0) {
             throw new BizException(ResultCode.BIZ_ERROR, "afterId 不能为负数");
         }
-        if (dto.getLimit() != null && (dto.getLimit() < 1 || dto.getLimit() > 5001)) {
-            throw new BizException(ResultCode.BIZ_ERROR, "limit 必须在 1 到 5001 之间");
+        if (dto.getLimit() != null && (dto.getLimit() < 1 || dto.getLimit() > 50_000)) {
+            throw new BizException(ResultCode.BIZ_ERROR, "limit 必须在 1 到 50000 之间");
         }
     }
 
@@ -989,6 +996,13 @@ public class ExamUserServiceImpl implements ExamUserService {
                 loadStoredPageAnchors();
                 return;
             }
+            String builtAt = redis.opsForValue().get(PAGE_ANCHOR_BUILT_AT_KEY);
+            if (builtAt != null
+                    && System.currentTimeMillis() - Long.parseLong(builtAt)
+                    < PAGE_ANCHOR_REFRESH_DELAY_MILLIS) {
+                loadStoredPageAnchors();
+                return;
+            }
             long total = examUserMapper.countWithRole(new ExamUserPageDTO(), null);
             List<UserPageAnchor> anchors = new ArrayList<>();
             long processed = 0;
@@ -1014,6 +1028,8 @@ public class ExamUserServiceImpl implements ExamUserService {
             }
             redis.opsForValue().set(PAGE_ANCHOR_KEY,
                     objectMapper.writeValueAsString(anchors), PAGE_ANCHOR_TTL);
+            redis.opsForValue().set(PAGE_ANCHOR_BUILT_AT_KEY,
+                    Long.toString(System.currentTimeMillis()), PAGE_ANCHOR_TTL);
             pageAnchors = List.copyOf(anchors);
         } catch (Exception e) {
             log.warn("[名单分页] 后台刷新锚点失败，继续使用旧锚点", e);

@@ -2,6 +2,7 @@ package com.guizhou.survey.exam.support;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
@@ -21,12 +22,23 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -34,6 +46,9 @@ class AdminAnswerQuerySupportTest {
     @Mock private AnswerMapper answerMapper;
     @Mock private AuthUserClient authUserClient;
     @Mock private QuestionClient questionClient;
+    @Mock private StringRedisTemplate redis;
+    @Mock private ValueOperations<String, String> valueOperations;
+    @Mock private ThreadPoolTaskExecutor unsubmittedIndexExecutor;
 
     @BeforeAll
     static void initTableMetadata() {
@@ -80,6 +95,7 @@ class AdminAnswerQuerySupportTest {
 
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
+        query.setRealName("张");
         query.setPage(1);
         query.setSize(1);
 
@@ -91,7 +107,29 @@ class AdminAnswerQuerySupportTest {
         ArgumentCaptor<ExamUserIdQueryDTO> captor = ArgumentCaptor.forClass(ExamUserIdQueryDTO.class);
         org.mockito.Mockito.verify(authUserClient).listIdsByCondition(captor.capture());
         assertEquals(5000, captor.getValue().getLimit());
-        org.junit.jupiter.api.Assertions.assertNull(captor.getValue().getAfterId());
+        assertEquals(0L, captor.getValue().getAfterId());
+    }
+
+    @Test
+    void startsUnsubmittedIndexWithoutScanningUsersInRequestThread() {
+        when(redis.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get("survey:exam:{unsubmitted-1}:meta")).thenReturn(null);
+        when(valueOperations.setIfAbsent(
+                eq("survey:exam:{unsubmitted-1}:build-lock"), eq("1"), eq(Duration.ofMinutes(30))))
+                .thenReturn(true);
+        doNothing().when(unsubmittedIndexExecutor).execute(any(Runnable.class));
+        AdminAnswerQuerySupport support = support();
+        ReflectionTestUtils.setField(
+                support, "unsubmittedIndexExecutor", unsubmittedIndexExecutor);
+
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setQuestionnaireIds(List.of(1));
+        AdminAnswerQuerySupport.UnsubmittedPageResult result = support.unsubmittedPage(query);
+
+        assertTrue(result.indexing());
+        assertEquals(0, result.total());
+        verify(unsubmittedIndexExecutor).execute(any(Runnable.class));
+        verify(authUserClient, never()).listIdsByCondition(any());
     }
 
     @Test
@@ -128,7 +166,8 @@ class AdminAnswerQuerySupportTest {
     }
 
     private AdminAnswerQuerySupport support() {
-        return new AdminAnswerQuerySupport(answerMapper, authUserClient, questionClient);
+        return new AdminAnswerQuerySupport(
+                answerMapper, authUserClient, questionClient, redis, new ObjectMapper());
     }
 
     private static ExamUserIdQueryDTO questionnaireQuery(int questionnaireId) {

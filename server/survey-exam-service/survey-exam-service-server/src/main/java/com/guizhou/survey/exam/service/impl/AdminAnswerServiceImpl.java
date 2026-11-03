@@ -59,6 +59,8 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
     private static final long PAGE_ANCHOR_REFRESH_DELAY_MILLIS = 1_800_000L;
     private static final String PAGE_ANCHOR_KEY_PREFIX = "survey:exam:answer-page-anchors:v1:";
     private static final String PAGE_ANCHOR_LOCK_KEY = "survey:exam:answer-page-anchors:builder-lock";
+    private static final String PAGE_ANCHOR_BUILT_AT_KEY =
+            "survey:exam:answer-page-anchors:built-at";
     private static final Duration PAGE_ANCHOR_TTL = Duration.ofHours(2);
     private static final Duration PAGE_ANCHOR_LOCK_TTL = Duration.ofMinutes(30);
 
@@ -215,6 +217,13 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
                 loadStoredPageAnchors();
                 return;
             }
+            String builtAt = redis.opsForValue().get(PAGE_ANCHOR_BUILT_AT_KEY);
+            if (builtAt != null
+                    && System.currentTimeMillis() - Long.parseLong(builtAt)
+                    < PAGE_ANCHOR_REFRESH_DELAY_MILLIS) {
+                loadStoredPageAnchors();
+                return;
+            }
             long total = answerMapper.selectCount(new LambdaQueryWrapper<>());
             publishPageAnchor("all", total, null);
             List<Integer> questionnaireIds = answerMapper.selectList(new LambdaQueryWrapper<Answer>()
@@ -229,6 +238,8 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
                 publishPageAnchor("q:" + questionnaireId,
                         questionnaireTotal, questionnaireId);
             }
+            redis.opsForValue().set(PAGE_ANCHOR_BUILT_AT_KEY,
+                    Long.toString(System.currentTimeMillis()), PAGE_ANCHOR_TTL);
         } catch (RuntimeException e) {
             log.warn("[答卷分页] 后台刷新锚点失败，继续使用旧锚点", e);
             loadStoredPageAnchors();
@@ -254,6 +265,9 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         AdminAnswerQuerySupport.UnsubmittedPageResult pageResult =
                 querySupport.unsubmittedPage(query);
         long total = pageResult.total();
+        if (pageResult.indexing()) {
+            return new UnsubmittedPageVO(total, List.of(), true);
+        }
         if (total == 0) {
             return new UnsubmittedPageVO(0, List.of());
         }
@@ -287,7 +301,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             return item;
         }).toList();
 
-        return new UnsubmittedPageVO(total, rows);
+        return new UnsubmittedPageVO(total, rows, false);
     }
 
     @Override

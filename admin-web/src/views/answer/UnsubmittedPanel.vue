@@ -34,12 +34,12 @@
     >
       <template #toolbar>
         <div class="unsubmitted__toolbar">
-          <span class="unsubmitted__count">{{ searched ? `共 ${total} 条未答卷记录` : '正在加载全部未答卷记录' }}</span>
+          <span class="unsubmitted__count">{{ indexing ? '正在生成未答卷索引，请稍候…' : searched ? `共 ${total} 条未答卷记录` : '请选择一份问卷后查询' }}</span>
           <el-button
             size="small"
             icon="el-icon-download"
             :loading="exporting"
-            :disabled="!applied || loading"
+            :disabled="!applied || loading || indexing"
             @click="exportUnsubmitted"
           >{{ exportButtonText }}</el-button>
         </div>
@@ -66,8 +66,8 @@
 
 <script>
 /**
- * 未答卷人员：每个“用户 × 问卷”的应签记录减去已交记录。
- * 默认加载全部问卷；筛选只影响查询后的列表和导出。
+ * 未答卷人员：每次选择一份问卷，按“应签用户减去已交用户”展示。
+ * 首次查询由后端异步构建 Redis 索引，本页轮询到可读状态后展示并允许导出。
  */
 import QueryBar from '@/components/base/QueryBar.vue'
 import ProTable from '@/components/base/ProTable.vue'
@@ -96,6 +96,7 @@ export default {
       exporting: false,
       exportPercent: null,
       exportStatus: null,
+      indexing: false,
       searched: false,
       initialized: false,
       page: 1,
@@ -125,18 +126,8 @@ export default {
       return `${row.questionnaireId}:${row.userId}`
     },
 
-    allQuestionnaireIds () {
-      return this.questionnaires.map(item => item.id)
-    },
-
     defaultApplied () {
-      return {
-        questionnaireIds: this.allQuestionnaireIds(),
-        city: '',
-        county: '',
-        realName: '',
-        schoolName: ''
-      }
+      return null
     },
 
     appliedParams () {
@@ -159,13 +150,25 @@ export default {
         const result = await getUnsubmittedPage(params)
         this.rows = Array.isArray(result && result.rows) ? result.rows : []
         this.total = Number(result && result.total) || 0
+        this.indexing = result && result.indexing === true
+        if (this.indexing) {
+          this.searched = false
+          this.scheduleIndexPoll()
+        }
       } catch (error) {
         this.rows = []
         this.total = 0
       } finally {
         this.loading = false
-        this.searched = true
+        if (!this.indexing) this.searched = true
       }
+    },
+
+    scheduleIndexPoll () {
+      if (this._indexTimer) window.clearTimeout(this._indexTimer)
+      this._indexTimer = window.setTimeout(() => {
+        if (this.applied) this.loadPage()
+      }, 2000)
     },
 
     async exportUnsubmitted () {
@@ -209,12 +212,14 @@ export default {
     },
 
     handlePageChange (page) {
+      this.indexing = false
       this.page = page
       this.loadPage()
     },
 
     handlePageSizeChange (pageSize) {
       this.page = 1
+      this.indexing = false
       this.pageSize = pageSize
       this.loadPage()
     },
@@ -224,11 +229,15 @@ export default {
         this.$message.warning('问卷列表尚未加载')
         return
       }
+      if (!this.query.questionnaireId) {
+        this.$message.warning('请选择一份问卷')
+        return
+      }
+      if (this._indexTimer) window.clearTimeout(this._indexTimer)
+      this.indexing = false
       this.page = 1
       this.applied = {
-        questionnaireIds: this.query.questionnaireId
-          ? [this.query.questionnaireId]
-          : this.allQuestionnaireIds(),
+        questionnaireIds: [this.query.questionnaireId],
         city: this.query.city,
         county: this.query.county,
         realName: this.query.realName.trim(),
@@ -239,12 +248,13 @@ export default {
 
     reset () {
       this.query = { questionnaireId: null, city: '', county: '', realName: '', schoolName: '' }
+      if (this._indexTimer) window.clearTimeout(this._indexTimer)
       this.applied = this.defaultApplied()
       this.page = 1
       this.total = 0
       this.rows = []
       this.searched = false
-      this.loadPage()
+      this.indexing = false
     }
   },
 
@@ -254,7 +264,7 @@ export default {
       handler (value) {
         if (value.length && !this.initialized) {
           this.initialized = true
-          this.reset()
+          this.applied = null
         }
       }
     }
@@ -262,6 +272,7 @@ export default {
 
   beforeDestroy () {
     this._exportPolling = false
+    if (this._indexTimer) window.clearTimeout(this._indexTimer)
   }
 }
 </script>

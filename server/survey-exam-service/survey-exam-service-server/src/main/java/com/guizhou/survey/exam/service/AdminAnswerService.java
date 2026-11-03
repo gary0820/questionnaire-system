@@ -22,8 +22,8 @@ public interface AdminAnswerService {
     /**
      * 校验管理员身份后分页查询某套问卷的未答卷人员（应答名单 − 已交过该卷的人）。
      *
-     * @param query 已在接口入口校验的分页参数；问卷与市必填，区县、姓名可选
-     * @return 未答卷总人数与当前页人员，无数据时 rows 为空列表
+     * @param query 已在接口入口校验的分页参数；问卷必填，市、区县、姓名、学校可选
+     * @return 未答卷总人数与当前页人员；索引构建期间 rows 为空且 indexing=true
      */
     UnsubmittedPageVO pageUnsubmitted(UnsubmittedPageRequestDTO query);
 

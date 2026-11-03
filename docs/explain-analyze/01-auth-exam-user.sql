@@ -223,8 +223,8 @@ ORDER BY id ASC;
 -- ============================================================================
 -- 3. exam 调用 auth：/inner/user/ids，带 questionnaireId
 -- 来源：ExamUserMapper.xml selectIdsByQuestionnaire
--- 即使 exam 只传 questionnaireId，下面姓名/市/区县条件也可能按请求动态增加。
--- 这里给完整条件版本；只传 questionnaireId 时删除三个可选条件。
+-- 即使 exam 只传 questionnaireId，下面姓名/市/区县/学校条件也可能按请求动态增加。
+-- 这里给完整条件版本；只传 questionnaireId 时改走后面的强制主键范围扫描分支。
 -- 优化：uk_role_questionnaire 保证角色与问卷最多一条映射，因此不需要 DISTINCT。
 -- 角色覆盖索引把应签用户限定到一个角色范围，并在索引内过滤 real_name。
 -- EXPLAIN ANALYZE 已达到 10~130 ms，但 HTTP 接口仍受返回 ID 数量影响。
@@ -242,15 +242,21 @@ WHERE u.status = 1
   AND u.county = '云岩区'
 ORDER BY u.id;
 
--- exam 生成“整卷应签名单”时通常只传 questionnaireId。
+-- exam 生成“整卷应签名单”时只传 questionnaireId，并始终携带 id 游标。
+-- 0 也是有效游标；不要省略 id > 0，否则 MySQL 会全表扫描并 filesort。
 EXPLAIN ANALYZE
 SELECT u.id
-FROM exam_user AS u
-JOIN exam_role_questionnaire AS m
-  ON m.role_id = u.role_id
- AND m.questionnaire_id = 13
+FROM exam_user AS u FORCE INDEX (idx_user_id_real_name)
 WHERE u.status = 1
-ORDER BY u.id;
+  AND EXISTS (
+    SELECT 1
+    FROM exam_role_questionnaire AS m
+    WHERE m.role_id = u.role_id
+      AND m.questionnaire_id = 1
+  )
+  AND u.id > 0
+ORDER BY u.id
+LIMIT 5000;
 
 -- 只加姓名：
 EXPLAIN ANALYZE
@@ -285,7 +291,7 @@ WHERE u.status = 1
   AND u.county = '云岩区'
 ORDER BY u.id;
 
--- 新增可选的键集分页（afterId + limit，单批最多 5000）：
+-- 新增可选的键集分页（afterId + limit，单批最多 50000）：
 -- 不传 limit 时保持原来全量返回；新调用方应按 nextCursor 循环消费，避免 8 MB 响应。
 EXPLAIN ANALYZE
 SELECT u.id
@@ -294,9 +300,9 @@ JOIN exam_role_questionnaire AS m
   ON m.role_id = u.role_id
  AND m.questionnaire_id = 13
 WHERE u.status = 1
-  AND u.id > 1000000000000000000
+  AND u.id > 0
 ORDER BY u.id
-LIMIT 1000;
+LIMIT 5000;
 
 -- ============================================================================
 -- 4. exam 调用 auth：/inner/user/brief

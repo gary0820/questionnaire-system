@@ -44,6 +44,32 @@
     ) AS t
   </select>
 
+  <select id="selectQuestionnaireTimeSummary" resultMap="participantAggregateMap">
+    SELECT
+      COUNT(*) AS submitted_rows,
+      MIN(a.create_time) AS first_submit_time,
+      MAX(a.create_time) AS last_submit_time
+    FROM answer AS a
+    WHERE a.questionnaire_id = #{questionnaireId}
+  </select>
+
+  <select id="selectSubmittedPeople" resultType="long">
+    SELECT COUNT(DISTINCT a.user_id)
+    FROM answer AS a
+    WHERE a.questionnaire_id = #{questionnaireId}
+  </select>
+
+  <select id="selectRepeatPeople" resultType="long">
+    SELECT COUNT(*)
+    FROM (
+      SELECT a.user_id
+      FROM answer AS a
+      WHERE a.questionnaire_id = #{questionnaireId}
+      GROUP BY a.user_id
+      HAVING COUNT(*) &gt;= 2
+    ) AS repeated
+  </select>
+
   <select id="selectSubmittedUserIds" resultType="java.lang.Long">
     SELECT DISTINCT a.user_id
     FROM answer AS a

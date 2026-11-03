@@ -52,12 +52,16 @@ public interface AuthUserClient {
      * {@link #listByIds(List)} 换成人名/学校。分两步是因为筛的时候只读主键一列最快，
      * 而摘要可能几万行都用不上。
      *
-     * <p>三个条件<b>至少填一个</b>（全空服务端报 BIZ_ERROR，不会返回全表）；
-     * 姓名按前缀匹配、市/区县精确匹配。大批量调用应传 {@code afterId + limit}
-     * 做键集分页（limit 最多 5000）；不传 limit 时仍返回全部，兼容旧调用方。
+     * <p>问卷、姓名、市、区县、学校<b>至少填一个</b>（全空服务端报 BIZ_ERROR，不会返回全表）；
+     * 姓名/学校按前缀匹配，市/区县精确匹配。大批量调用应传 {@code afterId + limit}
+     * 做键集分页（limit 最多 50000）；不传 limit 时仍返回全部，兼容旧调用方。
      */
     @PostMapping("/ids")
     Result<List<Long>> listIdsByCondition(@RequestBody ExamUserIdQueryDTO dto);
+
+    /** 查询某问卷的全部应签人数，口径与 listIdsByCondition 传 questionnaireId 完全一致。 */
+    @GetMapping("/count")
+    Result<Long> countByQuestionnaire(@RequestParam("questionnaireId") Integer questionnaireId);
 
     /**
      * 按 id 批量取档案摘要。

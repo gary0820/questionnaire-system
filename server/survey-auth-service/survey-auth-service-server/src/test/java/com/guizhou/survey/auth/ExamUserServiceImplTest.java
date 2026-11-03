@@ -209,12 +209,12 @@ class ExamUserServiceImplTest {
         // 内部接口也必须收口，不能让调用方一次拉回整张千万级名单。
         ExamUserIdQueryDTO dto = new ExamUserIdQueryDTO();
         dto.setRealName("孙");
-        dto.setLimit(5002);
+        dto.setLimit(50_001);
 
         BizException ex = assertThrows(BizException.class,
                 () -> service.listIdsByCondition(dto));
 
-        assertTrue(ex.getMessage().contains("1 到 5001"));
+        assertTrue(ex.getMessage().contains("1 到 50000"));
         verify(examUserMapper, never()).selectList(any());
     }
 

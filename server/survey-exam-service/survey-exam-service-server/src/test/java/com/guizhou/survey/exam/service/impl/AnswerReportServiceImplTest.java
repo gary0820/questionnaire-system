@@ -48,7 +48,9 @@ class AnswerReportServiceImplTest {
     @Test
     void participantsKeepsRowsAndDeduplicatedPeopleSeparate() {
         AnswerParticipantAggregate aggregate = aggregate(6, 3, 2);
-        when(answerReportMapper.selectParticipants(1, null)).thenReturn(aggregate);
+        when(answerReportMapper.selectQuestionnaireTimeSummary(1)).thenReturn(aggregate);
+        when(answerReportMapper.selectSubmittedPeople(1)).thenReturn(3L);
+        when(answerReportMapper.selectRepeatPeople(1)).thenReturn(2L);
 
         AnswerParticipantsVO result = service.participants(statQuery());
 
@@ -174,7 +176,9 @@ class AnswerReportServiceImplTest {
         AnswerParticipantAggregate empty = aggregate(0, 0, 0);
         empty.setFirstSubmitTime(null);
         empty.setLastSubmitTime(null);
-        when(answerReportMapper.selectParticipants(1, null)).thenReturn(empty);
+        when(answerReportMapper.selectQuestionnaireTimeSummary(1)).thenReturn(empty);
+        when(answerReportMapper.selectSubmittedPeople(1)).thenReturn(0L);
+        when(answerReportMapper.selectRepeatPeople(1)).thenReturn(0L);
         AnswerParticipantsVO result = service.participants(statQuery());
         assertNull(result.getFirstSubmitTime());
         assertNull(result.getLastSubmitTime());

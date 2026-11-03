@@ -148,13 +148,16 @@ public interface ExamUserService {
 
     /**
      * 按姓名/地区/问卷筛出答卷者 id 列表。
-     * <p>四个条件至少填一个（全空抛 {@code BIZ_ERROR}）；姓名模糊、市/区县精确。
+     * <p>问卷、姓名、市、区县、学校至少填一个（全空抛 {@code BIZ_ERROR}）。
      * <p>传了 {@code questionnaireId} 时是「该卷应签名单」，只出 status=1 且角色挂到这套卷的人，
-     * 且<b>不设条数上限</b>（整卷应签本来就可能几万人，截断或报错都会让报表静默少人）。
-     * @param dto 问卷 / 姓名 / 市 / 区县
+     * 批量调用应传 afterId + limit 做键集分页。
+     * @param dto 问卷 / 姓名 / 市 / 区县 / 学校及可选游标
      * @return 命中的答卷者 id，按 id 升序；一个都没命中返回空列表
      */
     List<Long> listIdsByCondition(ExamUserIdQueryDTO dto);
+
+    /** 某问卷的应签人数（status=1 且角色挂到该问卷）。 */
+    long countByQuestionnaire(Integer questionnaireId);
 
     /**
      * 按市/州统计某套卷的应签人数 —— report「各市州提交进度」的分母。

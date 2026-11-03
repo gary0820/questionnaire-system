@@ -55,11 +55,11 @@ public class AnswerReportServiceImpl implements AnswerReportService {
         boolean hasAreaFilter = StringUtils.hasText(query.getCity())
                 || StringUtils.hasText(query.getCounty());
         if (!hasAreaFilter) {
-            AnswerParticipantAggregate aggregate = answerReportMapper.selectParticipants(
-                    query.getQuestionnaireId(), null);
+            AnswerParticipantAggregate aggregate = answerReportMapper.selectQuestionnaireTimeSummary(
+                    query.getQuestionnaireId());
             submittedRows = longValue(aggregate.getSubmittedRows());
-            submittedPeople = longValue(aggregate.getSubmittedPeople());
-            repeatPeople = longValue(aggregate.getRepeatPeople());
+            submittedPeople = answerReportMapper.selectSubmittedPeople(query.getQuestionnaireId());
+            repeatPeople = answerReportMapper.selectRepeatPeople(query.getQuestionnaireId());
             firstSubmitTime = aggregate.getFirstSubmitTime();
             lastSubmitTime = aggregate.getLastSubmitTime();
         } else {

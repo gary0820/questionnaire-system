@@ -1,0 +1,127 @@
+# auth / exam 接口响应时间复核
+
+测试日期：2026-11-03
+
+数据量：`answer=50,000,010`，`exam_user=10,000,019`
+
+环境：本地 MySQL 9.3、Redis 7（6380，单实例模式）、Spring Boot 3.5.3
+
+口径：只读接口重启后连续调用 3 次取中位数；写接口只测参数校验或不存在资源路径；
+表格单位为毫秒。
+
+## auth 服务
+
+| 接口 | 结果 | 响应时间 |
+|---|---|---:|
+| `POST /api/auth/login` | 成功 | 84 |
+| `GET /api/auth/me` | 成功 | 6 |
+| `POST /api/auth/logout` | 成功 | 6 |
+| `POST /api/exam/login` | 成功 | 72 |
+| `GET /api/exam/my-questionnaires` | 成功 | 23 |
+| `POST /api/exam/questionnaire/{id}` | 成功 | 9 |
+| `GET /api/exam/me` | 成功 | 7 |
+| `POST /api/exam/logout` | 成功 | 5 |
+| `GET /api/role/list` | 成功 | 7 |
+| `POST /api/role` | 参数校验路径 | 7 |
+| `PUT /api/role/{id}` | 参数校验路径 | 6 |
+| `GET /api/role/{id}/questionnaires` | 成功 | 8 |
+| `PUT /api/role/{id}/questionnaires` | 不存在角色校验路径 | 10 |
+| `GET /api/user/page` 第 1 页 | 成功 | 10 |
+| `GET /api/user/page` 第 500001 页 | 成功 | 18 |
+| `GET /api/user/page` 最后一页 | 成功 | 15 |
+| `POST /api/user` | 参数校验路径 | 29 |
+| `PUT /api/user/{id}` | 参数校验路径 | 23 |
+| `PUT /api/user/{id}/status` | 不存在账号校验路径 | 20 |
+| `PUT /api/user/{id}/password` | 不存在账号校验路径 | 20 |
+| `POST /api/user/import` | 空批次成功路径 | 9 |
+| `GET /api/user/admin/list` | 成功 | 12 |
+| `POST /api/user/admin` | 参数校验路径 | 10 |
+| `PUT /api/user/admin/{id}` | 参数校验路径 | 8 |
+| `PUT /api/user/admin/{id}/status` | 不存在账号校验路径 | 12 |
+| `PUT /api/user/admin/{id}/password` | 不存在账号校验路径 | 24 |
+| `POST /inner/user/ids`，返回 5000 个 ID | 成功 | 47 |
+| `GET /inner/user/count` | 成功 | 409 |
+| `POST /inner/user/brief`，3 个 ID | 成功 | 4 |
+| `GET /inner/user/count-by-city` | 成功 | 1131 |
+| `GET /inner/user/count-by-county` | 成功 | 1449 |
+
+未执行成功写入的新增、修改、状态切换和密码重置操作，避免污染真实数据；
+上表使用对应参数校验或资源不存在路径完成接口耗时验证。
+
+## exam 服务
+
+| 接口 | 结果 | 响应时间 |
+|---|---|---:|
+| `GET /answer/page` 第 1 页 | 成功 | 25 |
+| `GET /answer/page` 第 2500001 页 | 成功 | 19 |
+| `GET /answer/page` 最后一页 | 成功 | 18 |
+| `GET /answer/page?questionnaireId=1` | 成功 | 20 |
+| `GET /answer/{id}` | 成功 | 36 |
+| `GET /answer/unsubmitted` 首页，已建索引 | 成功 | 39 |
+| `GET /answer/unsubmitted` 中页，已建索引 | 成功 | 28 |
+| `GET /answer/unsubmitted` 最后一页，已建索引 | 成功 | 25 |
+| `GET /answer/unsubmitted` 首次触发生成 | `indexing=true` | 12 |
+| `POST /answer/export/tasks` | 任务创建成功 | 86 |
+| `GET /answer/export/tasks/{id}` | 运行中/已完成 | 10～30 |
+| `GET /answer/export/download` | ZIP 下载成功 | 10～22 |
+| `POST /answer/unsubmitted/export/tasks` | 任务创建成功 | 26 |
+| `GET /answer-spool` | 成功 | 13 |
+| `POST /answer/submit` | 参数校验路径 | 7 |
+| `POST /answer-spool/{id}/redeliver` | 不存在条目校验路径 | 10 |
+| `POST /answer-spool/{id}/dead` | 不存在条目校验路径 | 17 |
+| `GET /inner/answers/participants` | 成功 | 5653 |
+| `GET /inner/answers/count-by-city` | 成功 | 4 |
+| `GET /inner/answers/count-by-county` | 成功 | 2 |
+| `GET /inner/answers/trend&bucket=day` | 成功 | 5197 |
+
+重启后的第一次请求可能受连接池、MySQL 页面缓存和 Redis 连接预热影响，
+例如答卷首页首次为 515 毫秒、内部取 5000 人为 1171 毫秒，随后分别稳定在
+25 毫秒和 25～50 毫秒。后续 P95 应以预热后连续请求为准。
+
+## EXPLAIN ANALYZE 结论
+
+### 答卷分页
+
+- 原查询在中段选择错误索引后需要扫描约 5000 万行并 filesort，实测约 64 秒。
+- 仅改成 ID 两阶段查询后，中段仍需扫描约 2500 万索引项，实测约 4.9～7.8 秒。
+- 使用 Redis 每 10 万行锚点后，真实 `OFFSET` 不超过 10 万，任意页回到 15～30 毫秒。
+- 全局和每份问卷分别维护锚点；重启后 30 分钟内直接复用，不重复全量构建。
+
+### 名单分页
+
+- 原 JOIN 查询每页约 815 毫秒，因为每 5000 行都会扫完该问卷对应角色后再排序。
+- 仅问卷、无资料条件时改为 `FORCE INDEX(idx_user_id_real_name)` + `EXISTS`：
+  5000 行实测从 815 毫秒降至约 30 毫秒。
+- 先取当页 ID，再按最多 200 个 ID 回表，名单首尾页及任意跳页约 7～18 毫秒。
+
+### 未答卷
+
+- 原实现每个请求都从第一条用户开始做完整差集，并按 1000 人反复查询答卷；
+  单问卷首屏在首次加载阶段约 5～7 秒，多问卷会直接超过 15 秒。
+- 现在分页只接受一份问卷。首次访问立即返回 `indexing=true`，后台按 5000 人一批
+  生成 Redis 差集索引；本机 290 万应签用户首次构建约 52 秒。
+- 前端每 2 秒轮询，不保持长请求；索引完成前禁用导出，避免重复触发大任务。
+- 构建完成后，q1 的 900214 条未答卷记录首页、中页和最后一页为 25～39 毫秒。
+- 带姓名、地区、学校筛选且命中不超过 5000 人时走同步小结果集查询。
+
+### auth 内部取数
+
+- 传 `questionnaireId` 但不传 `afterId` 时，MySQL 会改走约 1000 万行全表扫描并排序，
+  `EXPLAIN ANALYZE` 实测约 2.5 秒。
+- 在 SQL 中把缺失游标固定为 `id > 0` 后，强制走 `idx_user_id_real_name` 范围扫描，
+  首批 1000 人约 7 毫秒；每批恢复为 5000 人后，HTTP 中位数约 47 毫秒。
+- 5 万条上限仍由 Service 校验，所有查询均使用参数绑定。
+
+### 报表内部接口
+
+- `participants` 原实现先对 750 万行答卷按用户完整分组，实测超过 60 秒。
+- 拆成“问卷+时间索引统计行数/首末时间、问卷+用户索引统计去重人数、用户分组统计重复人数”
+  三组索引查询后，本次重启后中位数约 5.7 秒。
+- `count-by-city/county` 当前走 Redis 行级增量统计，实测 2～4 毫秒。
+- `trend(day)` 需要对 750 万行按日期聚合，本次实测中位数约 5.2 秒。
+
+## 导出验证
+
+- 已答卷任务创建 86 毫秒，后台生成 4 行并成功下载 4126 字节 ZIP。
+- 未答卷任务创建 26 毫秒，后台生成 1 行并成功下载 3414 字节 ZIP。
+- 任务状态轮询 10～30 毫秒，下载接口 10～22 毫秒；前端不再等待同步大文件响应。

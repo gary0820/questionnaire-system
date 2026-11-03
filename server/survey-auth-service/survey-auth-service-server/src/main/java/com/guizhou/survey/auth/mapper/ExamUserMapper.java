@@ -75,13 +75,15 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
      * 不带问卷的纯单表筛选走 Service 里的 MyBatis-Plus 分支
      * —— 项目规约：单表走 MP，出 JOIN 才写 XML。
      *
-     * <p>⚠️ 不设条数上限：调用方是服务间的 {@code /inner/**}，
-     * 要的是整卷应签全量；截断或超限报错都会让「未提交名单」静默算错。
+     * <p>大批量调用使用 afterId + limit 做键集分页；不传 limit 时保持旧的全量返回行为。
      *
      * @param dto 必须带 questionnaireId（由 Service 保证），其余条件可选
-     * @return id 列表，按 id 升序
+     * @return id 列表，按 id 升序；未传 afterId 时从 0 开始走索引范围扫描
      */
     List<Long> selectIdsByQuestionnaire(@Param("dto") ExamUserIdQueryDTO dto);
+
+    /** 某问卷应签人数，口径与 {@link #selectIdsByQuestionnaire} 一致。 */
+    long countByQuestionnaire(@Param("questionnaireId") Integer questionnaireId);
 
     /**
      * 按市/州统计某套卷的应签人数 —— report 做「各市州提交进度」的分母。

@@ -6,15 +6,17 @@ import lombok.Data;
 /**
  * 按姓名/地区/问卷筛答卷者 id 的入参。
  *
- * <p>四个条件都是可选的，但<b>至少要填一个</b> —— 不加 {@code @AssertTrue} 之类的注解，
+ * <p>问卷、姓名、市、区县、学校都是可选的，但<b>至少要填一个</b> —— 不加
+ * {@code @AssertTrue} 之类的注解，
  * 由 Service 手工判断后抛 {@code BizException}：注解只会给出「参数校验失败」，
- * 而这里需要让人看到的是「请至少填写问卷、姓名、市、区县中的一个条件」。
+ * 而这里需要让人看到的是「请至少填写问卷、姓名、市、区县、学校中的一个条件」。
  *
  * <p>与 {@link ExamUserPageDTO} 的区别：那个是管理员名单页（可全空、带分页、出全字段），
  * 这个只服务于「先按条件筛出 id、再拿 id 去 brief 取摘要」这条内部链路，所以不出摘要。
  */
 @Data
-@Schema(description = "按姓名/地区/问卷筛答卷者 id 的入参（四个条件至少填一个）")
+@Schema(description = "按姓名/地区/学校/问卷筛答卷者 id 的入参"
+        + "（至少填一个条件）")
 public class ExamUserIdQueryDTO {
 
     @Schema(description = "姓名前缀（手输，按开头匹配）", example = "赵")
@@ -48,7 +50,7 @@ public class ExamUserIdQueryDTO {
     @Schema(description = "可选游标：只返回 id 大于该值的记录", example = "1000000000000000000")
     private Long afterId;
 
-    /** 单批最大 5001（多取一条用于判断是否超过管理端 5000 人上限）；为空时不分页。 */
-    @Schema(description = "可选单批条数，最多 5001；为空时不分页", example = "1000")
+    /** 内部流式批大小上限 50000；为空时保持旧的全量返回行为。 */
+    @Schema(description = "可选单批条数，最多 50000；为空时不分页", example = "5000")
     private Integer limit;
 }
