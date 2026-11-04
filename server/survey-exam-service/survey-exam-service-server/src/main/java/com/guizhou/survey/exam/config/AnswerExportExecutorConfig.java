@@ -101,18 +101,38 @@ public class AnswerExportExecutorConfig {
     }
 
     /**
-     * 单个导出任务内部最多并行生成两份问卷 XLSX。
+     * 单个导出任务内部最多并行生成四份问卷 XLSX。
      *
      * <p>与任务级线程池分开：任务级控制“最多几个导出任务”，本线程池控制
-     * “一个任务同时生成几个工作簿”，两层都有界，避免全量导出占满机器。
+     * 全服务同时生成的工作簿数。四路既能利用多核压缩和写盘，又保留足够余量
+     * 给在线查询；两层都有界，避免全量导出占满机器。
      */
     @Bean(name = "answerWorkbookExecutor")
     public ThreadPoolTaskExecutor answerWorkbookExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(2);
-        executor.setMaxPoolSize(2);
+        executor.setCorePoolSize(4);
+        executor.setMaxPoolSize(4);
         executor.setQueueCapacity(64);
         executor.setThreadNamePrefix("answer-workbook-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.initialize();
+        return executor;
+    }
+
+    /**
+     * 已答卷导出补名单资料的短查询线程池。
+     *
+     * <p>名单主键回表按 1000 个用户拆成短查询并行执行；8 路可让 1 万用户
+     * 在一个答案批次内全部并发补齐。独立线程池可以避免工作簿线程等待自己
+     * 提交的子任务而出现死锁，也避免影响在线资料筛选计数。
+     */
+    @Bean(name = "submittedExportUserExecutor")
+    public ThreadPoolTaskExecutor submittedExportUserExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(8);
+        executor.setMaxPoolSize(8);
+        executor.setQueueCapacity(64);
+        executor.setThreadNamePrefix("submitted-export-user-");
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
         executor.initialize();
         return executor;

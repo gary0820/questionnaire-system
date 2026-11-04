@@ -13,7 +13,7 @@ public final class MojibakeRepair {
     }
 
     public static String repair(String value) {
-        if (value == null || value.isBlank() || containsHan(value)) {
+        if (value == null || value.isBlank() || isAscii(value) || containsHan(value)) {
             return value;
         }
         try {
@@ -52,8 +52,29 @@ public final class MojibakeRepair {
     }
 
     private static boolean containsHan(String value) {
-        return value.codePoints().anyMatch(codePoint ->
-                Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN);
+        for (int index = 0; index < value.length();) {
+            int codePoint = value.codePointAt(index);
+            if (Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN) {
+                return true;
+            }
+            index += Character.charCount(codePoint);
+        }
+        return false;
+    }
+
+    /**
+     * ASCII 不可能包含需要修复的中文乱码。
+     *
+     * <p>选项 key、数字和普通英文在导出中占绝大多数，先做一次字符扫描可避免
+     * 每行创建 code point stream，降低百万级导出中的对象分配。
+     */
+    private static boolean isAscii(String value) {
+        for (int index = 0; index < value.length(); index++) {
+            if (value.charAt(index) > 0x7F) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 把 Windows-1252 显示字符还原成单字节；控制字符 U+0080..U+009F 按原码处理。 */

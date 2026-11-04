@@ -76,13 +76,29 @@ class AnswerExportExecutorConfigTest {
     }
 
     @Test
-    void answerWorkbookExecutorUsesTwoParallelWorkers() {
+    void answerWorkbookExecutorUsesFourParallelWorkers() {
         AnswerExportExecutorConfig config = new AnswerExportExecutorConfig();
         ThreadPoolTaskExecutor executor = config.answerWorkbookExecutor();
 
         try {
-            assertEquals(2, executor.getCorePoolSize());
-            assertEquals(2, executor.getMaxPoolSize());
+            assertEquals(4, executor.getCorePoolSize());
+            assertEquals(4, executor.getMaxPoolSize());
+            assertEquals(64, executor.getThreadPoolExecutor().getQueue().remainingCapacity());
+            assertEquals(ThreadPoolExecutor.CallerRunsPolicy.class,
+                    executor.getThreadPoolExecutor().getRejectedExecutionHandler().getClass());
+        } finally {
+            executor.shutdown();
+        }
+    }
+
+    @Test
+    void submittedExportUserExecutorUsesEightBoundedWorkers() {
+        AnswerExportExecutorConfig config = new AnswerExportExecutorConfig();
+        ThreadPoolTaskExecutor executor = config.submittedExportUserExecutor();
+
+        try {
+            assertEquals(8, executor.getCorePoolSize());
+            assertEquals(8, executor.getMaxPoolSize());
             assertEquals(64, executor.getThreadPoolExecutor().getQueue().remainingCapacity());
             assertEquals(ThreadPoolExecutor.CallerRunsPolicy.class,
                     executor.getThreadPoolExecutor().getRejectedExecutionHandler().getClass());

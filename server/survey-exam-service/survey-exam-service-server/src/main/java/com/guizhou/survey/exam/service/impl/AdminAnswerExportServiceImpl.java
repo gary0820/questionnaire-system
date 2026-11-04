@@ -31,26 +31,27 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.FilterOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.CRC32;
+import java.util.zip.CheckedOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -59,8 +60,15 @@ import java.util.zip.ZipOutputStream;
  */
 @Service
 public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
-    private static final int ANSWER_BATCH_SIZE = 2_000;
+    /**
+     * 已答卷导出优先使用较大的键集批次。
+     *
+     * <p>单批只保留 1 万行，单卷仍可控制在数十 MB 内；相比 2000 行一批，
+     * 全量 5000 万行可少执行约 2 万次 SQL，同时不改变排序和断点语义。
+     */
+    private static final int ANSWER_BATCH_SIZE = 10_000;
     private static final int USER_BATCH_SIZE = 5_000;
+    private static final int EXPORT_USER_QUERY_BATCH_SIZE = 1_000;
     private static final int MAX_DATA_ROWS_PER_SHEET = 1_000_000;
 
     private final AnswerMapper answerMapper;
@@ -71,6 +79,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     private final AnswerExportRowRenderer rowRenderer;
     private final AnswerXlsxRenderer xlsxRenderer;
     private final TaskExecutor answerWorkbookExecutor;
+    private final TaskExecutor submittedExportUserExecutor;
 
     public AdminAnswerExportServiceImpl(
             AnswerMapper answerMapper,
@@ -80,7 +89,8 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             QuestionClient questionClient,
             AnswerExportRowRenderer rowRenderer,
             AnswerXlsxRenderer xlsxRenderer,
-            @Qualifier("answerWorkbookExecutor") TaskExecutor answerWorkbookExecutor) {
+            @Qualifier("answerWorkbookExecutor") TaskExecutor answerWorkbookExecutor,
+            @Qualifier("submittedExportUserExecutor") TaskExecutor submittedExportUserExecutor) {
         this.answerMapper = answerMapper;
         this.unsubmittedAnswerMapper = unsubmittedAnswerMapper;
         this.querySupport = querySupport;
@@ -89,6 +99,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
         this.rowRenderer = rowRenderer;
         this.xlsxRenderer = xlsxRenderer;
         this.answerWorkbookExecutor = answerWorkbookExecutor;
+        this.submittedExportUserExecutor = submittedExportUserExecutor;
     }
 
     @Override
@@ -118,7 +129,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             specs.add(new WorkbookSpec(
                     xlsxRenderer.uniqueSheetName(paper.getName(), usedFileNames) + ".xlsx",
                     output -> writeSubmittedWorkbook(
-                            output, pageQuery, questionnaireId,
+                            output, pageQuery, questionnaireId, profileFilter,
                             paper, layout, cutoff, processed, total, progress)));
         }
         if (specs.isEmpty()) {
@@ -159,6 +170,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             OutputStream outputStream,
             AnswerPageRequestDTO query,
             Integer questionnaireId,
+            boolean profileFilter,
             QuestionnairePaperDTO paper,
             AnswerExportRowRenderer.SubmittedLayout layout,
             LocalDateTime cutoff,
@@ -167,42 +179,57 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             ExportProgress progress) throws IOException {
         try (SXSSFWorkbook workbook = xlsxRenderer.newWorkbook()) {
             Set<String> usedSheetNames = xlsxRenderer.newSheetNameSet();
+            AnswerExportRowRenderer.SubmittedRowValueResolver rowValueResolver =
+                    rowRenderer.submittedRowValueResolver(paper, layout);
+            int[] columnWidths = xlsxRenderer.submittedColumnWidths(layout);
             SheetSheetState state = new SheetSheetState();
             LocalDateTime afterTime = null;
             Long afterId = null;
             while (true) {
                 final LocalDateTime boundaryTime = afterTime;
                 final Long boundaryId = afterId;
-                List<SubmittedExportRow> records = answerMapper.selectExportRowsAfter(
-                        query.getUserId(), questionnaireId,
-                        trim(query.getRealName()), trim(query.getSchoolName()),
-                        trim(query.getCity()), trim(query.getCounty()),
-                        cutoff, boundaryTime, boundaryId, ANSWER_BATCH_SIZE);
-                if (records.isEmpty()) {
+                List<Answer> answers;
+                Map<Long, UserBriefVO> users;
+                if (profileFilter) {
+                    List<SubmittedExportRow> records = answerMapper.selectExportRowsAfter(
+                            query.getUserId(), questionnaireId,
+                            trim(query.getRealName()), trim(query.getSchoolName()),
+                            trim(query.getCity()), trim(query.getCounty()),
+                            cutoff, boundaryTime, boundaryId, ANSWER_BATCH_SIZE);
+                    answers = records.stream().map(SubmittedExportRow::toAnswer).toList();
+                    users = records.stream().collect(java.util.stream.Collectors.toMap(
+                            SubmittedExportRow::getUserId,
+                            SubmittedExportRow::toUser,
+                            (left, right) -> left));
+                } else {
+                    answers = answerMapper.selectExportAnswersAfter(
+                            query.getUserId(), questionnaireId, cutoff,
+                            boundaryTime, boundaryId, ANSWER_BATCH_SIZE);
+                    users = loadSubmittedExportUsers(answers);
+                }
+                if (answers.isEmpty()) {
                     break;
                 }
-                for (SubmittedExportRow record : records) {
+                for (Answer answer : answers) {
                     if (state.sheet == null || state.dataRows >= MAX_DATA_ROWS_PER_SHEET) {
                         if (state.sheet != null) {
-                            xlsxRenderer.finish(
-                                    state.sheet, state.rowIndex,
-                                    7 + layout.questionHeaders().size());
+                            xlsxRenderer.finish(state.sheet, state.rowIndex, state.columnWidths);
                         }
                         state.sheet = xlsxRenderer.createSheet(
                                 workbook, paper.getName(), layout, usedSheetNames);
+                        state.columnWidths = columnWidths;
                         state.rowIndex = 1;
                         state.dataRows = 0;
                     }
                     xlsxRenderer.writeRow(state.sheet, state.rowIndex++,
-                            rowRenderer.submittedRowValues(
-                                    record.toAnswer(), record.toUser(), paper, layout));
+                            rowValueResolver.resolve(answer, users.get(answer.getUserId())));
                     state.dataRows++;
                     processed.incrementAndGet();
                 }
-                SubmittedExportRow last = records.getLast();
+                Answer last = answers.getLast();
                 afterTime = last.getCreateTime();
                 afterId = last.getId();
-                if (records.size() < ANSWER_BATCH_SIZE) {
+                if (answers.size() < ANSWER_BATCH_SIZE) {
                     break;
                 }
                 progress.update(processed.get(), total);
@@ -210,16 +237,51 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             if (state.sheet == null) {
                 state.sheet = xlsxRenderer.createSheet(
                         workbook, paper.getName(), layout, usedSheetNames);
+                state.columnWidths = columnWidths;
                 state.rowIndex = 1;
             }
-            xlsxRenderer.finish(
-                    state.sheet, state.rowIndex,
-                    7 + layout.questionHeaders().size());
+            xlsxRenderer.finish(state.sheet, state.rowIndex, state.columnWidths);
             workbook.write(nonClosing(outputStream));
             progress.update(processed.get(), total);
         } finally {
             progress.update(processed.get(), total);
         }
+    }
+
+    /**
+     * 按主键批量补名单资料。
+     *
+     * <p>无资料筛选时，答案查询不再在 MySQL 内逐行回表；这里把最多 1 万个用户
+     * 拆成 1000 个一组并行读取，再由调用方按原答卷顺序组装。1000 是 MySQL
+     * IN 查询的可控上限，查询数固定且线程池有界。
+     */
+    private Map<Long, UserBriefVO> loadSubmittedExportUsers(List<Answer> answers) {
+        List<Long> userIds = answers.stream()
+                .map(Answer::getUserId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+
+        List<CompletableFuture<List<UserBriefVO>>> futures = new ArrayList<>(
+                (userIds.size() + EXPORT_USER_QUERY_BATCH_SIZE - 1) / EXPORT_USER_QUERY_BATCH_SIZE);
+        for (int from = 0; from < userIds.size(); from += EXPORT_USER_QUERY_BATCH_SIZE) {
+            List<Long> batch = userIds.subList(
+                    from, Math.min(from + EXPORT_USER_QUERY_BATCH_SIZE, userIds.size()));
+            futures.add(CompletableFuture.supplyAsync(
+                    () -> answerMapper.selectExportUsersByIds(batch),
+                    submittedExportUserExecutor));
+        }
+
+        Map<Long, UserBriefVO> users = new HashMap<>(userIds.size());
+        for (CompletableFuture<List<UserBriefVO>> future : futures) {
+            for (UserBriefVO user : future.join()) {
+                users.putIfAbsent(user.getId(), user);
+            }
+        }
+        return users;
     }
 
     private void writeUnsubmittedWorkbook(
@@ -269,9 +331,10 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             if (state.sheet == null) {
                 state.sheet = xlsxRenderer.createSheet(
                         workbook, questionnaireName, headers, widths, usedSheetNames);
+                state.columnWidths = widths;
                 state.rowIndex = 1;
             }
-            xlsxRenderer.finish(state.sheet, state.rowIndex, 8);
+            xlsxRenderer.finish(state.sheet, state.rowIndex, state.columnWidths);
             workbook.write(nonClosing(outputStream));
             progress.update(processed.get(), total);
         }
@@ -288,10 +351,11 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             Set<String> usedSheetNames) {
         if (state.sheet == null || state.dataRows >= MAX_DATA_ROWS_PER_SHEET) {
             if (state.sheet != null) {
-                xlsxRenderer.finish(state.sheet, state.rowIndex, 8);
+                xlsxRenderer.finish(state.sheet, state.rowIndex, state.columnWidths);
             }
             state.sheet = xlsxRenderer.createSheet(
                     workbook, questionnaireName, headers, widths, usedSheetNames);
+            state.columnWidths = widths;
             state.rowIndex = 1;
             state.dataRows = 0;
         }
@@ -399,7 +463,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                         workbook, "说明", List.of("说明"), new int[]{40},
                         xlsxRenderer.newSheetNameSet());
                 xlsxRenderer.writeRow(sheet, 1, List.of(message));
-                xlsxRenderer.finish(sheet, 2, 1);
+                xlsxRenderer.finish(sheet, 2, new int[]{40});
                 workbook.write(nonClosing(output));
             }
         });
@@ -425,12 +489,14 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                 int fileIndex = index;
                 futures.add(CompletableFuture.supplyAsync(() -> {
                     Path path = temporaryDirectory.resolve(fileIndex + "-" + spec.entryName());
-                    try (OutputStream output = new BufferedOutputStream(Files.newOutputStream(path))) {
+                    CRC32 crc = new CRC32();
+                    try (CheckedOutputStream output = new CheckedOutputStream(
+                            new BufferedOutputStream(Files.newOutputStream(path)), crc)) {
                         spec.writer().write(output);
                     } catch (Exception e) {
                         throw new CompletionException(e);
                     }
-                    return new GeneratedWorkbook(spec.entryName(), path);
+                    return new GeneratedWorkbook(spec.entryName(), path, crc.getValue());
                 }, answerWorkbookExecutor));
             }
 
@@ -459,19 +525,11 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     }
 
     private void putStoredEntry(ZipOutputStream zip, GeneratedWorkbook workbook) throws IOException {
-        CRC32 crc = new CRC32();
-        try (InputStream input = new BufferedInputStream(Files.newInputStream(workbook.path()))) {
-            byte[] buffer = new byte[64 * 1024];
-            int read;
-            while ((read = input.read(buffer)) >= 0) {
-                crc.update(buffer, 0, read);
-            }
-        }
         ZipEntry entry = new ZipEntry(workbook.entryName());
         entry.setMethod(ZipEntry.STORED);
         entry.setSize(Files.size(workbook.path()));
         entry.setCompressedSize(Files.size(workbook.path()));
-        entry.setCrc(crc.getValue());
+        entry.setCrc(workbook.crc());
         zip.putNextEntry(entry);
         Files.copy(workbook.path(), zip);
         zip.closeEntry();
@@ -558,6 +616,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
 
     private static final class SheetSheetState {
         private Sheet sheet;
+        private int[] columnWidths;
         private int rowIndex;
         private int dataRows;
     }
@@ -570,6 +629,6 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     private record WorkbookSpec(String entryName, WorkbookWriter writer) {
     }
 
-    private record GeneratedWorkbook(String entryName, Path path) {
+    private record GeneratedWorkbook(String entryName, Path path, long crc) {
     }
 }

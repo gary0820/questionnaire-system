@@ -27,6 +27,16 @@
     <result column="county" property="county"/>
   </resultMap>
 
+  <resultMap id="ExportUserBriefMap"
+             type="com.guizhou.survey.auth.api.vo.UserBriefVO">
+    <id column="id" property="id"/>
+    <result column="username" property="username"/>
+    <result column="real_name" property="realName"/>
+    <result column="school_name" property="schoolName"/>
+    <result column="city" property="city"/>
+    <result column="county" property="county"/>
+  </resultMap>
+
   <sql id="ProfileConditions">
     <if test="userId != null">
       AND a.user_id = #{userId}
@@ -232,6 +242,56 @@
     </if>
     ORDER BY a.create_time DESC, a.id DESC
     LIMIT #{limit}
+  </select>
+
+  <select id="selectExportAnswersAfter" resultMap="AnswerMap">
+    SELECT
+      a.id,
+      a.user_id,
+      a.questionnaire_id,
+      a.answers,
+      a.create_time,
+      a.update_time
+    FROM survey_exam.answer AS a
+    <choose>
+      <when test="userId != null">
+        FORCE INDEX(idx_user_questionnaire_time)
+      </when>
+      <otherwise>
+        FORCE INDEX(idx_questionnaire_time)
+      </otherwise>
+    </choose>
+    WHERE 1 = 1
+    <if test="userId != null">
+      AND a.user_id = #{userId}
+    </if>
+    <if test="questionnaireId != null">
+      AND a.questionnaire_id = #{questionnaireId}
+    </if>
+      AND a.create_time &lt;= #{cutoff}
+    <if test="afterTime != null and afterId != null">
+      AND (
+        a.create_time &lt; #{afterTime}
+        OR (a.create_time = #{afterTime} AND a.id &lt; #{afterId})
+      )
+    </if>
+    ORDER BY a.create_time DESC, a.id DESC
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectExportUsersByIds" resultMap="ExportUserBriefMap">
+    SELECT
+      u.id,
+      u.username,
+      u.real_name,
+      u.school_name,
+      u.city,
+      u.county
+    FROM survey_auth.exam_user AS u
+    WHERE u.id IN
+    <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+      #{userId}
+    </foreach>
   </select>
 
 </mapper>

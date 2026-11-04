@@ -24,10 +24,17 @@ public final class AnswerXlsxRenderer {
     private static final int FIXED_COLUMN_COUNT = 7;
     private static final int[] FIXED_WIDTHS = {18, 12, 28, 18, 14, 24, 20};
     private static final int MAX_SHEET_NAME_LENGTH = 31;
+    private static final int ROW_ACCESS_WINDOW = 1_024;
+    private static final int DEFAULT_COLUMN_WIDTH = 22;
 
     public SXSSFWorkbook newWorkbook() {
-        SXSSFWorkbook workbook = new SXSSFWorkbook(100);
-        workbook.setCompressTempFiles(true);
+        /*
+         * 导出临时目录位于共享盘，空间不是主要约束。
+         * 若压缩 SXSSF 临时 XML，每一行都要额外做 GZIP 压缩再解压写回，反而拖慢大文件；
+         * 1024 行窗口则减少刷盘文件切换次数，同时把单工作簿内存控制在可接受范围。
+         */
+        SXSSFWorkbook workbook = new SXSSFWorkbook(ROW_ACCESS_WINDOW);
+        workbook.setCompressTempFiles(false);
         return workbook;
     }
 
@@ -35,17 +42,27 @@ public final class AnswerXlsxRenderer {
                              SubmittedLayout layout, Set<String> usedNames) {
         String sheetName = uniqueSheetName(questionnaireName, usedNames);
         CellStyle headerStyle = headerStyle(workbook);
+        List<String> headers = submittedHeaders(layout);
+        int[] widths = submittedColumnWidths(layout);
+        return createSheet(workbook, sheetName, headers, widths, headerStyle);
+    }
 
-        List<String> headers = new java.util.ArrayList<>(List.of(
-                "账号", "姓名", "学校", "市/州", "区县", "问卷", "提交时间"));
-        headers.addAll(layout.questionHeaders());
+    public int[] submittedColumnWidths(SubmittedLayout layout) {
+        List<String> headers = submittedHeaders(layout);
         int[] widths = new int[headers.size()];
         for (int index = 0; index < headers.size(); index++) {
             widths[index] = index < FIXED_COLUMN_COUNT
                     ? FIXED_WIDTHS[index]
                     : Math.max(16, Math.min(50, headers.get(index).length() + 4));
         }
-        return createSheet(workbook, sheetName, headers, widths, headerStyle);
+        return widths;
+    }
+
+    private List<String> submittedHeaders(SubmittedLayout layout) {
+        List<String> headers = new java.util.ArrayList<>(List.of(
+                "账号", "姓名", "学校", "市/州", "区县", "问卷", "提交时间"));
+        headers.addAll(layout.questionHeaders());
+        return headers;
     }
 
     public Sheet createSheet(SXSSFWorkbook workbook, String rawName, List<String> headers,
@@ -62,8 +79,16 @@ public final class AnswerXlsxRenderer {
             Cell cell = header.createCell(index);
             cell.setCellValue(headers.get(index));
             cell.setCellStyle(headerStyle);
-            sheet.setColumnWidth(index, widths[index] * 256);
         }
+        /*
+         * 不为每一列写 <col> 定义。
+         *
+         * <p>SXSSF 创建每个单元格时会查询该列的默认样式；列定义越多，查询越慢。
+         * 已答卷单卷可达数百万行，逐单元格查询列样式会成为主要 CPU 热点。
+         * 这里只设置统一默认宽度，业务列宽在 finish() 阶段统一写入。
+         * 这样既保留最终列宽，又能消除写入百万行时的重复列元数据扫描。
+         */
+        sheet.setDefaultColumnWidth(DEFAULT_COLUMN_WIDTH);
         header.setHeightInPoints(24);
         sheet.createFreezePane(0, 1);
         sheet.setDefaultRowHeightInPoints(22);
@@ -89,6 +114,20 @@ public final class AnswerXlsxRenderer {
         int lastRow = Math.max(0, rowIndex - 1);
         int lastColumn = Math.max(0, columnCount - 1);
         sheet.setAutoFilter(new CellRangeAddress(0, lastRow, 0, lastColumn));
+    }
+
+    /**
+     * 数据写完后一次性设置列宽。
+     *
+     * <p>SXSSF 在创建单元格时会读取列默认样式；若提前写入多组列定义，
+     * 每个单元格都要重复扫描列元数据。等行写完再设置列宽，既保留原列宽效果，
+     * 又避免百万行数据阶段的热点。
+     */
+    public void finish(Sheet sheet, int rowIndex, int[] widths) {
+        for (int index = 0; index < widths.length; index++) {
+            sheet.setColumnWidth(index, widths[index] * 256);
+        }
+        finish(sheet, rowIndex, widths.length);
     }
 
     public String uniqueSheetName(String rawName, Set<String> usedNames) {

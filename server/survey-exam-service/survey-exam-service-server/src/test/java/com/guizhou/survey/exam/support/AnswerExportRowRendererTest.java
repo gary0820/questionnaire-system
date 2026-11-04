@@ -67,6 +67,34 @@ class AnswerExportRowRendererTest {
     }
 
     @Test
+    void reusesConvertedAnswerColumnsWithoutSharingUserFields() {
+        QuestionnairePaperDTO paper = paper();
+        AnswerExportRowRenderer.SubmittedLayout layout =
+                renderer.buildSubmittedLayout(List.of(paper));
+        AnswerExportRowRenderer.SubmittedRowValueResolver resolver =
+                renderer.submittedRowValueResolver(paper, layout);
+        String answers = """
+                [{"questionId":1,"value":"A"},
+                 {"questionId":2,"value":["A","B"]},
+                 {"questionId":3,"value":{"R1":"2"}}]
+                """;
+        Answer first = answerWithJson(answers, 10L);
+        Answer second = answerWithJson(answers, 20L);
+
+        List<Object> firstRow = resolver.resolve(first,
+                new UserBriefVO(10L, "first", "张伟", "学校甲", "市", "区县"));
+        List<Object> secondRow = resolver.resolve(second,
+                new UserBriefVO(20L, "second", "李静", "学校乙", "市", "区县"));
+
+        assertEquals("first", firstRow.getFirst());
+        assertEquals("second", secondRow.getFirst());
+        assertEquals("男", firstRow.get(7));
+        assertEquals("男", secondRow.get(7));
+        assertEquals("美术；音乐", firstRow.get(8));
+        assertEquals("美术；音乐", secondRow.get(8));
+    }
+
+    @Test
     void doesNotChangeNormalChineseOrAsciiText() {
         assertEquals("希望能有更多的课外活动", MojibakeRepair.repair("希望能有更多的课外活动"));
         assertEquals("normal text", MojibakeRepair.repair("normal text"));
@@ -85,6 +113,14 @@ class AnswerExportRowRendererTest {
                 question(4, "C2", "你想对老师说什么？", 4)
         ));
         return paper;
+    }
+
+    private Answer answerWithJson(String answers, long userId) {
+        Answer answer = new Answer();
+        answer.setUserId(userId);
+        answer.setAnswers(answers);
+        answer.setCreateTime(LocalDateTime.of(2026, 11, 2, 18, 39, 28));
+        return answer;
     }
 
     private QuestionDTO question(int id, String qNo, String title, int qType,

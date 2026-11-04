@@ -81,9 +81,88 @@ public class AnswerExportRowRenderer {
         List<AnswerDetailVO.AnswerItem> answers = parseAnswers(answer.getAnswers());
         Map<Integer, Object> valueByQuestion = new HashMap<>();
         answers.forEach(item -> valueByQuestion.put(item.getQuestionId(), item.getValue()));
+        /*
+         * 导出时每个工作簿只对应一份问卷，题目集合与 layout 完全一致。
+         * 这里仍保留跨问卷空列兼容逻辑，避免把其他问卷的题目误写成“未作答”。
+         */
         Set<Integer> applicableQuestionIds = paper == null || paper.getQuestions() == null
                 ? Set.of()
                 : paper.getQuestions().stream().map(QuestionDTO::getId).collect(Collectors.toSet());
+        return buildSubmittedRowValues(
+                answer, user, paper, layout, valueByQuestion, applicableQuestionIds);
+    }
+
+    /**
+     * 为一份问卷创建行转换器。
+     *
+     * <p>真实答卷中选项组合、矩阵组合和固定文本会大量重复，缓存已转换的题目列
+     * 可以避免对相同答案 JSON 反复执行 Jackson 解析和选项匹配。缓存按工作簿隔离，
+     * 不会把不同问卷的题目结构混用；达到上限后整体清空，避免大导出无限占用内存。
+     */
+    public SubmittedRowValueResolver submittedRowValueResolver(
+            QuestionnairePaperDTO paper, SubmittedLayout layout) {
+        return new SubmittedRowValueResolver(paper, layout);
+    }
+
+    public final class SubmittedRowValueResolver {
+        private static final int MAX_CACHED_ANSWER_LAYOUTS = 4_096;
+
+        private final QuestionnairePaperDTO paper;
+        private final SubmittedLayout layout;
+        private final Map<String, List<Object>> answerColumnCache =
+                new HashMap<>(MAX_CACHED_ANSWER_LAYOUTS);
+
+        private SubmittedRowValueResolver(
+                QuestionnairePaperDTO paper, SubmittedLayout layout) {
+            this.paper = paper;
+            this.layout = layout;
+        }
+
+        public List<Object> resolve(Answer answer, UserBriefVO user) {
+            String cacheKey = answer.getAnswers() == null ? "" : answer.getAnswers();
+            List<Object> answerColumns = answerColumnCache.get(cacheKey);
+            if (answerColumns == null) {
+                answerColumns = buildAnswerColumns(answer.getAnswers());
+                if (answerColumnCache.size() >= MAX_CACHED_ANSWER_LAYOUTS) {
+                    answerColumnCache.clear();
+                }
+                answerColumnCache.put(cacheKey, answerColumns);
+            }
+
+            List<Object> row = new ArrayList<>(7 + answerColumns.size());
+            row.add(user == null ? null : user.getUsername());
+            row.add(user == null ? null : user.getRealName());
+            row.add(user == null ? null : user.getSchoolName());
+            row.add(user == null ? null : user.getCity());
+            row.add(user == null ? null : user.getCounty());
+            row.add(paper == null ? null : paper.getName());
+            row.add(answer.getCreateTime() == null
+                    ? null
+                    : TIME_FORMAT.format(answer.getCreateTime()));
+            row.addAll(answerColumns);
+            return row;
+        }
+
+        private List<Object> buildAnswerColumns(String answerJson) {
+            List<AnswerDetailVO.AnswerItem> answers = parseAnswers(answerJson);
+            Map<Integer, Object> valueByQuestion = new HashMap<>();
+            answers.forEach(item -> valueByQuestion.put(item.getQuestionId(), item.getValue()));
+            List<Object> columns = new ArrayList<>(layout.questionIds().size());
+            for (Integer questionId : layout.questionIds()) {
+                columns.add(readableAnswer(
+                        layout.questionById().get(questionId), valueByQuestion.get(questionId)));
+            }
+            return List.copyOf(columns);
+        }
+    }
+
+    private List<Object> buildSubmittedRowValues(
+            Answer answer,
+            UserBriefVO user,
+            QuestionnairePaperDTO paper,
+            SubmittedLayout layout,
+            Map<Integer, Object> valueByQuestion,
+            Set<Integer> applicableQuestionIds) {
         List<Object> row = new ArrayList<>(7 + layout.questionIds().size());
         row.add(user == null ? null : user.getUsername());
         row.add(user == null ? null : user.getRealName());

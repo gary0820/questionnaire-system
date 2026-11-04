@@ -73,7 +73,7 @@ class AdminAnswerExportServiceImplTest {
                         new SyncTaskExecutor()),
                 profileAnswerCountService, questionClient,
                 new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer(),
-                new SyncTaskExecutor());
+                new SyncTaskExecutor(), new SyncTaskExecutor());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
     }
 
@@ -85,12 +85,13 @@ class AdminAnswerExportServiceImplTest {
     @Test
     void exportsSubmittedRecordsAsZipEntry() throws Exception {
         when(answerMapper.selectCount(any())).thenReturn(1L);
-        when(answerMapper.selectExportRowsAfter(
-                nullable(Long.class), any(), nullable(String.class), nullable(String.class),
-                nullable(String.class), nullable(String.class),
+        SubmittedExportRow row = submittedRow(1L, 10L, 1, "student", "张伟");
+        when(answerMapper.selectExportAnswersAfter(
+                nullable(Long.class), any(),
                 nullable(LocalDateTime.class), nullable(LocalDateTime.class),
                 nullable(Long.class), anyInt()))
-                .thenReturn(List.of(submittedRow(1L, 10L, 1, "student", "张伟")), List.of());
+                .thenReturn(List.of(row.toAnswer()), List.of());
+        when(answerMapper.selectExportUsersByIds(any())).thenReturn(List.of(row.toUser()));
         when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "小学学生问卷")));
 
         AnswerExportRequestDTO query = new AnswerExportRequestDTO();
@@ -115,12 +116,13 @@ class AdminAnswerExportServiceImplTest {
                         index, 10_000L + index, 1, "student" + index, "姓名" + index))
                 .toList();
         when(answerMapper.selectCount(any())).thenReturn(150L);
-        when(answerMapper.selectExportRowsAfter(
-                nullable(Long.class), any(), nullable(String.class), nullable(String.class),
-                nullable(String.class), nullable(String.class),
+        when(answerMapper.selectExportAnswersAfter(
+                nullable(Long.class), any(),
                 nullable(LocalDateTime.class), nullable(LocalDateTime.class),
                 nullable(Long.class), anyInt()))
-                .thenReturn(rows, List.of());
+                .thenReturn(rows.stream().map(SubmittedExportRow::toAnswer).toList(), List.of());
+        when(answerMapper.selectExportUsersByIds(any()))
+                .thenReturn(rows.stream().map(SubmittedExportRow::toUser).toList());
         when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "小学学生问卷")));
 
         AnswerExportRequestDTO query = new AnswerExportRequestDTO();
@@ -165,9 +167,8 @@ class AdminAnswerExportServiceImplTest {
         when(answerMapper.selectCount(any())).thenReturn(1L);
         when(answerMapper.selectList(any())).thenReturn(List.of(student, teacher));
         java.util.Set<Integer> served = java.util.concurrent.ConcurrentHashMap.newKeySet();
-        when(answerMapper.selectExportRowsAfter(
-                nullable(Long.class), any(), nullable(String.class), nullable(String.class),
-                nullable(String.class), nullable(String.class),
+        when(answerMapper.selectExportAnswersAfter(
+                nullable(Long.class), any(),
                 nullable(LocalDateTime.class), nullable(LocalDateTime.class),
                 nullable(Long.class), anyInt()))
                 .thenAnswer(invocation -> {
@@ -176,9 +177,15 @@ class AdminAnswerExportServiceImplTest {
                         return List.of();
                     }
                     return questionnaireId == 1
-                            ? List.of(submittedRow(1L, 10L, 1, "student", "学生"))
-                            : List.of(submittedRow(2L, 20L, 5, "teacher", "教师"));
+                            ? List.of(submittedRow(1L, 10L, 1, "student", "学生").toAnswer())
+                            : List.of(submittedRow(2L, 20L, 5, "teacher", "教师").toAnswer());
                 });
+        when(answerMapper.selectExportUsersByIds(any())).thenAnswer(invocation -> {
+            List<Long> userIds = invocation.getArgument(0);
+            return userIds.contains(10L)
+                    ? List.of(submittedRow(1L, 10L, 1, "student", "学生").toUser())
+                    : List.of(submittedRow(2L, 20L, 5, "teacher", "教师").toUser());
+        });
         when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "小学学生问卷")));
         when(questionClient.paper(5)).thenReturn(Result.ok(paper(5, "小学数学教师问卷")));
 

@@ -1,6 +1,7 @@
 package com.guizhou.survey.exam.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.model.SubmittedExportRow;
 import org.apache.ibatis.annotations.Mapper;
@@ -127,6 +128,21 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("userIds") List<Long> userIds,
             @Param("questionnaireId") Integer questionnaireId,
             @Param("cutoff") LocalDateTime cutoff);
+
+    /**
+     * 无姓名、学校、地区筛选时，先用答卷索引取整批数据，不在这里串行回表名单。
+     * 名单资料由服务层按 1000 个用户一组并行读取，再按原答卷顺序组装。
+     */
+    List<Answer> selectExportAnswersAfter(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("cutoff") LocalDateTime cutoff,
+            @Param("afterTime") LocalDateTime afterTime,
+            @Param("afterId") Long afterId,
+            @Param("limit") int limit);
+
+    /** 批量读取导出所需的最小名单字段，使用主键范围查询，不调用 auth 服务。 */
+    List<UserBriefVO> selectExportUsersByIds(@Param("userIds") List<Long> userIds);
 
     List<SubmittedExportRow> selectExportRowsAfter(
             @Param("userId") Long userId,
