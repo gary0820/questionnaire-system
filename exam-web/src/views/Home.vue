@@ -1,43 +1,38 @@
 <template>
-  <div class="exam-home">
-    <div class="topbar">
-      <div class="brand">贵州省义务教育质量监测 · 问卷填答</div>
-      <div class="right">
-        <span class="identity">{{ identityText }}</span>
-        <el-button type="text" class="logout" @click="handleLogout">退出</el-button>
+  <exam-layout hero-icon="el-icon-user-solid" hero-title="确认答卷信息"
+    hero-sub="请核对下方信息是否与本人一致，确认无误后开始答题">
+    <div class="exam-card">
+      <div class="info-grid">
+        <div class="info-cell" v-for="cell in cells" :key="cell.label">
+          <div class="info-icon"><i :class="cell.icon"></i></div>
+          <div class="info-texts">
+            <span class="info-label">{{ cell.label }}</span>
+            <span class="info-value">{{ cell.value }}</span>
+          </div>
+        </div>
       </div>
-    </div>
 
-    <div class="body">
-      <el-card shadow="never" class="card">
-        <div slot="header" class="card-title">答卷信息</div>
-
-        <el-descriptions :column="2" size="medium" :colon="false">
-          <el-descriptions-item label="账号">{{ profile.username }}</el-descriptions-item>
-          <el-descriptions-item label="姓名">{{ profile.realName || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="身份">{{ roleText }}</el-descriptions-item>
-          <el-descriptions-item label="问卷">{{ profile.questionnaireName || ('问卷 #' + profile.questionnaireId) }}</el-descriptions-item>
-          <el-descriptions-item label="学校">{{ profile.schoolName || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="年级">{{ profile.grade || '—' }}</el-descriptions-item>
-        </el-descriptions>
-
-        <el-divider />
-
-        <el-button type="primary" size="medium" class="start" @click="start">
-          开始答题
+      <gradient-button @click="start">
+        <span>开始答题<i class="el-icon-right g-arrow"></i></span>
+      </gradient-button>
+      <p class="tip">题目渲染与作答逻辑将在下一步接入。</p>
+      <p class="change">
+        <el-button type="text" class="change-btn" @click="changeQuestionnaire">
+          <i class="el-icon-refresh"></i> 换一套问卷
         </el-button>
-        <p class="tip">题目渲染与作答逻辑将在下一步接入。</p>
-        <p class="tip">
-          <el-button type="text" @click="changeQuestionnaire">换一套问卷</el-button>
-        </p>
-      </el-card>
+      </p>
     </div>
-  </div>
+  </exam-layout>
 </template>
 
 <script>
+import ExamLayout from '@/components/ExamLayout.vue'
+import GradientButton from '@/components/GradientButton.vue'
+
 export default {
   name: 'ExamHomeView',
+
+  components: { ExamLayout, GradientButton },
 
   computed: {
     // 守卫已经保证进来的人一定登录过，但组件兜一层 ——
@@ -52,6 +47,22 @@ export default {
 
     roleText () {
       return this.$store.getters.roleText
+    },
+
+    /**
+     * 六格信息按固定顺序展示；值缺失统一显示「—」，
+     * 和后端的降级口径一致：宁可显示占位符，也不留空白格子。
+     */
+    cells () {
+      const p = this.profile
+      return [
+        { label: '账号', icon: 'el-icon-postcard', value: p.username },
+        { label: '姓名', icon: 'el-icon-user', value: p.realName || '—' },
+        { label: '身份', icon: 'el-icon-s-check', value: this.roleText },
+        { label: '问卷', icon: 'el-icon-document', value: p.questionnaireName || (p.questionnaireId ? '问卷 #' + p.questionnaireId : '—') },
+        { label: '学校', icon: 'el-icon-school', value: p.schoolName || '—' },
+        { label: '年级', icon: 'el-icon-collection-tag', value: p.grade || '—' }
+      ]
     }
   },
 
@@ -68,76 +79,77 @@ export default {
      */
     changeQuestionnaire () {
       this.$router.push('/questionnaires')
-    },
-
-    async handleLogout () {
-      // 先问一句：机房公用电脑，点错一下就把自己踢出去，得重输学号姓名
-      try {
-        await this.$confirm('确定退出登录吗？', '提示', {
-          confirmButtonText: '退出',
-          cancelButtonText: '取消',
-          type: 'warning'
-        })
-      } catch (e) {
-        return // 用户点了取消
-      }
-
-      await this.$store.dispatch('logout')
-      // replace 而不是 push：退出后按「后退」不该再回到答题页
-      this.$router.replace('/login')
     }
   }
 }
 </script>
 
 <style scoped>
-.exam-home {
-  min-height: 100vh;
-  background: #f5f7fa;
+.info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 20px;
 }
-.topbar {
-  height: 56px;
+.info-cell {
+  display: flex;
+  align-items: center;
+  background: #f7f9fd;
+  border: 1px solid #edf1f8;
+  border-radius: 12px;
+  padding: 12px 14px;
+  transition: all 0.2s ease;
+}
+.info-cell:hover {
+  border-color: rgba(47, 107, 255, 0.35);
   background: #fff;
-  border-bottom: 1px solid #e4e7ed;
+  box-shadow: 0 6px 16px rgba(47, 107, 255, 0.10);
+}
+.info-icon {
+  flex: 0 0 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(47, 107, 255, 0.10), rgba(54, 207, 201, 0.12));
+  color: #2f6bff;
+  font-size: 16px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 24px;
-}
-.brand {
-  font-size: 15px;
-  font-weight: 500;
-  color: #303133;
-}
-.right {
-  display: flex;
-  align-items: center;
-}
-.identity {
-  font-size: 13px;
-  color: #606266;
+  justify-content: center;
   margin-right: 12px;
 }
-.logout {
-  color: #909399;
+.info-texts {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
-.body {
-  padding: 24px;
+.info-label {
+  font-size: 12px;
+  color: #8a97ad;
 }
-.card {
-  max-width: 720px;
-  margin: 0 auto;
-}
-.card-title {
-  font-weight: 500;
-}
-.start {
-  width: 100%;
+.info-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2d3d;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tip {
   font-size: 12px;
-  color: #c0c4cc;
+  color: #a5b0c2;
   text-align: center;
-  margin-top: 10px;
+  margin: 12px 0 0;
+}
+.change {
+  text-align: center;
+  margin: 4px 0 0;
+}
+.change-btn {
+  color: #2f6bff;
+  font-size: 13px;
+}
+.change-btn i {
+  margin-right: 4px;
 }
 </style>
