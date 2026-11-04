@@ -83,7 +83,7 @@ router.beforeEach(async (to, from, next) => {
   //
   // 为什么要有这道：答题页要知道答哪套卷（会话里的 questionnaireId），
   // 那是选卷那一步写进去的。绕过选卷直接进答题页，页面会空着，
-  // 用户看到的是"题目正在开发中"，分不清是自己没选还是系统没做完。
+  // 没有已选问卷就不能调用学生取题接口。
   //
   // 只在目标不是选卷页时才拦 —— 用户可以主动回选卷页换一套卷。
   if (to.path !== '/questionnaires' && !store.getters.questionnaireId) {

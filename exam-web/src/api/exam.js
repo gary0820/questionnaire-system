@@ -25,6 +25,11 @@ export function selectQuestionnaire (questionnaireId) {
   return request.post(`/exam/questionnaire/${questionnaireId}`)
 }
 
+/** 学生读取会话中已选的已发布整卷；返回 { questionnaire, questions, rules }。 */
+export function fetchQuestionPaper (questionnaireId) {
+  return request.get('/question/paper', { params: { questionnaireId } })
+}
+
 /**
  * 答卷端登录：账号 + 密码。
  *
