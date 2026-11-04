@@ -136,6 +136,15 @@ import {
 import { getQuestionnaireList } from '@/api/questionnaire'
 import { AREA_OPTIONS } from '@/utils/areas'
 import { triggerUrlDownload } from '@/utils/download'
+import {
+  ANSWER_EXPORT_KIND_SUBMITTED,
+  clearAnswerExportTask,
+  isMissingAnswerExportTask,
+  loadAnswerExportTask,
+  loadAnswerManageTab,
+  saveAnswerExportTask,
+  saveAnswerManageTab
+} from '@/utils/answerExportTask'
 import UnsubmittedPanel from './UnsubmittedPanel.vue'
 
 export default {
@@ -145,7 +154,7 @@ export default {
 
   data () {
     return {
-      activeTab: 'submitted',
+      activeTab: loadAnswerManageTab(),
       loading: false,
       exporting: false,
       exportPercent: null,
@@ -184,6 +193,12 @@ export default {
       if (this.exportStatus === 'QUEUED') return '任务排队中'
       if (this.exportPercent === null) return '正在统计'
       return `生成中 ${this.exportPercent}%`
+    }
+  },
+
+  watch: {
+    activeTab (tab) {
+      saveAnswerManageTab(tab)
     }
   },
 
@@ -287,8 +302,19 @@ export default {
       this.exportStatus = 'QUEUED'
       try {
         const task = await createAnswerExportTask(this.filterParams())
+        saveAnswerExportTask(
+          ANSWER_EXPORT_KIND_SUBMITTED,
+          this.exportTaskOwnerId(),
+          task.taskId
+        )
         await this.waitForExport(task.taskId)
       } catch (error) {
+        if (isMissingAnswerExportTask(error)) {
+          clearAnswerExportTask(
+            ANSWER_EXPORT_KIND_SUBMITTED,
+            this.exportTaskOwnerId()
+          )
+        }
         this.$message.error(error.message || '导出已答卷失败')
       } finally {
         this.exporting = false
@@ -306,17 +332,58 @@ export default {
           this.exportPercent = task.progressPercent
         }
         if (task.status === 'SUCCEEDED') {
+          clearAnswerExportTask(
+            ANSWER_EXPORT_KIND_SUBMITTED,
+            this.exportTaskOwnerId()
+          )
           triggerUrlDownload(answerExportDownloadUrl(task.downloadToken))
           this.$message.success('导出文件已生成，正在下载')
           return
         }
         if (task.status === 'FAILED') {
+          clearAnswerExportTask(
+            ANSWER_EXPORT_KIND_SUBMITTED,
+            this.exportTaskOwnerId()
+          )
           throw new Error(task.errorMessage || '导出生成失败')
         }
         if (task.status === 'EXPIRED') {
+          clearAnswerExportTask(
+            ANSWER_EXPORT_KIND_SUBMITTED,
+            this.exportTaskOwnerId()
+          )
           throw new Error('导出任务已过期，请重新提交')
         }
         await new Promise(resolve => window.setTimeout(resolve, 2000))
+      }
+    },
+
+    exportTaskOwnerId () {
+      const user = this.$store && this.$store.state ? this.$store.state.user : null
+      return user ? user.userId : null
+    },
+
+    async restoreExportTask () {
+      const ownerId = this.exportTaskOwnerId()
+      const taskId = loadAnswerExportTask(ANSWER_EXPORT_KIND_SUBMITTED, ownerId)
+      if (!taskId) return
+
+      this.exporting = true
+      this.exportPercent = null
+      this.exportStatus = 'QUEUED'
+      try {
+        await this.waitForExport(taskId)
+      } catch (error) {
+        if (isMissingAnswerExportTask(error)) {
+          clearAnswerExportTask(ANSWER_EXPORT_KIND_SUBMITTED, ownerId)
+          this.$message.warning('上次导出任务已失效，请重新提交')
+        } else {
+          this.$message.error(error.message || '恢复导出进度失败')
+        }
+      } finally {
+        this.exporting = false
+        this.exportPercent = null
+        this.exportStatus = null
       }
     },
 
@@ -337,6 +404,7 @@ export default {
   mounted () {
     this.loadQuestionnaires()
     this.loadPage()
+    this.restoreExportTask()
   },
 
   beforeDestroy () {

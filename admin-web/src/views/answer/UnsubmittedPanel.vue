@@ -82,6 +82,13 @@ import {
 } from '@/api/answer'
 import { AREA_OPTIONS } from '@/utils/areas'
 import { triggerUrlDownload } from '@/utils/download'
+import {
+  ANSWER_EXPORT_KIND_UNSUBMITTED,
+  clearAnswerExportTask,
+  isMissingAnswerExportTask,
+  loadAnswerExportTask,
+  saveAnswerExportTask
+} from '@/utils/answerExportTask'
 
 export default {
   name: 'UnsubmittedPanel',
@@ -190,8 +197,19 @@ export default {
       this.exportStatus = 'QUEUED'
       try {
         const task = await createUnsubmittedExportTask(this.appliedParams())
+        saveAnswerExportTask(
+          ANSWER_EXPORT_KIND_UNSUBMITTED,
+          this.exportTaskOwnerId(),
+          task.taskId
+        )
         await this.waitForExport(task.taskId)
       } catch (error) {
+        if (isMissingAnswerExportTask(error)) {
+          clearAnswerExportTask(
+            ANSWER_EXPORT_KIND_UNSUBMITTED,
+            this.exportTaskOwnerId()
+          )
+        }
         this.$message.error(error.message || '导出未答卷人员失败')
       } finally {
         this.exporting = false
@@ -209,17 +227,58 @@ export default {
           this.exportPercent = task.progressPercent
         }
         if (task.status === 'SUCCEEDED') {
+          clearAnswerExportTask(
+            ANSWER_EXPORT_KIND_UNSUBMITTED,
+            this.exportTaskOwnerId()
+          )
           triggerUrlDownload(answerExportDownloadUrl(task.downloadToken))
           this.$message.success('导出文件已生成，正在下载')
           return
         }
         if (task.status === 'FAILED') {
+          clearAnswerExportTask(
+            ANSWER_EXPORT_KIND_UNSUBMITTED,
+            this.exportTaskOwnerId()
+          )
           throw new Error(task.errorMessage || '导出生成失败')
         }
         if (task.status === 'EXPIRED') {
+          clearAnswerExportTask(
+            ANSWER_EXPORT_KIND_UNSUBMITTED,
+            this.exportTaskOwnerId()
+          )
           throw new Error('导出任务已过期，请重新提交')
         }
         await new Promise(resolve => window.setTimeout(resolve, 2000))
+      }
+    },
+
+    exportTaskOwnerId () {
+      const user = this.$store && this.$store.state ? this.$store.state.user : null
+      return user ? user.userId : null
+    },
+
+    async restoreExportTask () {
+      const ownerId = this.exportTaskOwnerId()
+      const taskId = loadAnswerExportTask(ANSWER_EXPORT_KIND_UNSUBMITTED, ownerId)
+      if (!taskId) return
+
+      this.exporting = true
+      this.exportPercent = null
+      this.exportStatus = 'QUEUED'
+      try {
+        await this.waitForExport(taskId)
+      } catch (error) {
+        if (isMissingAnswerExportTask(error)) {
+          clearAnswerExportTask(ANSWER_EXPORT_KIND_UNSUBMITTED, ownerId)
+          this.$message.warning('上次导出任务已失效，请重新提交')
+        } else {
+          this.$message.error(error.message || '恢复导出进度失败')
+        }
+      } finally {
+        this.exporting = false
+        this.exportPercent = null
+        this.exportStatus = null
       }
     },
 
@@ -263,6 +322,7 @@ export default {
     this.applied = { questionnaireIds: [], city: '', county: '', realName: '', schoolName: '' }
     this.loadPage()
     this.loadTotal()
+    this.restoreExportTask()
   },
 
   beforeDestroy () {
