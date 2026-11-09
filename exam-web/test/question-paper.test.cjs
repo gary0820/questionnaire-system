@@ -33,6 +33,8 @@ const paper = () => ({
 function page (fetchQuestionPaper, questionnaireId = fixture.id) {
   const component = loadModule(home.script.content, {
     '@/api/exam': { fetchQuestionPaper },
+    '@/components/ExamLayout.vue': {},
+    '@/components/GradientButton.vue': {},
     '@/components/exam/QuestionList.vue': {},
     '@/components/exam/QuestionNavigator.vue': {}
   }).default
@@ -60,6 +62,9 @@ test('页面模板编译通过，并接入题目列表和答题卡', () => {
   assert.deepEqual(compiled.errors, [])
   assert.match(compiled.render, /question-list/)
   assert.match(compiled.render, /question-navigator/)
+  assert.match(compiled.render, /exam-layout/)
+  assert.match(compiled.render, /gradient-button/)
+  assert.match(home.template.content, /<gradient-button :loading="loading" @click="start">/)
   assert.match(home.template.content, /暂不执行跳转规则，也不提交答案/)
 })
 

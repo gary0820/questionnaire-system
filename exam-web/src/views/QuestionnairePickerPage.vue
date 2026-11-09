@@ -1,49 +1,50 @@
 <template>
-  <div class="picker-page">
-    <div class="topbar">
-      <div class="brand">贵州省义务教育质量监测 · 问卷填答</div>
-      <div class="right">
-        <span class="identity">{{ identityText }}</span>
-        <el-button type="text" class="logout" @click="handleLogout">退出</el-button>
-      </div>
-    </div>
+  <exam-layout hero-icon="el-icon-edit-outline" hero-title="选择本次要填写的问卷"
+    hero-sub="请确认下方信息后选择问卷，点击「开始答题」进入填答">
+    <div class="exam-card">
+      <!--
+        没有可答的问卷：给一句说清楚的话，而不是空白页。
+        空白页用户只会以为页面坏了，反复刷新 —— 机房公用电脑最耗时间。
+      -->
+      <el-empty v-if="!loading && list.length === 0" description="暂无可填写的问卷，请联系所在学校"></el-empty>
 
-    <div class="body">
-      <el-card shadow="never" class="card">
-        <div slot="header" class="card-title">选择本次要填写的问卷</div>
-
-        <!--
-          没有可答的问卷：给一句说清楚的话，而不是空白页。
-          空白页用户只会以为页面坏了，反复刷新 —— 机房公用电脑最耗时间。
-        -->
-        <el-empty v-if="!loading && list.length === 0" description="暂无可填写的问卷，请联系所在学校"></el-empty>
-
-        <el-radio-group v-else v-loading="loading" v-model="selectedId" class="list">
-          <el-radio v-for="item in list" :key="item.questionnaireId" :label="item.questionnaireId" border class="item">
-            <span class="item-title">{{ itemTitle(item) }}</span>
-            <span class="item-role">{{ item.roleName }}</span>
-          </el-radio>
-        </el-radio-group>
-
-        <el-button
-          type="primary"
-          class="submit"
-          :disabled="!selectedId"
-          :loading="submitting"
-          @click="start"
+      <el-radio-group v-else v-loading="loading" v-model="selectedId" class="list">
+        <el-radio
+          v-for="(item, idx) in list"
+          :key="item.questionnaireId"
+          :label="item.questionnaireId"
+          class="item"
+          :style="{ animationDelay: (idx * 0.08) + 's' }"
         >
-          开始答题
-        </el-button>
-      </el-card>
+          <span class="item-body">
+            <span class="item-accent"></span>
+            <span class="item-badge">{{ idx + 1 }}</span>
+            <span class="item-texts">
+              <span class="item-title">{{ itemTitle(item) }}</span>
+              <span class="item-role">{{ item.roleName }}</span>
+            </span>
+            <span class="item-check"><i class="el-icon-check"></i></span>
+          </span>
+        </el-radio>
+      </el-radio-group>
+
+      <gradient-button :disabled="!selectedId" :loading="submitting" @click="start">
+        <span v-if="!submitting">开始答题<i class="el-icon-right g-arrow"></i></span>
+      </gradient-button>
+      <p class="tip">答题过程中请勿刷新或关闭页面</p>
     </div>
-  </div>
+  </exam-layout>
 </template>
 
 <script>
+import ExamLayout from '@/components/ExamLayout.vue'
+import GradientButton from '@/components/GradientButton.vue'
 import { fetchMyQuestionnaires } from '@/api/exam'
 
 export default {
   name: 'ExamQuestionnairePicker',
+
+  components: { ExamLayout, GradientButton },
 
   data () {
     return {
@@ -56,12 +57,6 @@ export default {
       // 用 el-radio-group 而不是 el-select：问卷是卡片式的选择，
       // 一个下拉框里挤三四条也看不清每条是什么。
       selectedId: null
-    }
-  },
-
-  computed: {
-    identityText () {
-      return this.$store.getters.identityText
     }
   },
 
@@ -114,67 +109,12 @@ export default {
       } finally {
         this.submitting = false
       }
-    },
-
-    async handleLogout () {
-      try {
-        await this.$confirm('确定退出登录吗？', '提示', {
-          confirmButtonText: '退出',
-          cancelButtonText: '取消',
-          type: 'warning'
-        })
-      } catch (e) {
-        return // 用户点了取消
-      }
-
-      await this.$store.dispatch('logout')
-      this.$router.replace('/login')
     }
   }
 }
 </script>
 
 <style scoped>
-.picker-page {
-  min-height: 100vh;
-  background: #f5f7fa;
-}
-.topbar {
-  height: 56px;
-  background: #fff;
-  border-bottom: 1px solid #e4e7ed;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 24px;
-}
-.brand {
-  font-size: 15px;
-  font-weight: 500;
-  color: #303133;
-}
-.right {
-  display: flex;
-  align-items: center;
-}
-.identity {
-  font-size: 13px;
-  color: #606266;
-  margin-right: 12px;
-}
-.logout {
-  color: #909399;
-}
-.body {
-  padding: 24px;
-}
-.card {
-  max-width: 720px;
-  margin: 0 auto;
-}
-.card-title {
-  font-weight: 500;
-}
 .list {
   display: flex;
   flex-direction: column;
@@ -182,20 +122,127 @@ export default {
 }
 .item {
   width: 100%;
-  margin: 0 0 10px 0;
-  padding: 12px 15px;
+  margin: 0 0 12px 0 !important;
+  padding: 0 !important;
+  border: 1.5px solid #e8edf5 !important;
+  border-radius: 14px !important;
+  background: #fbfcfe;
+  transition: all 0.22s ease;
+  display: block !important;
+  height: auto !important;
+  overflow: hidden;
+  animation: item-in 0.45s ease both;
+}
+@keyframes item-in {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.item:hover {
+  border-color: rgba(47, 107, 255, 0.55) !important;
+  background: #fff;
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(47, 107, 255, 0.14);
+}
+.item.is-checked {
+  border-color: #2f6bff !important;
+  background: linear-gradient(135deg, rgba(47, 107, 255, 0.06), rgba(54, 207, 201, 0.06));
+  box-shadow: 0 10px 26px rgba(47, 107, 255, 0.18);
+}
+/* 隐藏原生圆点，选择态交给整张卡片表达 */
+.item ::v-deep .el-radio__input {
+  display: none;
+}
+.item ::v-deep .el-radio__label {
+  padding: 0;
+  width: 100%;
+  font-size: 14px;
+  color: inherit;
+}
+.item-body {
+  display: flex;
+  align-items: center;
+  padding: 16px 16px 16px 0;
+  cursor: pointer;
+  position: relative;
+}
+/* 选中时的左侧渐变竖条 */
+.item-accent {
+  flex: 0 0 4px;
+  align-self: stretch;
+  background: transparent;
+  transition: background 0.22s ease;
+}
+.item.is-checked .item-accent {
+  background: linear-gradient(180deg, #2f6bff, #36cfc9);
+}
+.item-badge {
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(47, 107, 255, 0.10), rgba(54, 207, 201, 0.12));
+  color: #2f6bff;
+  font-weight: 700;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 14px;
+  transition: all 0.22s ease;
+}
+.item.is-checked .item-badge {
+  background: linear-gradient(135deg, #2f6bff, #36cfc9);
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(47, 107, 255, 0.35);
+}
+.item-texts {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .item-title {
-  font-size: 14px;
-  color: #303133;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2d3d;
+  line-height: 1.4;
+}
+.item.is-checked .item-title {
+  color: #2f6bff;
 }
 .item-role {
   font-size: 12px;
-  color: #909399;
-  margin-left: 10px;
+  color: #8a97ad;
+  margin-top: 3px;
 }
-.submit {
-  width: 100%;
-  margin-top: 10px;
+.item-check {
+  flex: 0 0 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid #d6dee9;
+  color: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  margin-left: 12px;
+  transition: all 0.22s ease;
+}
+.item.is-checked .item-check {
+  border-color: transparent;
+  background: linear-gradient(135deg, #2f6bff, #36cfc9);
+  color: #fff;
+  transform: scale(1.08);
+  animation: pop 0.25s ease;
+}
+@keyframes pop {
+  0% { transform: scale(0.6); }
+  70% { transform: scale(1.2); }
+  100% { transform: scale(1.08); }
+}
+.tip {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: #a5b0c2;
 }
 </style>

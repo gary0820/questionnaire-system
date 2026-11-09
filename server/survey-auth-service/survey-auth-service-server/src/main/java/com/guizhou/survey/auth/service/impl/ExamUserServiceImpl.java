@@ -30,7 +30,9 @@ import com.guizhou.survey.auth.support.AdminOnly;
 import com.guizhou.survey.auth.support.ExamineePasswordEncoder;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
 import com.guizhou.survey.auth.support.RegionCountCache;
+import com.guizhou.survey.auth.support.RegionCountsCache;
 import com.guizhou.survey.auth.support.SessionRevoker;
+import com.guizhou.survey.auth.support.UserBriefCache;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.JwtUtils;
@@ -151,6 +153,9 @@ public class ExamUserServiceImpl implements ExamUserService {
     private final SessionRevoker sessionRevoker;
     private final RegionCountCache regionCountCache;
     private final LoginSnapshotCache loginSnapshotCache;
+    private final UserBriefCache userBriefCache;
+    /** 按整批 id 的地区分布统计缓存：键是「代次号 + 集合指纹」，见 {@link RegionCountsCache} */
+    private final RegionCountsCache userRegionCountsCache;
     private final JwtUtils jwtUtils;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
@@ -653,9 +658,12 @@ public class ExamUserServiceImpl implements ExamUserService {
         user.setStatus(1);
         examUserMapper.insert(user);
         regionCountCache.evictAll();
+        // 地区也进了"按 id 集合统计"的缓存 —— 换代次，让旧的整批统计立刻作废
+        userRegionCountsCache.invalidate();
         // 新增的人必须立刻写进快照：只删不写的话，快照就不再等于全量名单，
         // 「miss 即不存在」的判定会把刚建的账号当成不存在（登录报密码错误）
         loginSnapshotCache.put(snapshotOf(user, role, user.getPassword()));
+        userBriefCache.put(briefOf(user));
         return user.getId();
     }
 
@@ -688,6 +696,8 @@ public class ExamUserServiceImpl implements ExamUserService {
         ensureUpdated(updated);
         // 地区、角色都可能被改 —— 两者都会改变各市州/区县的应签人数
         regionCountCache.evictAll();
+        // 地区也进了"按 id 集合统计"的缓存 —— 换代次，让旧的整批统计立刻作废
+        userRegionCountsCache.invalidate();
         // 姓名/学校/年级/角色都进了登录快照 —— 直接按改后的值重写这一条
         // （早先是删掉等下次登录回填，但删掉会让人在快照里"不存在"，
         //  配上「miss 即不存在」的判定就成了误拒）
@@ -700,6 +710,8 @@ public class ExamUserServiceImpl implements ExamUserService {
         existing.setGrade(trimToNull(dto.getGrade()));
         existing.setRoleId(dto.getRoleId());
         loginSnapshotCache.put(snapshotOf(existing, role, existing.getPassword()));
+        // 姓名/学校/市/区县都在档案摘要里 —— 同样按改后的值重写，不删
+        userBriefCache.put(briefOf(existing));
         // 角色变了意味着"能答哪些卷"变了，旧会话里的选题权限已经不对，必须踢掉重来
         if (!Objects.equals(previousRoleId, dto.getRoleId())) {
             sessionRevoker.revokeExamineeSessions(id);
@@ -719,6 +731,8 @@ public class ExamUserServiceImpl implements ExamUserService {
         ensureUpdated(updated);
         // 停用的人不算应签（统计口径带 status=1），人数变了
         regionCountCache.evictAll();
+        // 地区也进了"按 id 集合统计"的缓存 —— 换代次，让旧的整批统计立刻作废
+        userRegionCountsCache.invalidate();
         // 状态也在快照里 —— 按新状态重写这一条。停用后快照里 status=0，
         // 登录照样查得到人、报「账号已停用」，而不是被当成"不存在"
         ExamUser user = requireUser(id);
@@ -901,6 +915,8 @@ public class ExamUserServiceImpl implements ExamUserService {
         // 导入动辄几万人，各市州人数全变了 —— 一行没写成功就不用清
         if (inserted + updated > 0) {
             regionCountCache.evictAll();
+            // 地区也进了"按 id 集合统计"的缓存 —— 换代次，让旧的整批统计立刻作废
+            userRegionCountsCache.invalidate();
             refreshSnapshots(touchedIds);
         }
         log.info("[名单导入] 本批 {} 行 → 新增 {}、覆盖 {}、跳过 {}、失败 {}",
@@ -958,7 +974,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     }
 
     /**
-     * 按 id 重写这些人的登录快照（导入用）。
+     * 按 id 重写这些人的登录快照 + 档案摘要（导入用）。
      *
      * <p>为什么要重查一遍而不是拿导入行直接拼：覆盖场景构造的是只含改动字段的 patch，
      * 没有 username / password / status，拼出来的快照是缺的。重查一次
@@ -972,12 +988,23 @@ public class ExamUserServiceImpl implements ExamUserService {
         Map<Integer, ExamRole> roles = examRoleMapper.selectList(null).stream()
                 .collect(Collectors.toMap(ExamRole::getId, role -> role, (first, second) -> first));
         List<LoginSnapshotCache.Snapshot> snapshots = new ArrayList<>(ids.size());
+        List<UserBriefVO> briefs = new ArrayList<>(ids.size());
         for (ExamUser user : examUserMapper.selectBatchIds(ids)) {
             ExamRole role = roles.get(user.getRoleId());
             boolean roleUsable = role != null && STATUS_ENABLED.equals(role.getStatus());
             snapshots.add(snapshotOf(user, roleUsable ? role : null, user.getPassword()));
+            // 导入覆盖会改姓名/学校/地区 —— brief 缓存里那条必须跟着换，否则
+            // exam/report 拿到的永远是旧档案
+            briefs.add(briefOf(user));
         }
         loginSnapshotCache.writeBatch(snapshots);
+        userBriefCache.putAll(briefs);
+    }
+
+    /** exam_user 行 → 跨服务档案摘要（正好是 innerUserBrief select 的那 6 列） */
+    private static UserBriefVO briefOf(ExamUser user) {
+        return new UserBriefVO(user.getId(), user.getUsername(), user.getRealName(),
+                user.getSchoolName(), user.getCity(), user.getCounty());
     }
 
 
@@ -1144,25 +1171,41 @@ public class ExamUserServiceImpl implements ExamUserService {
             return List.of();
         }
 
-        List<UserBriefVO> result = new ArrayList<>(distinctIds.size());
-        // 分批查：单批 1000 条时 SQL 文本只有几十 KB，MySQL 解析和主键定位都还很快；
-        // 一次塞几万个会顶到 max_allowed_packet 边缘，且执行计划退化
-        for (int from = 0; from < distinctIds.size(); from += BRIEF_BATCH_SIZE) {
-            List<Long> batch = distinctIds.subList(
-                    from, Math.min(from + BRIEF_BATCH_SIZE, distinctIds.size()));
+        // 先走缓存：同一批答卷人会被反复取档（导出、报表下钻都是同一份名单），
+        // 第二次起就是纯 Redis HMGET，不再碰库。miss 的才进库，查到顺手回填。
+        Map<Long, UserBriefVO> cached = userBriefCache.get(distinctIds);
+        List<Long> missed = distinctIds.stream()
+                .filter(id -> !cached.containsKey(id))
+                .toList();
 
-            // 只 select 用到的 6 列 —— password 连查都不查，比"查了不放进 VO"更彻底
-            examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
-                            .select(ExamUser::getId, ExamUser::getUsername, ExamUser::getRealName,
-                                    ExamUser::getSchoolName, ExamUser::getCity, ExamUser::getCounty)
-                            .in(ExamUser::getId, batch)
-                            .orderByAsc(ExamUser::getId))
-                    .forEach(u -> result.add(new UserBriefVO(
-                            u.getId(), u.getUsername(), u.getRealName(),
-                            u.getSchoolName(), u.getCity(), u.getCounty())));
+        List<UserBriefVO> result = new ArrayList<>(distinctIds.size());
+        result.addAll(cached.values());
+
+        if (!missed.isEmpty()) {
+            List<UserBriefVO> fromDb = new ArrayList<>(missed.size());
+            // 分批查：单批 1000 条时 SQL 文本只有几十 KB，MySQL 解析和主键定位都还很快；
+            // 一次塞几万个会顶到 max_allowed_packet 边缘，且执行计划退化
+            for (int from = 0; from < missed.size(); from += BRIEF_BATCH_SIZE) {
+                List<Long> batch = missed.subList(
+                        from, Math.min(from + BRIEF_BATCH_SIZE, missed.size()));
+
+                // 只 select 用到的 6 列 —— password 连查都不查，比"查了不放进 VO"更彻底
+                examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
+                                .select(ExamUser::getId, ExamUser::getUsername, ExamUser::getRealName,
+                                        ExamUser::getSchoolName, ExamUser::getCity, ExamUser::getCounty)
+                                .in(ExamUser::getId, batch)
+                                .orderByAsc(ExamUser::getId))
+                        .forEach(u -> fromDb.add(briefOf(u)));
+            }
+            // 入库的顺手写进缓存：下次同一批人就是全命中。
+            // 这里的写失败没有"误拒"风险（miss 只是回查库），不需要状态键兜底
+            if (!fromDb.isEmpty()) {
+                userBriefCache.putAll(fromDb);
+            }
+            result.addAll(fromDb);
         }
 
-        // 入参顺序不可控、又是分批查的，排一次让返回结果可复现
+        // 入参顺序不可控、又是"缓存 + 分批查"两路合的，排一次让返回结果可复现
         result.sort(Comparator.comparing(UserBriefVO::getId));
         return result;
     }
@@ -1177,8 +1220,17 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.BIZ_ERROR,
                     "单次最多统计 " + MAX_REGION_COUNT_IDS + " 个用户");
         }
-        return distinctIds.isEmpty()
-                ? List.of()
-                : examUserMapper.countRegionsByIds(distinctIds);
+        if (distinctIds.isEmpty()) {
+            return List.of();
+        }
+        // 同一批答卷 id 会被报告反复统计（刷新页面、多张图表共用名单），
+        // 命中缓存就不用再跑 5 万 id 的 GROUP BY
+        List<UserRegionCountVO> cached = userRegionCountsCache.get(distinctIds);
+        if (cached != null) {
+            return cached;
+        }
+        List<UserRegionCountVO> result = examUserMapper.countRegionsByIds(distinctIds);
+        userRegionCountsCache.put(distinctIds, result);
+        return result;
     }
 }

@@ -19,7 +19,13 @@ import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
 import com.guizhou.survey.auth.support.ExamineePasswordEncoder;
+import com.guizhou.survey.auth.api.vo.UserBriefVO;
+import com.guizhou.survey.auth.support.RegionCountsCache;
+import java.util.Map;
+import java.util.Arrays;
+import java.util.HashMap;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
+import com.guizhou.survey.auth.support.UserBriefCache;
 import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.auth.service.impl.ExamUserServiceImpl;
@@ -88,6 +94,10 @@ class ExamUserServiceImplTest {
     private RegionCountCache regionCountCache;
     @Mock
     private LoginSnapshotCache loginSnapshotCache;
+    @Mock
+    private UserBriefCache userBriefCache;
+    @Mock
+    private RegionCountsCache userRegionCountsCache;
     @Mock
     private ValueOperations<String, String> valueOperations;
 
@@ -450,6 +460,8 @@ class ExamUserServiceImplTest {
 
     @Test
     void countRegionsByIdsDeduplicatesAndDropsNulls() {
+        // 缓存 miss（mock 对 List 默认返回空集合，必须显式 stub 成 null 才代表"没命中"）
+        when(userRegionCountsCache.get(any())).thenReturn(null);
         when(examUserMapper.countRegionsByIds(List.of(10L, 20L)))
                 .thenReturn(List.of(new UserRegionCountVO("贵阳市", "云岩区", 2L)));
 
@@ -603,5 +615,108 @@ class ExamUserServiceImplTest {
         role.setName(name);
         role.setStatus(1);
         return role;
+    }
+
+    // ----- 档案摘要缓存（innerUserBrief）：exam/report 批量取人的加速层 -----
+
+    private UserBriefVO brief(Long id, String realName) {
+        return new UserBriefVO(id, "stu" + id, realName, "贵阳市第一中学", "贵阳市", "云岩区");
+    }
+
+    private ExamUser examUser(Long id, String realName) {
+        ExamUser user = new ExamUser();
+        user.setId(id);
+        user.setUsername("stu" + id);
+        user.setRealName(realName);
+        user.setSchoolName("贵阳市第一中学");
+        user.setCity("贵阳市");
+        user.setCounty("云岩区");
+        return user;
+    }
+
+    @Test
+    void listBriefByIds_cacheHitSkipsDb() {
+        // 全命中：同一批答卷人第二次取档应该纯走 Redis，一次库都不查
+        Map<Long, UserBriefVO> hit = new HashMap<>();
+        hit.put(7L, brief(7L, "张三"));
+        hit.put(8L, brief(8L, "李四"));
+        when(userBriefCache.get(any())).thenReturn(hit);
+
+        List<UserBriefVO> result = service.listBriefByIds(Arrays.asList(8L, 7L, 7L, null));
+
+        assertEquals(2, result.size());
+        // 返回必须按 id 排序：入参乱序 + 缓存 Map 无序，不排的话结果不可复现
+        assertEquals(7L, result.get(0).getId());
+        assertEquals(8L, result.get(1).getId());
+        verify(examUserMapper, never()).selectList(any());
+        verify(userBriefCache, never()).putAll(any());
+    }
+
+    @Test
+    void listBriefByIds_missFallsBackToDbAndBackfills() {
+        // 7 号在缓存、8 号不在：只查 8 号，查到顺手回填
+        Map<Long, UserBriefVO> hit = new HashMap<>();
+        hit.put(7L, brief(7L, "张三"));
+        when(userBriefCache.get(any())).thenReturn(hit);
+        when(examUserMapper.selectList(any())).thenReturn(List.of(examUser(8L, "李四")));
+
+        List<UserBriefVO> result = service.listBriefByIds(List.of(7L, 8L));
+
+        assertEquals(2, result.size());
+        assertEquals("李四", result.get(1).getRealName());
+        verify(userBriefCache).putAll(argThat(list -> {
+            List<UserBriefVO> l = (List<UserBriefVO>) list;
+            return l.size() == 1 && l.get(0).getId().equals(8L);
+        }));
+    }
+
+    @Test
+    void listBriefByIds_dbMissNotCachedAsNull() {
+        // 库里也查不到的 id：不出现在结果里，也不写进缓存（没有"空档"概念）
+        when(userBriefCache.get(any())).thenReturn(new HashMap<>());
+        when(examUserMapper.selectList(any())).thenReturn(List.of());
+
+        List<UserBriefVO> result = service.listBriefByIds(List.of(999L));
+
+        assertTrue(result.isEmpty());
+        verify(userBriefCache, never()).putAll(any());
+    }
+
+    // ----- 地区分布统计缓存（countRegionsByIds）：同一批 id 反复算的加速层 -----
+
+    @Test
+    void countRegionsByIds_cacheHitSkipsDb() {
+        when(userRegionCountsCache.get(any())).thenReturn(
+                List.of(new UserRegionCountVO("贵阳市", "云岩区", 3L)));
+
+        List<UserRegionCountVO> result = service.countRegionsByIds(List.of(7L, 8L));
+
+        assertEquals(1, result.size());
+        assertEquals(3L, result.get(0).getCount());
+        verify(examUserMapper, never()).countRegionsByIds(any());
+        verify(userRegionCountsCache, never()).put(any(), any());
+    }
+
+    @Test
+    void countRegionsByIds_missQueriesDbAndBackfills() {
+        when(userRegionCountsCache.get(any())).thenReturn(null);
+        when(examUserMapper.countRegionsByIds(any()))
+                .thenReturn(List.of(new UserRegionCountVO("贵阳市", "云岩区", 2L)));
+
+        List<UserRegionCountVO> result = service.countRegionsByIds(Arrays.asList(7L, 8L, 7L, null));
+
+        assertEquals(1, result.size());
+        assertEquals(2L, result.get(0).getCount());
+        verify(userRegionCountsCache).put(any(), any());
+    }
+
+    @Test
+    void countRegionsByIds_cacheMissOnRedisFailureStillWorks() {
+        // Redis 异常（返回 null）时必须回库，不能把 null 当成"空结果"直接返回
+        when(userRegionCountsCache.get(any())).thenReturn(null);
+        when(examUserMapper.countRegionsByIds(any())).thenReturn(List.of());
+
+        assertTrue(service.countRegionsByIds(List.of(7L)).isEmpty());
+        verify(examUserMapper).countRegionsByIds(any());
     }
 }
