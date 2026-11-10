@@ -1,6 +1,6 @@
 -- ============================================================
 -- survey_auth 库 · auth 服务（身份域：后台账号 + 答卷身份）
--- 表：sys_user（后台管理账号，admin 全权 / viewer 只读）
+-- 表：sys_org（参测机构目录）、sys_user（后台管理账号，admin 全权 / viewer 只读）
 --      exam_role / exam_role_questionnaire / exam_user（答卷者身份，从 survey_exam 库并入）
 -- ------------------------------------------------------------
 -- 用法（建库 + 建表 + 初始数据一体，幂等可重复执行）：
@@ -8,9 +8,12 @@
 -- 说明：DDL 故意不写 DROP —— 重复执行会因"表已存在"报错，这是有意为之，
 --       避免误删数据；数据部分幂等（WHERE NOT EXISTS 防重），DDL 不报错即可整体重跑。
 --       开发期想重来：DROP DATABASE survey_auth; 再执行本脚本。
--- ⚠️ sys_user / exam_role 只保留主键；exam_user 建立登录唯一索引及姓名、学校、
+-- ⚠️ sys_user 建立登录名、所属机构唯一索引；exam_role 只保留主键；exam_user 建立登录唯一索引及姓名、学校、
 --    市/区县、角色+状态等查询覆盖索引；exam_role_questionnaire 建立角色+问卷唯一索引。
---    其余角色码、后台账号等唯一性仍由应用层（导入去重、登录校验）保证。
+--    角色码唯一性仍由应用层（导入去重、登录校验）保证。
+-- 2026-11-10：增加机构目录及兼容性账号字段；旧库请只执行
+-- migrations/20261110_auth_org_and_user_scope.sql，不要重跑本初始化文件。
+-- ⚠️ 本次仅准备数据结构，当前 Java 代码尚未实现机构限权、首次改密和批量分配。
 -- ------------------------------------------------------------
 -- ⚠️ 分库后本库只引用问卷 id（exam_role_questionnaire.questionnaire_id），
 --    不校验其在 question 库的存在性 —— 问卷本身在 survey_question 库，
@@ -23,25 +26,64 @@ CREATE DATABASE IF NOT EXISTS survey_auth
 
 USE survey_auth;
 
--- 后台用户（管理端账号，一律可看全部数据）
+-- 参测机构目录（只有目录，不在此处导入真实学校、学生或密码）
 -- ------------------------------------------------------------
--- 取消「按省/市/区划数据范围」的账号体系：后台账号不被限制在某个辖区，
--- 登录后一律可见全部数据。删的是「账号能看哪一片」，不是「数据怎么分组」——
--- exam 库中 exam_user.city / county 保留，报表仍能按市/州、区县分组对比。
+-- code 是业务编码，不是 sys_org.id；Excel 的 schoolId 按字符串保留，不能转成内部主键。
+-- 学校名称不做唯一键：同市、同县、同名学校也可能对应不同 schoolId，必须人工确认。
+-- 本阶段不增加 exam_user.school_org_id；学校名称关联的歧义解决前不得开放学校级权限。
+-- 与现有身份域一致不建物理外键；父节点存在性、层级、循环引用、停用与转隶由后续服务校验。
+CREATE TABLE sys_org (
+  id           BIGINT UNSIGNED NOT NULL COMMENT '内部机构ID（应用侧 UuidUtils 生成，非自增）',
+  parent_id    BIGINT UNSIGNED DEFAULT NULL COMMENT '上级机构ID；省级根节点为空',
+  type         VARCHAR(16) NOT NULL COMMENT 'province 省 / city 市州 / county 区县 / school 学校',
+  code         VARCHAR(64) COLLATE utf8mb4_bin NOT NULL COMMENT '同类型内唯一的稳定业务编码；无官方编码时使用经确认的内部编码',
+  name         VARCHAR(120) NOT NULL COMMENT '规范机构名称；学校与名单 school_name 保持一致但不作为唯一身份',
+  status       TINYINT NOT NULL DEFAULT 1 COMMENT '1 启用 / 0 停用；停用不删除历史记录',
+  sort_no      INT NOT NULL DEFAULT 0 COMMENT '同级排序号，越小越靠前',
+  create_time  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  update_time  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后修改时间',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_org_type_code (type, code),
+  KEY idx_org_parent_status_sort (parent_id, status, sort_no, id),
+  CONSTRAINT ck_org_type CHECK (type IN ('province', 'city', 'county', 'school')),
+  CONSTRAINT ck_org_status CHECK (status IN (0, 1)),
+  CONSTRAINT ck_org_root CHECK (
+    (type = 'province' AND parent_id IS NULL)
+    OR (type <> 'province' AND parent_id IS NOT NULL)
+  ),
+  CONSTRAINT ck_org_not_self CHECK (parent_id IS NULL OR parent_id <> id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='参测机构目录（与后台账号生命周期独立）';
+
+-- 后台用户（兼容现有 admin / viewer 代码，新增字段暂不改变权限行为）
+-- ------------------------------------------------------------
+-- org_id 留空使旧登录/新增/编辑接口继续可用；不代表 viewer 获得全省权限。
+-- 当前旧代码仍忽略 org_id：完成后端数据范围改造前，不得向真实辖区用户发放账号。
+-- 后续 viewer 必须绑定有效机构，admin 作为全局系统管理员通常不绑定机构。
 -- ------------------------------------------------------------
 CREATE TABLE sys_user (
   id           BIGINT UNSIGNED NOT NULL COMMENT '后台用户ID（应用侧 UuidUtils 生成，非自增）',
   username     VARCHAR(64) NOT NULL COMMENT '后台登录名（全局唯一，带密码）',
   real_name    VARCHAR(64) DEFAULT NULL COMMENT '姓名',
   password     VARCHAR(100) NOT NULL COMMENT 'BCrypt 加密后的密码',
-  role         VARCHAR(32) NOT NULL DEFAULT 'admin' COMMENT 'admin 管理员（全权）/ viewer 只读（能看全部，不能改）',
+  role         VARCHAR(32) NOT NULL DEFAULT 'admin' COMMENT 'admin 管理员（全权）/ viewer 只读；机构限权需应用层实现',
   status       TINYINT NOT NULL DEFAULT 1 COMMENT '1 启用 / 0 停用',
   create_time  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  PRIMARY KEY (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='后台用户（管理端账号：admin 全权 / viewer 只读）';
+  org_id                 BIGINT UNSIGNED DEFAULT NULL COMMENT '所属机构 sys_org.id；过渡期及系统管理员可为空',
+  must_change_password   TINYINT NOT NULL DEFAULT 0 COMMENT '1 首次登录须改密 / 0 否；默认0兼容旧代码，后续批量分配显式设1',
+  password_changed_at    DATETIME DEFAULT NULL COMMENT '密码最后修改时间；旧代码不会自动维护',
+  last_login_at          DATETIME DEFAULT NULL COMMENT '最近登录时间；旧代码不会自动维护',
+  created_by             BIGINT UNSIGNED DEFAULT NULL COMMENT '创建者 sys_user.id；旧数据及旧接口可为空',
+  allocation_batch_id    BIGINT UNSIGNED DEFAULT NULL COMMENT '账号分配批次ID；批量分配实现前为空，不保存初始密码',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_sys_user_username (username),
+  UNIQUE KEY uk_sys_user_org_id (org_id),
+  KEY idx_sys_user_role_status (role, status, id),
+  KEY idx_sys_user_allocation_batch (allocation_batch_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='后台用户（兼容旧接口，预留机构范围与密码管理）';
 
--- ⚠️ sys_user 没有 username 唯一键：账号唯一由应用层登录/创建逻辑保证，
---    后台账号以个位数计，全扫比对没有成本。
+-- 一个机构只绑定一个标准后台账号；多个 org_id=NULL 的旧账号/系统管理员仍可存在。
+-- 本阶段不加 viewer 必须绑定机构的 CHECK，以免破坏现有创建及角色编辑接口。
+-- 数据库唯一键作为并发兜底；后续应用仍需查重并将唯一键冲突翻译为业务提示。
 
 -- ------------------------------------------------------------
 -- 初始数据：系统唯一的后台管理员
@@ -49,7 +91,7 @@ CREATE TABLE sys_user (
 --   权限：全权，登录后即可查看全部数据
 -- 注意：BCrypt 每次加密结果都不同（内含随机盐），
 --       这里写死的哈希无法通过"重新生成再比对"来校验，只能靠登录验证。
--- 防重靠 WHERE NOT EXISTS（表上没有唯一键，ON DUPLICATE KEY 不适用）。
+-- 防重沿用 WHERE NOT EXISTS；保持现有管理员、密码与角色不变。
 -- ------------------------------------------------------------
 -- id 显式给 1（列已不自增，INSERT 必须带 id）
 INSERT INTO sys_user (id, username, real_name, password, role, status)
