@@ -1,8 +1,11 @@
 # 生产环境：仓库里不出现任何凭据
-# 启动时需设三个环境变量：
+# 启动时需显式设置以下环境变量（另需 NACOS_ADDR 指向云端）：
 #   SPRING_PROFILES_ACTIVE=prod
 #   NACOS_NAMESPACE=survey-prod
-#   NACOS_PASSWORD=<Nacos 账号密码>
+#   SURVEY_ORIGIN_TOKEN=<与 CDN X-Survey-Origin-Verify 相同的随机令牌>
+# 当前 MSE 未开启客户端鉴权，生产凭据默认留空，覆盖基础配置中的本地默认凭据。
+# MSE RAM 鉴权不使用用户名密码，启用前需另行适配。
+# 生产仅接受 /survey-api/**，在路由匹配/鉴权前改写为 /api/**。
 # 其余配置（含数据库、Redis、JWT 密钥）在 Nacos 的 survey-prod 命名空间里
 
 spring:
@@ -16,18 +19,22 @@ spring:
       # 显式钉死命名空间：只设 SPRING_PROFILES_ACTIVE=prod 不会自动切过来
       discovery:
         namespace: ${NACOS_NAMESPACE:survey-prod}
-        password: ${NACOS_PASSWORD}
+        username: ${NACOS_USERNAME:}
+        password: ${NACOS_PASSWORD:}
       config:
         namespace: ${NACOS_NAMESPACE:survey-prod}
-        password: ${NACOS_PASSWORD}
+        username: ${NACOS_USERNAME:}
+        password: ${NACOS_PASSWORD:}
 
     sentinel:
       datasource:
         gw-flow:
           nacos:
             namespace: ${NACOS_NAMESPACE:survey-prod}
-            password: ${NACOS_PASSWORD}
+            username: ${NACOS_USERNAME:}
+            password: ${NACOS_PASSWORD:}
         degrade:
           nacos:
             namespace: ${NACOS_NAMESPACE:survey-prod}
-            password: ${NACOS_PASSWORD}
+            username: ${NACOS_USERNAME:}
+            password: ${NACOS_PASSWORD:}

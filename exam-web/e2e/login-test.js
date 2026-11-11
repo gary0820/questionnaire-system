@@ -215,7 +215,7 @@ async function waitCdp (url, timeoutMs) {
       return p ? JSON.stringify({ username: p.username, realName: p.realName, roleName: p.roleName, questionnaireId: p.questionnaireId, questionnaireName: p.questionnaireName, schoolName: p.schoolName }) : 'NULL';
     })()`)
 
-    const token = () => evalJs('localStorage.getItem("survey_token")')
+    const token = () => evalJs('localStorage.getItem("survey_exam_token")')
 
     // ---------- E1 未登录访问 / → 跳登录页（首页不带 redirect） ----------
     await navigate(BASE + '/login')
@@ -252,7 +252,7 @@ async function waitCdp (url, timeoutMs) {
     const e3 = await evalJs(`(function(){
       return JSON.stringify({
         errors: document.querySelectorAll('.el-form-item__error').length,
-        token: localStorage.getItem('survey_token'),
+        token: localStorage.getItem('survey_exam_token'),
         path: location.pathname
       });
     })()`)
@@ -391,7 +391,7 @@ async function waitCdp (url, timeoutMs) {
     }
 
     // ---------- E12 垃圾 token → 跳登录页且 token 被清 ----------
-    await evalJs('localStorage.setItem("survey_token", "garbage.token.value")')
+    await evalJs('localStorage.setItem("survey_exam_token", "garbage.token.value")')
     navs.length = 0
     await navigate(BASE + '/')
     try {

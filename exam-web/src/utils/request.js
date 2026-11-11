@@ -1,10 +1,11 @@
 import axios from 'axios'
 import { Message } from 'element-ui'
 import { getToken, removeToken } from './auth'
+import { apiBase, loginUrl } from './deployment'
 
-// baseURL 走 /api，由 vue.config.js 代理到后端 8190
+// 本地 /api 走开发代理；生产 /survey-api 与原考试系统隔离。
 const service = axios.create({
-  baseURL: '/api',
+  baseURL: apiBase,
   timeout: 15000
 })
 
@@ -26,7 +27,7 @@ function kickToLogin () {
   //    表现是偶发的 router is undefined，靠读代码基本找不出来；
   // ② 401 说明身份已失效，页面上现有数据都不该再信，整页重载最干净；
   // ③ replace 而不是 href：不留历史记录，用户按「后退」不会又回到那个死页面。
-  window.location.replace('/login')
+  window.location.replace(loginUrl)
 }
 
 // 请求拦截：自动带上 token

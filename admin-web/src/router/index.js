@@ -5,6 +5,7 @@ import Layout from '@/layout/Layout.vue'
 import Home from '@/views/Home.vue'
 import Login from '@/views/Login.vue'
 import store from '@/store'
+import { routerMode } from '@/utils/deployment'
 
 Vue.use(VueRouter)
 
@@ -110,7 +111,7 @@ const routes = [
 ]
 
 const router = new VueRouter({
-  mode: 'history',
+  mode: routerMode,
   base: process.env.BASE_URL,
   routes
 })

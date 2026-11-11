@@ -217,7 +217,7 @@ async function waitCdp (url, timeoutMs) {
     // 先确保站在受保护页面 / 上，否则在本来就公开的 /login 刷新验不出东西
     await navigate(BASE + '/')
     await waitPath(p => p === '/', 'T5-准备')
-    await evalJs('localStorage.removeItem("survey_token")')
+    await evalJs('localStorage.removeItem("survey_admin_token")')
     await reload()
     try {
       u = await waitPath(p => p === '/login', 'T5')
@@ -228,7 +228,7 @@ async function waitCdp (url, timeoutMs) {
     record('T5b 该场景 URL 带 redirect', !!(u && u.indexOf('redirect') >= 0), u || '(无)')
 
     // ---------- T6 垃圾 token → 跳登录页，且坏 token 被清掉 ----------
-    await evalJs('localStorage.setItem("survey_token", "garbage.token.value")')
+    await evalJs('localStorage.setItem("survey_admin_token", "garbage.token.value")')
     navs.length = 0
     await navigate(BASE + '/')
     try {
@@ -237,8 +237,8 @@ async function waitCdp (url, timeoutMs) {
     } catch (e) {
       record('T6 垃圾 token 访问 / → 跳登录页', false, e.message)
     }
-    const leftToken = await evalJs('localStorage.getItem("survey_token")')
-    record('T6b 坏 token 已被清除', leftToken === null, 'localStorage.survey_token = ' + leftToken)
+    const leftToken = await evalJs('localStorage.getItem("survey_admin_token")')
+    record('T6b 坏 token 已被清除', leftToken === null, 'localStorage.survey_admin_token = ' + leftToken)
 
     // ---------- T7 从未登录 → 不该弹任何错误提示 ----------
     // 无 token 时 restore 在 hasToken() 就返回了，不该白发请求、也不该弹红条

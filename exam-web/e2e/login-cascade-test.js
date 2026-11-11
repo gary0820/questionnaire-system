@@ -207,7 +207,7 @@ async function waitCdp (url, timeoutMs) {
     // 验证后端会话里确实写入了 questionnaireId（选卷这道关的核心目的）。
     // 后端包成 { code:0, data:{...} }，data 里才有 questionnaireId。
     const me = await evalJs(`(async function(){
-      var t = localStorage.getItem('survey_token');
+      var t = localStorage.getItem('survey_exam_token');
       if (!t) return 'NO-TOKEN';
       var r = await fetch('/api/exam/me', { headers: { Authorization: 'Bearer ' + t }, credentials: 'same-origin' });
       if (!r.ok) return 'HTTP ' + r.status;

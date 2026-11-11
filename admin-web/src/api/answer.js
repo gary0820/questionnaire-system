@@ -1,4 +1,5 @@
 import request from '@/utils/request'
+import { apiBase } from '@/utils/deployment'
 /**
  * 查询管理端已提交的答卷
  * @param {{page:number,size:number,userId?:number,realName?:string,schoolName?:string,city?:string,county?:string,questionnaireId?:number}} params
@@ -54,5 +55,5 @@ export function getAnswerExportTask (taskId) {
 
 /** 票据下载地址；不把登录 token 拼进 URL。 */
 export function answerExportDownloadUrl (token) {
-  return `/api/exam/answer/export/download?token=${encodeURIComponent(token)}`
+  return `${apiBase}/exam/answer/export/download?token=${encodeURIComponent(token)}`
 }

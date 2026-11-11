@@ -5,6 +5,9 @@
 
 > 当前进度见文末「项目进度」，**尚未完成**，正在开发中。
 
+> 阿里云同域部署：答卷端 `/questionnaire/`、管理端 `/questionnairemanager/`、API `/survey-api/`。
+> 构建、OSS 上传和 CDN/网关配套要求见 [同域路径适配说明](docs/阿里云部署-同域路径适配.md)。
+
 ---
 
 ## 技术栈

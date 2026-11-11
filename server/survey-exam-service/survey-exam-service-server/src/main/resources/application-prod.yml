@@ -1,8 +1,10 @@
 # 生产环境：仓库里不出现任何凭据
-# 启动时需设三个环境变量：
+# 启动时需设置生产环境与 MSE 内网地址：
 #   SPRING_PROFILES_ACTIVE=prod
+#   NACOS_ADDR=<MSE 内网地址>:8848
 #   NACOS_NAMESPACE=survey-prod
-#   NACOS_PASSWORD=<Nacos 账号密码>
+# 当前 MSE 未开启客户端鉴权，生产凭据默认留空，覆盖基础配置中的本地默认凭据。
+# MSE RAM 鉴权不使用用户名密码，启用前需另行适配。
 # 其余配置（含数据库、Redis、JWT 密钥）在 Nacos 的 survey-prod 命名空间里
 
 spring:
@@ -17,7 +19,9 @@ spring:
       # 显式钉死命名空间：只设 SPRING_PROFILES_ACTIVE=prod 不会自动切过来
       discovery:
         namespace: ${NACOS_NAMESPACE:survey-prod}
-        password: ${NACOS_PASSWORD}
+        username: ${NACOS_USERNAME:}
+        password: ${NACOS_PASSWORD:}
       config:
         namespace: ${NACOS_NAMESPACE:survey-prod}
-        password: ${NACOS_PASSWORD}
+        username: ${NACOS_USERNAME:}
+        password: ${NACOS_PASSWORD:}

@@ -4,6 +4,9 @@ const path = require('path')
 const resolve = dir => path.resolve(__dirname, dir)
 
 module.exports = {
+  publicPath: process.env.NODE_ENV === 'production' ? '/questionnairemanager/' : '/',
+  productionSourceMap: false,
+
   // 关闭保存时 lint（当前工程未装 ESLint，保持安静）
   lintOnSave: false,
 
@@ -13,7 +16,7 @@ module.exports = {
     // 允许局域网访问（同机多端调试方便）
     host: '0.0.0.0',
     // 路由是 history 模式，必须开回退：否则直接访问 /dev/components
-    // 这类深链接会 404。生产由 Nginx 的 try_files 负责同一件事。
+    // 这类深链接会 404。生产使用 hash 路由，不依赖源站回退。
     historyApiFallback: true,
     // 编译遮罩：只对「错误」弹全屏，警告不弹（style0 那条已知警告已由
     // chainWebpack 的 ignore-style-warnings 插件过滤，其余警告仍打在终端里）。
