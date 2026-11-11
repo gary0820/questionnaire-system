@@ -6,7 +6,7 @@
     <div class="login-card">
       <div class="brand-icon"><i class="el-icon-s-platform"></i></div>
       <div class="title">贵州省义务教育质量监测</div>
-      <div class="subtitle">管理端登录</div>
+      <div class="subtitle">{{ demo ? '管理端登录 · 独立权限演示' : '管理端登录' }}</div>
 
       <el-form ref="form" :model="form" :rules="rules" @submit.native.prevent="submit">
         <el-form-item prop="username">
@@ -43,6 +43,7 @@ export default {
   data() {
     return {
       loading: false,
+      demo: process.env.VUE_APP_PERMISSION_DEMO === 'true',
       form: { username: '', password: '' },
       rules: {
         username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],

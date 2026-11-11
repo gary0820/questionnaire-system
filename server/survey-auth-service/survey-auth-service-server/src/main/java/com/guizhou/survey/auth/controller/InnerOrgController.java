@@ -1,0 +1,36 @@
+package com.guizhou.survey.auth.controller;
+
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
+import com.guizhou.survey.auth.mapper.ScopedUserMapper;
+import com.guizhou.survey.auth.service.OrgScopeService;
+import com.guizhou.survey.common.api.*;
+import jakarta.validation.constraints.*;
+import lombok.RequiredArgsConstructor;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+import java.util.List;
+
+/** 必须同时具备内部凭据和原用户身份，不凭内部凭据升级成全省查询。@author survey @since 2026-11-10 */
+@RestController
+@Validated
+@RequiredArgsConstructor
+public class InnerOrgController {
+    private final OrgScopeService scopeService;
+    private final ScopedUserMapper mapper;
+
+    @GetMapping("/inner/org/schools")
+    public Result<List<SchoolScopeVO>> schools(@RequestParam("questionnaireId") @Positive Integer questionnaireId) {
+        List<SchoolScopeVO> schools = scopeService.schools();
+        for (SchoolScopeVO school : schools) { school.setExpected(mapper.count(questionnaireId, school)); }
+        return Result.ok(schools);
+    }
+
+    @GetMapping("/inner/org/user-ids")
+    public Result<List<Long>> ids(@RequestParam("questionnaireId") @Positive Integer questionnaireId,
+            @RequestParam("schoolOrgId") @Positive Long schoolOrgId,
+            @RequestParam("afterId") @PositiveOrZero Long afterId) {
+        SchoolScopeVO school = scopeService.schools().stream().filter(item -> item.getOrgId().equals(schoolOrgId))
+                .findFirst().orElseThrow(() -> new BizException(ResultCode.FORBIDDEN, "学校不在授权范围内"));
+        return Result.ok(mapper.ids(questionnaireId, school, afterId));
+    }
+}

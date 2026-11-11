@@ -46,3 +46,9 @@ export function updateSysUserStatus (id, status) {
 export function resetSysUserPassword (id, password) {
   return request.put(`/user/admin/${id}/password`, { password })
 }
+
+export const listOrgs = () => request.get('/org/tree')
+export const createOrg = data => request.post('/org', data)
+export const previewAllocation = data => request.post('/user/admin/allocation/preview', data)
+export const allocateAccounts = data => request.post('/user/admin/allocation', data, { timeout: 120000 })
+export const allocationHistory = () => request.get('/user/admin/allocation')

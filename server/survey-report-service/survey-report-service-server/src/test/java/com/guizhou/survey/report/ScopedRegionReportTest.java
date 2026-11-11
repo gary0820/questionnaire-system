@@ -1,0 +1,110 @@
+package com.guizhou.survey.report;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.guizhou.survey.auth.api.client.AuthUserClient;
+import com.guizhou.survey.common.api.BizException;
+import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.LoginUser;
+import com.guizhou.survey.common.auth.Roles;
+import com.guizhou.survey.common.auth.UserContext;
+import com.guizhou.survey.exam.api.client.ScopedReportClient;
+import com.guizhou.survey.exam.api.vo.ScopedSummaryVO;
+import com.guizhou.survey.report.controller.ReportExportController;
+import com.guizhou.survey.report.provider.AnswerDataProvider;
+import com.guizhou.survey.report.service.impl.ReportStatServiceImpl;
+import com.guizhou.survey.report.vo.RegionStatVO;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class ScopedRegionReportTest {
+    private ScopedReportClient scoped;
+    private ReportStatServiceImpl service;
+
+    @BeforeEach
+    void setup() {
+        scoped = mock(ScopedReportClient.class);
+        service = new ReportStatServiceImpl(mock(AnswerDataProvider.class), mock(AuthUserClient.class), scoped);
+        UserContext.set(LoginUser.builder().userId(1L).role(Roles.VIEWER).orgId(10L).build());
+    }
+
+    @AfterEach
+    void clear() { UserContext.clear(); }
+
+    private void sameNameSchools() {
+        ScopedSummaryVO summary = new ScopedSummaryVO();
+        summary.setSchools(List.of(
+                new ScopedSummaryVO.SchoolProgress(9007199254740993L, "甲市", "甲县", "中心小学", 20L, 10L),
+                new ScopedSummaryVO.SchoolProgress(9007199254740995L, "甲市", "乙县", "中心小学", 30L, 12L)));
+        when(scoped.summary(1, null, null, "hour")).thenReturn(Result.ok(summary));
+    }
+
+    @Test
+    void sameNameSchoolsKeepDistinctIdentityAndFullArea() {
+        sameNameSchools();
+        var rows = service.region(1);
+        assertEquals(2, rows.size());
+        assertEquals("甲市 / 甲县 / 中心小学", rows.get(0).getArea());
+        assertEquals("甲市 / 乙县 / 中心小学", rows.get(1).getArea());
+        assertNotEquals(rows.get(0).getOrgId(), rows.get(1).getOrgId());
+        assertEquals("甲县", rows.get(0).getCounty());
+        assertEquals("中心小学", rows.get(1).getSchool());
+        assertEquals(50, rows.stream().mapToInt(RegionStatVO::getTotal).sum());
+        assertEquals(22, rows.stream().mapToInt(RegionStatVO::getSubmitted).sum());
+    }
+
+    @Test
+    void orgIdIsSerializedAsStringWithoutJavascriptPrecisionLoss() throws Exception {
+        sameNameSchools();
+        var json = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(service.region(1)));
+        assertTrue(json.get(0).get("orgId").isTextual());
+        assertEquals("9007199254740993", json.get(0).get("orgId").textValue());
+    }
+
+    @Test
+    void csvContainsFullInstitutionIdentityAndExistingCounts() {
+        sameNameSchools();
+        var response = new ReportExportController(service).export(1);
+        String csv = new String(response.getBody(), StandardCharsets.UTF_8);
+        assertTrue(csv.startsWith("\uFEFF机构ID,市州,区县,学校,机构,应填人数,已提交人数,完成率\r\n"));
+        assertTrue(csv.contains("\"9007199254740993\",\"甲市\",\"甲县\",\"中心小学\""));
+        assertTrue(csv.contains("\"9007199254740995\",\"甲市\",\"乙县\",\"中心小学\""));
+        assertTrue(csv.contains(",20,10,50.0%"));
+        assertEquals("no-store", response.getHeaders().getCacheControl());
+    }
+
+    @Test
+    void schoolWithoutCountyHasNoNullOrEmptyPathSegment() {
+        var row = RegionStatVO.forSchool(20L, "甲市", null, "学校A", 1, 2);
+        assertEquals("甲市 / 学校A", row.getArea());
+        // 不改变管理员地区行的既有展示口径。
+        var adminRow = new RegionStatVO("甲市", 1, 2);
+        assertEquals("甲市", adminRow.getArea());
+        assertNull(adminRow.getOrgId());
+    }
+
+    @Test
+    void exportEscapesEachIdentityField() {
+        var row = RegionStatVO.forSchool(1L, "=甲市", "乙,县", "学校\"A", 0, 2);
+        var reports = mock(com.guizhou.survey.report.service.ReportStatService.class);
+        when(reports.region(1)).thenReturn(List.of(row));
+        String csv = new String(new ReportExportController(reports).export(1).getBody(), StandardCharsets.UTF_8);
+        assertTrue(csv.contains("\"'=甲市\""));
+        assertTrue(csv.contains("\"乙,县\""));
+        assertTrue(csv.contains("\"学校\"\"A\""));
+    }
+
+    @Test
+    void newIdentityFieldsDoNotBypassReportPermission() {
+        UserContext.set(LoginUser.builder().role(Roles.EXAMINEE).build());
+        assertThrows(BizException.class, () -> service.region(1));
+        assertThrows(BizException.class, () -> new ReportExportController(service).export(1));
+        verifyNoInteractions(scoped);
+    }
+}

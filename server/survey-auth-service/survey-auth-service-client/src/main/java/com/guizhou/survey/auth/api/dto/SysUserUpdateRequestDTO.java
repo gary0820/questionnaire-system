@@ -16,6 +16,9 @@ import lombok.Data;
 @Schema(description = "编辑后台账号的入参（只改姓名与角色）")
 public class SysUserUpdateRequestDTO {
 
+    @jakarta.validation.constraints.Positive(message = "机构ID必须为正数")
+    private Long orgId;
+
     @Size(max = 64, message = "姓名最长 64 位")
     @Schema(description = "姓名", example = "李督导")
     private String realName;

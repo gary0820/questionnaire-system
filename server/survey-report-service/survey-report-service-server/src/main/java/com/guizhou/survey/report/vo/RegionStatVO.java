@@ -1,6 +1,8 @@
 package com.guizhou.survey.report.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import lombok.Data;
 
 import java.util.List;
@@ -23,6 +25,19 @@ public class RegionStatVO {
     @Schema(description = "市/州或区县名称；名单里没填的归到「未填写地区」/「未填写区县」", example = "贵阳市")
     private String area;
 
+    @Schema(description = "学校行的稳定机构ID；地区汇总行为空")
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long orgId;
+
+    @Schema(description = "学校所属市州")
+    private String city;
+
+    @Schema(description = "学校所属区县")
+    private String county;
+
+    @Schema(description = "规范学校名称")
+    private String school;
+
     @Schema(description = "已交人数（分子）", example = "42000")
     private Integer submitted;
 
@@ -43,5 +58,19 @@ public class RegionStatVO {
     /** 区县行：没有下一层。 */
     public RegionStatVO(String area, Integer submitted, Integer total) {
         this(area, submitted, total, List.of());
+    }
+
+    /** 学校展示完整归属，不把不同地区的同名学校渲染成无法区分的行。 */
+    public static RegionStatVO forSchool(Long orgId, String city, String county, String school,
+                                         Integer submitted, Integer total) {
+        String label = java.util.stream.Stream.of(city, county, school)
+                .filter(value -> value != null && !value.isBlank())
+                .collect(java.util.stream.Collectors.joining(" / "));
+        RegionStatVO row = new RegionStatVO(label, submitted, total);
+        row.setOrgId(orgId);
+        row.setCity(city);
+        row.setCounty(county);
+        row.setSchool(school);
+        return row;
     }
 }

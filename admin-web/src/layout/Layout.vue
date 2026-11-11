@@ -4,7 +4,7 @@
     <el-aside :width="isCollapse ? '64px' : '220px'" class="aside">
       <div class="logo">
         <span class="logo-mark">贵</span>
-        <span v-show="!isCollapse" class="logo-text">质量监测</span>
+        <span v-show="!isCollapse" class="logo-text">{{ demo ? '质量监测·演示' : '质量监测' }}</span>
       </div>
 
       <!--
@@ -61,6 +61,7 @@
             </span>
             <el-dropdown-menu slot="dropdown">
               <el-dropdown-item disabled>{{ identityText }}</el-dropdown-item>
+              <el-dropdown-item command="password">修改密码</el-dropdown-item>
               <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>
             </el-dropdown-menu>
           </el-dropdown>
@@ -81,7 +82,8 @@ export default {
 
   data() {
     return {
-      isCollapse: false
+      isCollapse: false,
+      demo: process.env.VUE_APP_PERMISSION_DEMO === 'true'
     }
   },
 
@@ -126,6 +128,7 @@ export default {
 
   methods: {
     async onCommand(cmd) {
+      if (cmd === 'password') { this.$router.push('/change-password'); return }
       if (cmd !== 'logout') {
         return
       }

@@ -10,7 +10,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 后台账号（sys_user，7 列）。
+ * 后台账号（sys_user），机构归属与登录凭据独立于答卷者名单。
  *
  * <p>⚠️ 和 {@link ExamUser} 是两个完全不同的概念，不要混：
  * sys_user 是能进管理端的人（教育局/督导室），exam_user 是登录答卷端答题的人（学生/教师/校长）。
@@ -45,6 +45,13 @@ public class SysUser {
 
     /** 1 启用 / 0 停用 */
     private Integer status;
+
+    private Long orgId;
+    private Integer mustChangePassword;
+    private LocalDateTime passwordChangedAt;
+    private LocalDateTime lastLoginAt;
+    private Long createdBy;
+    private Long allocationBatchId;
 
     @TableField(insertStrategy = FieldStrategy.NEVER, updateStrategy = FieldStrategy.NEVER)
     private LocalDateTime createTime;

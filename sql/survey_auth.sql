@@ -1,6 +1,6 @@
 -- ============================================================
 -- survey_auth 库 · auth 服务（身份域：后台账号 + 答卷身份）
--- 表：sys_org（参测机构目录）、sys_user（后台管理账号，admin 全权 / viewer 只读）
+-- 表：sys_org（参测机构目录）、sys_user（后台管理账号）、sys_account_allocation（分配及凭据下载审计）
 --      exam_role / exam_role_questionnaire / exam_user（答卷者身份，从 survey_exam 库并入）
 -- ------------------------------------------------------------
 -- 用法（建库 + 建表 + 初始数据一体，幂等可重复执行）：
@@ -12,8 +12,8 @@
 --    市/区县、角色+状态等查询覆盖索引；exam_role_questionnaire 建立角色+问卷唯一索引。
 --    角色码唯一性仍由应用层（导入去重、登录校验）保证。
 -- 2026-11-10：增加机构目录及兼容性账号字段；旧库请只执行
--- migrations/20261110_auth_org_and_user_scope.sql，不要重跑本初始化文件。
--- ⚠️ 本次仅准备数据结构，当前 Java 代码尚未实现机构限权、首次改密和批量分配。
+-- migrations/20261110_auth_org_and_user_scope.sql，再执行 20261110_02_account_allocation.sql。
+-- 不要重跑本初始化文件。新版 Java 依赖新增字段与批次表；数据库先迁移，再部署服务。
 -- ------------------------------------------------------------
 -- ⚠️ 分库后本库只引用问卷 id（exam_role_questionnaire.questionnaire_id），
 --    不校验其在 question 库的存在性 —— 问卷本身在 survey_question 库，
@@ -84,6 +84,27 @@ CREATE TABLE sys_user (
 -- 一个机构只绑定一个标准后台账号；多个 org_id=NULL 的旧账号/系统管理员仍可存在。
 -- 本阶段不加 viewer 必须绑定机构的 CHECK，以免破坏现有创建及角色编辑接口。
 -- 数据库唯一键作为并发兜底；后续应用仍需查重并将唯一键冲突翻译为业务提示。
+
+-- 分配结果与24小时初始凭据密文，密钥由运行环境提供，不在本库保存。
+CREATE TABLE sys_account_allocation (
+  id BIGINT UNSIGNED NOT NULL COMMENT '应用生成批次ID',
+  created_by BIGINT UNSIGNED NOT NULL COMMENT '执行分配的后台账号',
+  request_id VARCHAR(64) NOT NULL COMMENT '客户端幂等请求标识',
+  request_digest CHAR(64) NOT NULL COMMENT '目标机构集合SHA256，防止幂等键复用到不同请求',
+  created_count INT NOT NULL COMMENT '新建数',
+  skipped_count INT NOT NULL COMMENT '已有账号跳过数',
+  results_json MEDIUMTEXT NOT NULL COMMENT '非敏感结果：机构、登录名、创建或跳过状态',
+  payload_cipher MEDIUMTEXT DEFAULT NULL COMMENT '短期初始密码文件AES-GCM密文，到期清除',
+  expires_at DATETIME NOT NULL COMMENT '凭据到期时间',
+  last_download_at DATETIME DEFAULT NULL COMMENT '最近二次认证下载时间',
+  download_count INT NOT NULL DEFAULT 0 COMMENT '成功签发下载次数',
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_allocation_actor_request (created_by, request_id),
+  KEY idx_allocation_expiry (expires_at),
+  KEY idx_allocation_actor_time (created_by, create_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='后台账号分配与凭据下载审计，不是角色授权表';
 
 -- ------------------------------------------------------------
 -- 初始数据：系统唯一的后台管理员

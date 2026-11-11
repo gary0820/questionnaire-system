@@ -21,7 +21,7 @@ module.exports = {
     proxy: {
       // 所有 /api 请求代理到后端，避免开发期跨域
       '/api': {
-        target: 'http://localhost:8190',
+        target: process.env.SURVEY_API_TARGET || 'http://localhost:8190',
         changeOrigin: true
       }
     }

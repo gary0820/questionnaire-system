@@ -1,0 +1,20 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { hasPermission, canAccess } from '../src/utils/permissions.mjs'
+
+test('权限只来自后端清单，admin也不能凭角色猜测权限', () => {
+  assert.equal(hasPermission({ role: 'admin' }, 'system:user:manage'), false)
+  assert.equal(hasPermission({ permissions: ['survey:report:view'] }, 'survey:report:view'), true)
+  assert.equal(hasPermission({ permissions: ['survey:report:view'] }, 'system:user:manage'), false)
+})
+test('菜单和直接路由使用同一角色与权限交集', () => {
+  const viewer = { role: 'viewer', permissions: ['survey:report:view'] }
+  assert.equal(canAccess(viewer, { permission: 'survey:report:view' }), true)
+  assert.equal(canAccess(viewer, { permission: 'system:user:manage', roles: ['admin'] }), false)
+  assert.equal(canAccess(null, {}), false)
+})
+test('首次改密前没有业务权限', () => {
+  const pending = { role: 'viewer', permissions: ['survey:report:view'], mustChangePassword: true }
+  assert.equal(hasPermission(pending, 'survey:report:view'), false)
+  assert.equal(canAccess(pending, { permission: 'survey:report:view' }), false)
+})

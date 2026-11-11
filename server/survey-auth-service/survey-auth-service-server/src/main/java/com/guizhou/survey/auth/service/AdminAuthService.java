@@ -19,6 +19,9 @@ public interface AdminAuthService {
     /** 当前登录者信息，用于刷新页面后恢复身份 */
     AdminProfileVO profile();
 
+    /** 修改本人密码并吊销全部旧会话，完成后需重新登录。 */
+    void changePassword(com.guizhou.survey.auth.api.dto.OwnPasswordRequestDTO dto);
+
     /**
      * 登出：删掉 Redis 会话。
      *

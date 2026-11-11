@@ -21,8 +21,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.dao.DuplicateKeyException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -48,6 +50,13 @@ class SysUserServiceImplTest {
     private PasswordEncoder passwordEncoder;
     @Mock
     private SessionRevoker sessionRevoker;
+    @Mock
+    private com.guizhou.survey.auth.service.OrgScopeService orgScopeService;
+    @Mock
+    private com.guizhou.survey.auth.mapper.SysOrgMapper orgMapper;
+    @Spy
+    private com.guizhou.survey.auth.support.InitialPasswordPolicy initialPasswordPolicy =
+            new com.guizhou.survey.auth.support.InitialPasswordPolicy();
 
     @InjectMocks
     private SysUserServiceImpl service;
@@ -114,6 +123,7 @@ class SysUserServiceImplTest {
         assertEquals(Roles.VIEWER, saved.getRole());
         // 新账号默认启用
         assertEquals(1, saved.getStatus());
+        assertEquals(0, saved.getMustChangePassword());
     }
 
     @Test
@@ -168,5 +178,73 @@ class SysUserServiceImplTest {
         service.resetPassword(2L, "newpass123");
 
         verify(sessionRevoker).revokeAdminSessions(2L);
+    }
+
+    @Test
+    void createRejectsOccupiedOrgBeforeWriting() {
+        SysUserCreateRequestDTO dto = createDto();
+        dto.setOrgId(10L);
+        when(sysUserMapper.selectCount(any())).thenReturn(0L, 1L);
+        BizException ex = assertThrows(BizException.class, () -> service.create(dto));
+        assertTrue(ex.getMessage().contains("该机构已分配账号"));
+        verify(sysUserMapper, never()).insert(any(SysUser.class));
+    }
+
+    @Test
+    void updateRejectsOccupiedOrgWithoutChangingAccountOrSessions() {
+        stubViewer(10L);
+        when(sysUserMapper.selectCount(any())).thenReturn(1L);
+        BizException ex = assertThrows(BizException.class, () -> service.update(2L, viewerUpdate(20L)));
+        assertTrue(ex.getMessage().contains("该机构已分配账号"));
+        verify(sysUserMapper, never()).update(isNull(), any());
+        verify(sessionRevoker, never()).revokeAdminSessions(any());
+    }
+
+    @Test
+    void concurrentOrgConflictIsBusinessErrorAndDoesNotRevokeSessions() {
+        stubViewer(10L);
+        when(sysUserMapper.update(isNull(), any())).thenThrow(new DuplicateKeyException("uk_sys_user_org_id"));
+        BizException ex = assertThrows(BizException.class, () -> service.update(2L, viewerUpdate(20L)));
+        assertTrue(ex.getMessage().contains("该机构已分配账号"));
+        verify(sessionRevoker, never()).revokeAdminSessions(any());
+    }
+
+    @Test
+    void editingSameOrgExcludesCurrentAccountAndKeepsSessions() {
+        stubViewer(10L);
+        when(sysUserMapper.selectCount(any())).thenAnswer(call -> {
+            com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysUser> query = call.getArgument(0);
+            assertTrue(query.getSqlSegment().contains("id <>"));
+            assertTrue(query.getParamNameValuePairs().containsValue(2L));
+            assertTrue(query.getParamNameValuePairs().containsValue(10L));
+            return 0L;
+        });
+        when(sysUserMapper.update(isNull(), any())).thenReturn(1);
+        service.update(2L, viewerUpdate(10L));
+        verify(sessionRevoker, never()).revokeAdminSessions(any());
+    }
+
+    @Test
+    void successfulOrgChangeStillRevokesOldSessions() {
+        stubViewer(10L);
+        when(sysUserMapper.update(isNull(), any())).thenReturn(1);
+        service.update(2L, viewerUpdate(20L));
+        verify(sessionRevoker).revokeAdminSessions(2L);
+    }
+
+    private void stubViewer(Long orgId) {
+        SysUser existing = new SysUser();
+        existing.setId(2L);
+        existing.setRole(Roles.VIEWER);
+        existing.setOrgId(orgId);
+        when(sysUserMapper.selectById(2L)).thenReturn(existing);
+    }
+
+    private SysUserUpdateRequestDTO viewerUpdate(Long orgId) {
+        SysUserUpdateRequestDTO dto = new SysUserUpdateRequestDTO();
+        dto.setRealName("只读账号");
+        dto.setRole(Roles.VIEWER);
+        dto.setOrgId(orgId);
+        return dto;
     }
 }

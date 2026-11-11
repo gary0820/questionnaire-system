@@ -20,7 +20,6 @@ import java.time.LocalDateTime;
  */
 @Data
 @NoArgsConstructor
-@AllArgsConstructor
 @Schema(description = "后台账号（能进管理端的人：admin 全权 / viewer 只读）")
 public class SysUserVO {
 
@@ -48,4 +47,21 @@ public class SysUserVO {
     @Schema(description = "创建时间")
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private LocalDateTime createTime;
+
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long orgId;
+    private String orgName;
+    private Integer mustChangePassword;
+    private LocalDateTime lastLoginAt;
+
+    /** 保留旧构造方法，由列表服务补充非敏感机构信息。 */
+    public SysUserVO(Long id, String username, String realName, String role,
+                     Integer status, LocalDateTime createTime) {
+        this.id = id;
+        this.username = username;
+        this.realName = realName;
+        this.role = role;
+        this.status = status;
+        this.createTime = createTime;
+    }
 }

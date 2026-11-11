@@ -47,6 +47,12 @@ public class LoginVO {
     @Schema(description = "admin 管理员 / viewer 只读 / examinee 答卷者")
     private String role;
 
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long orgId;
+    private String orgName;
+    private Boolean mustChangePassword;
+    private java.util.List<String> permissions;
+
     /** 仅答卷者：角色机器码，如 student_primary */
     @Schema(description = "仅答卷者：角色机器码，如 student_primary")
     private String roleCode;

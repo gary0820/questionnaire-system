@@ -12,6 +12,11 @@ import java.util.List;
 @Mapper
 public interface AnswerReportMapper {
 
+    /** 仅聚合非空已授权用户批次；空集合在XML中固定匹配零行。 */
+    List<AnswerTrendPoint> selectScopedTrend(@Param("questionnaireId") Integer questionnaireId,
+            @Param("userIds") List<Long> userIds, @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to, @Param("bucket") String bucket);
+
     AnswerParticipantAggregate selectParticipants(
             @Param("questionnaireId") Integer questionnaireId,
             @Param("userIds") List<Long> userIds);

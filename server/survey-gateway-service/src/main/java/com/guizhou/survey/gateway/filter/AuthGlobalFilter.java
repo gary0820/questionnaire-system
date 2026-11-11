@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.AuthHeaders;
+import com.guizhou.survey.common.auth.AdminPermissions;
 import com.guizhou.survey.common.auth.JwtUtils;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.RedisKeys;
@@ -13,6 +14,7 @@ import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
@@ -76,6 +78,9 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
     private final ReactiveStringRedisTemplate redis;
     private final ObjectMapper objectMapper;
 
+    @Value("${survey.admin-password.require-initial-change:false}")
+    private boolean requireInitialPasswordChange;
+
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         ServerHttpRequest request = exchange.getRequest();
@@ -85,6 +90,7 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
                 .headers(headers -> {
                     headers.remove(AuthHeaders.USER_INFO);
                     headers.remove(AuthHeaders.INTERNAL_TOKEN);
+                    headers.remove(AuthHeaders.INTERNAL_CALLER);
                 })
                 .build();
         ServerWebExchange cleanExchange = exchange.mutate().request(sanitized).build();
@@ -127,9 +133,14 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
                         user = objectMapper.readValue(json, LoginUser.class);
                     } catch (JsonProcessingException e) {
                         // 会话内容损坏（例如有人手工改过 Redis）—— 当未登录处理，顺手清掉脏数据
-                        log.error("[会话解析失败] token={}", token, e);
+                        log.error("[会话解析失败]", e);
                         return redis.delete(RedisKeys.token(token))
                                 .then(reject(cleanExchange, ResultCode.UNAUTHORIZED, "登录已失效，请重新登录"));
+                    }
+
+                    // 关闭策略时，旧Redis会话的待改密标记也不应继续限制后台用户。
+                    if (!requireInitialPasswordChange && !Roles.EXAMINEE.equals(user.getRole())) {
+                        user.setMustChangePassword(false);
                     }
 
                     // ③ 端隔离：少了这一条，学生拿着自己的 token 就能试打后台接口（比如 /api/user/page）
@@ -139,9 +150,24 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
                         return reject(cleanExchange, ResultCode.FORBIDDEN, "该账号只能用于答卷，不能访问管理端");
                     }
 
+                    if (!AdminPermissions.allowsRequest(user, request.getMethod().name(), path)) {
+                        return reject(cleanExchange, ResultCode.FORBIDDEN,
+                                Boolean.TRUE.equals(user.getMustChangePassword()) ? "请先修改初始密码" : "未授权访问此功能");
+                    }
+
                     ServerHttpRequest withIdentity = sanitized.mutate()
                             .header(AuthHeaders.USER_INFO, encode(user))
                             .build();
+                    if (!Roles.EXAMINEE.equals(user.getRole())) {
+                        return redis.opsForValue().get(RedisKeys.adminVersion(user.getUserId()))
+                                .defaultIfEmpty("0").flatMap(version -> {
+                                    long sessionVersion = user.getSessionVersion() == null ? 0L : user.getSessionVersion();
+                                    if (!String.valueOf(sessionVersion).equals(version)) {
+                                        return reject(cleanExchange, ResultCode.UNAUTHORIZED, "账号权限已更新，请重新登录");
+                                    }
+                                    return chain.filter(cleanExchange.mutate().request(withIdentity).build());
+                                });
+                    }
                     return chain.filter(cleanExchange.mutate().request(withIdentity).build());
                 });
     }

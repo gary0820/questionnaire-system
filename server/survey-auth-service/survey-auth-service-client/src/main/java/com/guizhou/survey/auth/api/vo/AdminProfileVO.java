@@ -38,4 +38,10 @@ public class AdminProfileVO {
     /** admin 管理员（全权）/ viewer 只读 */
     @Schema(description = "admin 管理员（全权）/ viewer 只读（能看全部，不能改）")
     private String role;
+
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long orgId;
+    private String orgName;
+    private Boolean mustChangePassword;
+    private java.util.List<String> permissions;
 }

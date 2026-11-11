@@ -9,6 +9,11 @@ import com.guizhou.survey.auth.api.vo.LoginVO;
 import com.guizhou.survey.auth.entity.SysUser;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.service.AdminAuthService;
+import com.guizhou.survey.auth.service.OrgScopeService;
+import com.guizhou.survey.auth.support.SessionRevoker;
+import com.guizhou.survey.auth.support.InitialPasswordPolicy;
+import com.guizhou.survey.common.auth.AdminPermissions;
+import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.JwtUtils;
@@ -51,11 +56,15 @@ public class AdminAuthServiceImpl implements AdminAuthService {
     private final JwtUtils jwtUtils;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
+    private final OrgScopeService orgScopeService;
+    private final SessionRevoker sessionRevoker;
+    private final InitialPasswordPolicy initialPasswordPolicy;
 
     @Override
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public LoginVO login(AdminLoginRequestDTO request) {
         SysUser user = sysUserMapper.selectOne(
-                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, request.getUsername()));
+                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, request.getUsername()).last("FOR UPDATE"));
 
         // 账号不存在 / 密码不对：同一句话、同一个错误码。
         // 区分开等于给了一个账号枚举接口。
@@ -69,11 +78,19 @@ public class AdminAuthServiceImpl implements AdminAuthService {
             throw new BizException(ResultCode.FORBIDDEN, "该账号已停用，请联系管理员");
         }
 
+        String orgName = Roles.VIEWER.equals(user.getRole())
+                ? orgScopeService.requireActive(user.getOrgId()).getName() : "系统管理（全局）";
+        String version = redis.opsForValue().get(RedisKeys.adminVersion(user.getId()));
+        boolean mustChange = initialPasswordPolicy.requiresChange(user.getMustChangePassword());
+
         LoginUser loginUser = LoginUser.builder()
                 .userId(user.getId())
                 .username(user.getUsername())
                 .realName(user.getRealName())
                 .role(user.getRole())
+                .orgId(user.getOrgId())
+                .mustChangePassword(mustChange)
+                .sessionVersion(version == null ? 0L : Long.valueOf(version))
                 .build();
 
         String token = jwtUtils.generate(user.getId(), user.getUsername(), user.getRole());
@@ -91,6 +108,8 @@ public class AdminAuthServiceImpl implements AdminAuthService {
         }
 
         log.info("[后台登录成功] username={} role={}", user.getUsername(), user.getRole());
+        sysUserMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getId, user.getId()).set(SysUser::getLastLoginAt, java.time.LocalDateTime.now()));
 
         return LoginVO.builder()
                 .token(token)
@@ -98,18 +117,45 @@ public class AdminAuthServiceImpl implements AdminAuthService {
                 .username(user.getUsername())
                 .realName(user.getRealName())
                 .role(user.getRole())
+                .orgId(user.getOrgId()).orgName(orgName).mustChangePassword(mustChange)
+                .permissions(mustChange ? java.util.List.of() : AdminPermissions.forRole(user.getRole()))
                 .build();
     }
 
     @Override
     public AdminProfileVO profile() {
         LoginUser user = UserContext.require();
+        orgScopeService.requireCurrent();
+        String orgName = Roles.VIEWER.equals(user.getRole())
+                ? orgScopeService.requireActive(user.getOrgId()).getName() : "系统管理（全局）";
         return AdminProfileVO.builder()
                 .userId(user.getUserId())
                 .username(user.getUsername())
                 .realName(user.getRealName())
                 .role(user.getRole())
+                .orgId(user.getOrgId()).orgName(orgName).mustChangePassword(user.getMustChangePassword())
+                .permissions(Boolean.TRUE.equals(user.getMustChangePassword())
+                        ? java.util.List.of() : AdminPermissions.forRole(user.getRole()))
                 .build();
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public void changePassword(com.guizhou.survey.auth.api.dto.OwnPasswordRequestDTO dto) {
+        orgScopeService.requireCurrent();
+        SysUser user = sysUserMapper.selectById(UserContext.require().getUserId());
+        if (!passwordEncoder.matches(dto.getOldPassword(), user.getPassword())) {
+            throw new BizException(ResultCode.BIZ_ERROR, "当前密码不正确");
+        }
+        if (dto.getNewPassword().equals(dto.getOldPassword())) {
+            throw new BizException(ResultCode.BIZ_ERROR, "新密码不能与当前密码相同");
+        }
+        sysUserMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getId, user.getId())
+                .set(SysUser::getPassword, passwordEncoder.encode(dto.getNewPassword()))
+                .set(SysUser::getMustChangePassword, 0)
+                .set(SysUser::getPasswordChangedAt, java.time.LocalDateTime.now()));
+        sessionRevoker.revokeAdminSessions(user.getId());
     }
 
     @Override

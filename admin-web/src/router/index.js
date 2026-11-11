@@ -31,6 +31,11 @@ Vue.use(VueRouter)
  */
 const routes = [
   {
+    path: '/change-password',
+    component: () => import('@/views/ChangePassword.vue'),
+    meta: { title: '修改密码', hidden: true }
+  },
+  {
     path: '/login',
     name: 'Login',
     component: Login,
@@ -44,52 +49,52 @@ const routes = [
         path: '',
         name: 'Home',
         component: Home,
-        meta: { title: '首页', icon: 'el-icon-s-home' }
+        meta: { title: '首页', icon: 'el-icon-s-home', permission: 'survey:report:view' }
       },
       {
         path: 'questionnaire',
         name: 'QuestionnaireManage',
         component: () => import('@/views/questionnaire/QuestionnaireManage.vue'),
         // 卷子是「制作」类功能，设计文档 7.7：只有管理员能制作题库、创建/发布问卷
-        meta: { title: '问卷管理', icon: 'el-icon-document', roles: ['admin'] }
+        meta: { title: '问卷管理', icon: 'el-icon-document', roles: ['admin'], permission: 'survey:question:manage' }
       },
       {
         path: 'question',
         name: 'QuestionManage',
         component: () => import('@/views/question/QuestionManage.vue'),
-        meta: { title: '题目管理', icon: 'el-icon-edit-outline', roles: ['admin'] }
+        meta: { title: '题目管理', icon: 'el-icon-edit-outline', roles: ['admin'], permission: 'survey:question:manage' }
       },
       {
         path: 'rule',
         name: 'RuleManage',
         component: () => import('@/views/rule/RuleManage.vue'),
-        meta: { title: '跳转规则管理', icon: 'el-icon-share', roles: ['admin'] }
+        meta: { title: '跳转规则管理', icon: 'el-icon-share', roles: ['admin'], permission: 'survey:question:manage' }
       },
       {
         path: 'role',
         name: 'RoleManage',
         component: () => import('@/views/role/RoleManage.vue'),
-        meta: { title: '角色管理', icon: 'el-icon-user', roles: ['admin'] }
+        meta: { title: '答卷身份与分配', icon: 'el-icon-user', roles: ['admin'], permission: 'survey:role:manage' }
       },
       {
         path: 'roster',
         name: 'RosterManage',
         component: () => import('@/views/roster/RosterManage.vue'),
         // 名单导入与分配同样属于管理员职责；viewer 通过「答卷管理」看提交情况
-        meta: { title: '名单管理', icon: 'el-icon-notebook-2', roles: ['admin'] }
+        meta: { title: '名单管理', icon: 'el-icon-notebook-2', roles: ['admin'], permission: 'survey:roster:manage' }
       },
       {
         path: 'answer',
         name: 'AnswerManage',
         component: () => import('@/views/answer/AnswerManage.vue'),
-        meta: { title: '答卷管理', icon: 'el-icon-search' }
+        meta: { title: '答卷管理', icon: 'el-icon-search', permission: 'survey:answer:manage' }
       },
       {
         path: 'answer-spool',
         name: 'AnswerSpool',
         component: () => import('@/views/answer/AnswerSpool.vue'),
         // MQ 投递失败的交卷消息在 Redis 暂存补投，这里是监控与人工干预入口；运维性质，仅管理员可见
-        meta: { title: '交卷补投', icon: 'el-icon-refresh', roles: ['admin'] }
+        meta: { title: '交卷补投', icon: 'el-icon-refresh', roles: ['admin'], permission: 'survey:spool:manage' }
       },
       {
         path: 'sys-user',
@@ -97,7 +102,7 @@ const routes = [
         component: () => import('@/views/sysuser/SysUserManage.vue'),
         // 后台账号维护（谁能进管理端）。仅管理员可见：只读账号能看列表，
         // 但改角色/建账号这些写操作后端也一律拒（AdminOnly）
-        meta: { title: '后台账号', icon: 'el-icon-s-custom', roles: ['admin'] }
+        meta: { title: '后台账号', icon: 'el-icon-s-custom', roles: ['admin'], permission: 'system:user:manage' }
       }
     ]
   },
@@ -137,7 +142,7 @@ router.beforeEach(async (to, from, next) => {
   if (to.meta.public) {
     // 已经登录了还来登录页？送回去，免得重复登录
     if (store.getters.isLoggedIn) {
-      next('/')
+      next(store.state.user.mustChangePassword ? '/change-password' : '/')
       return
     }
     next()
@@ -146,6 +151,8 @@ router.beforeEach(async (to, from, next) => {
 
   // ③ 有身份
   if (store.getters.isLoggedIn) {
+    if (to.path === '/change-password') { next(); return }
+    if (store.state.user.mustChangePassword) { next('/change-password'); return }
     // ③-a 角色是否允许进这一页。
     //      注意：手输 URL 也必须拦 —— 菜单藏起来只是不给入口，
     //      地址栏照样能敲。这也是旧系统"前端藏菜单式隔离"留下的教训。

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.AuthHeaders;
+import com.guizhou.survey.common.auth.AdminPermissions;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.UserContext;
 import jakarta.servlet.http.HttpServletRequest;
@@ -47,7 +48,13 @@ public class UserContextInterceptor implements HandlerInterceptor {
 
         try {
             String json = new String(Base64.getDecoder().decode(encoded), java.nio.charset.StandardCharsets.UTF_8);
-            UserContext.set(objectMapper.readValue(json, LoginUser.class));
+            LoginUser user = objectMapper.readValue(json, LoginUser.class);
+            UserContext.set(user);
+            if (!request.getRequestURI().startsWith("/inner/")
+                    && !AdminPermissions.allowsRequest(user, request.getMethod(), request.getRequestURI())) {
+                UserContext.clear();
+                throw new BizException(ResultCode.FORBIDDEN, "未授权访问此功能");
+            }
         } catch (IOException | IllegalArgumentException e) {
             // 头被篡改成非法内容 —— 当未登录处理，不要放着一个半截身份往下走
             log.error("[会话解析失败] raw={}", encoded, e);

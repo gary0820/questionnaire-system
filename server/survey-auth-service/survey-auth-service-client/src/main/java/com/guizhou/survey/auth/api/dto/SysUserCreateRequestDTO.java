@@ -36,4 +36,7 @@ public class SysUserCreateRequestDTO {
     @Pattern(regexp = "^(admin|viewer)$", message = "角色只能是 admin（全权）或 viewer（只读）")
     @Schema(description = "admin 全权 / viewer 只读", example = "viewer")
     private String role;
+
+    @jakarta.validation.constraints.Positive(message = "机构ID必须为正数")
+    private Long orgId;
 }

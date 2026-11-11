@@ -11,6 +11,8 @@
         />
       </el-select>
       <el-button size="small" icon="el-icon-refresh" @click="load">刷新</el-button>
+      <el-button v-permission="'survey:report:export'" size="small" :disabled="!questionnaireId"
+        :loading="exporting" @click="exportSummary">导出辖区汇总</el-button>
       <span v-if="overview.lastSubmitTime" class="dashboard__hint">
         最后一次提交：{{ overview.lastSubmitTime }}
       </span>
@@ -32,7 +34,7 @@
       </el-col>
 
       <el-col :span="16">
-        <chart-panel title="各市州进度" desc="灰柱应填、蓝柱已提交、柱顶完成率">
+        <chart-panel title="辖区进度" desc="灰柱应填、蓝柱已提交、柱顶完成率">
           <region-compare-chart :rows="regions" :height="272" />
         </chart-panel>
       </el-col>
@@ -42,7 +44,7 @@
       <trend-line-chart :points="trend" :height="260" />
     </chart-panel>
 
-    <section-card title="市州明细" desc="点击市州行左侧箭头可展开看各区县；完成率低于 60% 会标红，便于催报">
+    <section-card title="辖区明细" desc="只展示已授权范围；管理员按市州展开，只读账号展示辖区学校">
       <pro-table
         :data="regions"
         :total="regions.length"
@@ -51,7 +53,7 @@
         row-key="_key"
         empty-text="该问卷还没有应签名单"
       >
-        <el-table-column prop="area" label="市州 / 区县" min-width="200" />
+        <el-table-column prop="area" label="地区 / 学校" min-width="200" />
         <el-table-column prop="total" label="应填" width="110" align="right" />
         <el-table-column prop="submitted" label="已提交" width="110" align="right" />
         <el-table-column label="完成率" min-width="220">
@@ -102,6 +104,9 @@ import RegionCompareChart from '@/components/chart/RegionCompareChart.vue'
 import TrendLineChart from '@/components/chart/TrendLineChart.vue'
 import { listQuestionnaires } from '@/api/question'
 import { getReportOverview, getReportRegion, getReportTrend } from '@/api/report'
+import { protectedDownload } from '@/utils/protectedDownload'
+import request from '@/utils/request'
+import { withReportRowKeys } from '@/utils/reportRows.mjs'
 
 export default {
   name: 'OverviewPanel',
@@ -114,6 +119,7 @@ export default {
   data () {
     return {
       loading: false,
+      exporting: false,
       questionnaireId: null,
       questionnaires: [],
 
@@ -141,9 +147,15 @@ export default {
   },
 
   methods: {
+    async exportSummary () {
+      this.exporting = true
+      try {
+        await protectedDownload('/report/export?questionnaireId=' + this.questionnaireId, '辖区汇总.csv')
+      } catch (error) { this.$message.error(error.message) } finally { this.exporting = false }
+    },
     async loadQuestionnaires () {
       try {
-        const list = await listQuestionnaires()
+        const list = this.$store.getters.isAdmin ? await listQuestionnaires() : await request.get('/org/questionnaires')
         // 只列已发布的：草稿卷没人能答，选中它只会看到一整屏 0
         this.questionnaires = (list || []).filter((q) => q && q.status === 1)
       } catch (e) {
@@ -184,14 +196,7 @@ export default {
      * 区县名会跨市重名（好几个市都有城关区），只拿 area 当 key 会让两行串到一起。
      */
     withRowKey (rows) {
-      return (rows || []).map((row) => ({
-        ...row,
-        _key: row.area,
-        children: (row.children || []).map((child) => ({
-          ...child,
-          _key: row.area + '/' + child.area
-        }))
-      }))
+      return withReportRowKeys(rows)
     },
 
     rateOf (row) {

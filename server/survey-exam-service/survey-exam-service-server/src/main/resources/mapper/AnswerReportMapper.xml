@@ -4,6 +4,25 @@
     "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.guizhou.survey.exam.mapper.AnswerReportMapper">
 
+  <select id="selectScopedTrend" resultMap="trendPointMap">
+    SELECT
+    <choose>
+      <when test="bucket == 'day'">DATE_FORMAT(a.create_time, '%Y-%m-%d')</when>
+      <otherwise>DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00')</otherwise>
+    </choose> AS bucket, COUNT(*) AS submit_count
+    FROM answer AS a WHERE a.questionnaire_id = #{questionnaireId}
+    <choose>
+      <when test="userIds != null and userIds.size() > 0">
+        AND a.user_id IN
+        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+      </when>
+      <otherwise>AND 1 = 0</otherwise>
+    </choose>
+    <if test="from != null">AND a.create_time &gt;= #{from}</if>
+    <if test="to != null">AND a.create_time &lt;= #{to}</if>
+    GROUP BY bucket ORDER BY bucket
+  </select>
+
   <resultMap id="participantAggregateMap"
              type="com.guizhou.survey.exam.mapper.model.AnswerParticipantAggregate">
     <result column="submitted_rows" property="submittedRows"/>
@@ -34,12 +53,15 @@
         MAX(a.create_time) AS last_submit_time
       FROM answer AS a
       WHERE a.questionnaire_id = #{questionnaireId}
-      <if test="userIds != null and userIds.size() > 0">
-        AND a.user_id IN
-        <foreach collection="userIds" item="userId" open="(" separator="," close=")">
-          #{userId}
-        </foreach>
-      </if>
+      <choose>
+        <when test="userIds != null and userIds.size() > 0">
+          AND a.user_id IN
+          <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+            #{userId}
+          </foreach>
+        </when>
+        <otherwise>AND 1 = 0</otherwise>
+      </choose>
       GROUP BY a.user_id
     ) AS t
   </select>

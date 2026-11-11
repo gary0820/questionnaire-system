@@ -61,6 +61,12 @@ public class AdminAuthController {
         return Result.ok(adminAuthService.profile());
     }
 
+    @org.springframework.web.bind.annotation.PutMapping("/password")
+    public Result<Void> changePassword(@Valid @RequestBody com.guizhou.survey.auth.api.dto.OwnPasswordRequestDTO dto) {
+        adminAuthService.changePassword(dto);
+        return Result.ok();
+    }
+
     @Operation(summary = "退出登录", description = "免登录但幂等：删 Redis 会话，没有 token 也返回成功")
     @SentinelResource(value = "adminLogout", blockHandler = "blockLogout")
     @PostMapping("/logout")

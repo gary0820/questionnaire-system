@@ -37,6 +37,15 @@ public class LoginUser {
     /** admin 管理员（全权）/ viewer 只读 / examinee 答卷者 */
     private String role;
 
+    /** 后台所属机构，答卷者为空；下游仍由 auth 校验当前机构及账号有效性。 */
+    private Long orgId;
+
+    /** 后台首次改密期间仅可查看本人信息、改密、登出。 */
+    private Boolean mustChangePassword;
+
+    /** 后台会话版本，角色/机构/密码变化后旧版本即时失效。 */
+    private Long sessionVersion;
+
     /** 仅答卷者有值：角色机器码，如 student_primary / teacher_junior；后台账号为 null */
     private String roleCode;
 

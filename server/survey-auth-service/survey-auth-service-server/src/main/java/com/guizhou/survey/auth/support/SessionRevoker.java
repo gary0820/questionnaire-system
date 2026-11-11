@@ -41,6 +41,8 @@ public class SessionRevoker {
 
     /** 吊销一个后台账号（admin / viewer）的全部会话 */
     public void revokeAdminSessions(Long userId) {
+        // 先提升版本。即使后续 SCAN 清理失败，网关也会拒绝所有旧版本会话。
+        redis.opsForValue().increment(RedisKeys.adminVersion(userId));
         revoke(userId, false);
     }
 

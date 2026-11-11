@@ -27,7 +27,7 @@ spring:
                 # 都归 auth 服务）。新增管理端前缀时必须同步加进这条，
                 # 否则请求到不了 auth —— 网关找不到下游返回的是 503（不是 404），
                 # 排查时很难一眼看出是路由漏了。
-                - Path=/api/auth/**,/api/user/**,/api/role/**
+                - Path=/api/auth/**,/api/user/**,/api/role/**,/api/org/**
             - id: question
               uri: lb://survey-question-service-server
               predicates:

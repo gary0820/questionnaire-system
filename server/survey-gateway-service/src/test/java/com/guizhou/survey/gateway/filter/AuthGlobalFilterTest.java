@@ -143,6 +143,7 @@ class AuthGlobalFilterTest {
         LoginUser admin = user("admin");
         String token = tokenOf(admin);
         stubSession(token, admin);
+        when(valueOps.get(RedisKeys.adminVersion(admin.getUserId()))).thenReturn(Mono.just("0"));
 
         MockServerWebExchange exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.get("/api/auth/me")
@@ -153,6 +154,57 @@ class AuthGlobalFilterTest {
 
         assertNotNull(forwarded.get());
         assertNotNull(forwarded.get().getRequest().getHeaders().getFirst(AuthHeaders.USER_INFO));
+    }
+
+    @Test
+    void changedAccountVersionRejectsOldTokenEvenIfSessionRemains() throws Exception {
+        LoginUser admin = user("admin");
+        admin.setSessionVersion(1L);
+        String token = tokenOf(admin);
+        stubSession(token, admin);
+        when(valueOps.get(RedisKeys.adminVersion(admin.getUserId()))).thenReturn(Mono.just("2"));
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/auth/me")
+                .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token).build());
+        filter.filter(exchange, chain).block();
+        assertNull(forwarded.get());
+        assertTrue(exchange.getResponse().getBodyAsString().block().contains("\"code\":401"));
+    }
+
+    @Test
+    void firstPasswordChangeCannotReadBusinessData() throws Exception {
+        org.springframework.test.util.ReflectionTestUtils.setField(filter, "requireInitialPasswordChange", true);
+        LoginUser viewer = user("viewer");
+        viewer.setMustChangePassword(true);
+        String token = tokenOf(viewer);
+        stubSession(token, viewer);
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/report/overview")
+                .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token).build());
+        filter.filter(exchange, chain).block();
+        assertNull(forwarded.get());
+        assertTrue(exchange.getResponse().getBodyAsString().block().contains("\"code\":403"));
+    }
+
+    @Test
+    void disabledInitialChangePolicyAlsoNormalizesOldPendingSessions() throws Exception {
+        LoginUser viewer = user("viewer");
+        viewer.setMustChangePassword(true);
+        String token = tokenOf(viewer);
+        stubSession(token, viewer);
+        when(valueOps.get(RedisKeys.adminVersion(viewer.getUserId()))).thenReturn(Mono.just("0"));
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/api/report/overview")
+                .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token).build());
+        filter.filter(exchange, chain).block();
+        assertNotNull(forwarded.get());
+        LoginUser actual = objectMapper.readValue(Base64.getDecoder().decode(
+                forwarded.get().getRequest().getHeaders().getFirst(AuthHeaders.USER_INFO)), LoginUser.class);
+        assertEquals(false, actual.getMustChangePassword());
+        // 关闭改密策略不能绕过viewer原有的功能权限。
+        MockServerWebExchange forbidden = MockServerWebExchange.from(MockServerHttpRequest.get("/api/user/admin/list")
+                .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token).build());
+        forwarded.set(null);
+        filter.filter(forbidden, chain).block();
+        assertNull(forwarded.get());
+        assertTrue(forbidden.getResponse().getBodyAsString().block().contains("\"code\":403"));
     }
 
     @Test

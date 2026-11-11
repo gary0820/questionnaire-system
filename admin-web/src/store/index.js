@@ -2,6 +2,7 @@ import Vue from 'vue'
 import Vuex from 'vuex'
 import { login as loginApi, logout as logoutApi, fetchMe } from '@/api/auth'
 import { setToken, removeToken, hasToken } from '@/utils/auth'
+import { hasPermission, canAccess } from '@/utils/permissions.mjs'
 
 Vue.use(Vuex)
 
@@ -17,12 +18,13 @@ export default new Vuex.Store({
     displayName: state =>
       state.user ? (state.user.realName || state.user.username) : '',
     isAdmin: state => !!state.user && state.user.role === 'admin',
+    hasPermission: state => permission => hasPermission(state.user, permission),
 
     /**
-     * 身份描述：只有角色，没有辖区。
+     * 身份描述：角色与后端确认的机构名称。
      *
      * 2026-10-19 之前是「管理员 · 全省」「区县级 · 云岩区」这种拼法，
-     * 现在后台账号不再按辖区限权，所以只剩角色名。
+     * 当前使用 orgName 显示所属机构，实际权限仍由后端逐请求验证。
      * 放在 getter 里而不是各组件各写一遍：顶栏和首页都要显示它，
      * 两处各写一份的话，将来加一个角色必然只改一处、漏掉另一处。
      */
@@ -32,7 +34,7 @@ export default new Vuex.Store({
         return '未登录'
       }
       const labels = { admin: '管理员', viewer: '只读' }
-      return labels[u.role] || u.role || '身份未知'
+      return (labels[u.role] || u.role || '身份未知') + (u.orgName ? ' · ' + u.orgName : '')
     },
 
     /**
@@ -47,19 +49,7 @@ export default new Vuex.Store({
      * 不写 meta.roles = 所有登录者都能进（比如首页）。
      */
     canAccess: state => meta => {
-      const u = state.user
-      if (!u) {
-        return false
-      }
-      // 管理员全权（这是 7 项拍板决策之一，不是默认值）
-      if (u.role === 'admin') {
-        return true
-      }
-      const need = meta && Array.isArray(meta.roles) ? meta.roles : null
-      if (!need || need.length === 0) {
-        return true
-      }
-      return need.indexOf(u.role) >= 0
+      return canAccess(state.user, meta)
     }
   },
 
