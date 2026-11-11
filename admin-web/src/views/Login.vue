@@ -32,7 +32,6 @@
         </el-button>
       </el-form>
 
-      <p class="hint">{{ hint }}</p>
     </div>
   </div>
 </template>
@@ -48,8 +47,7 @@ export default {
       rules: {
         username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
         password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
-      },
-      hint: '默认管理员：admin / admin123'
+      }
     }
   },
   methods: {
@@ -214,12 +212,5 @@ export default {
 }
 .submit:hover .g-arrow {
   transform: translateX(4px);
-}
-.hint {
-  font-size: 12px;
-  color: #a5b0c2;
-  text-align: center;
-  line-height: 1.7;
-  margin-top: 14px;
 }
 </style>
