@@ -76,7 +76,7 @@ public class AdminAnswerQuerySupport {
         UnsubmittedPageResult page;
         if (questionnaireIds.size() != 1) {
             page = unsubmittedMultiQuestionnairePage(
-                    query, scopes, questionnaireIds, pageNo, fetchSize);
+                    query, scopes, questionnaireIds, pageNo, pageSize, fetchSize);
         } else {
             Integer questionnaireId = questionnaireIds.getFirst();
             List<Integer> roleIds = unsubmittedAnswerMapper.selectRoleIds(questionnaireId);
@@ -113,10 +113,12 @@ public class AdminAnswerQuerySupport {
             List<SchoolScopeVO> scopes,
             List<Integer> questionnaireIds,
             int pageNo,
-            int pageSize) {
+            int pageSize,
+            int fetchSize) {
         if (questionnaireIds.isEmpty()) {
             return new UnsubmittedPageResult(0L, true, List.of());
         }
+        // 多取一行只用于判断是否有下一页，偏移量仍按用户选择的每页条数计算。
         long requestedOffset = (long) (pageNo - 1) * pageSize;
         if (requestedOffset >= GLOBAL_COUNT_LOOKUP_OFFSET) {
             UnsubmittedCountResult countResult = countUnsubmitted(query, scopes);
@@ -128,11 +130,11 @@ public class AdminAnswerQuerySupport {
                     requestedOffset, ((total - 1) / pageSize) * pageSize);
             return new UnsubmittedPageResult(total, true,
                     readGlobalPageWithCounts(
-                            query, scopes, countResult.counts(), effectiveOffset, pageSize));
+                            query, scopes, countResult.counts(), effectiveOffset, fetchSize));
         }
         if (requestedOffset < DIRECT_PAGE_MAX_OFFSET) {
             return new UnsubmittedPageResult(null, false, readGlobalPage(
-                    query, scopes, questionnaireIds, requestedOffset, pageSize));
+                    query, scopes, questionnaireIds, requestedOffset, fetchSize));
         }
 
         long skipped = 0L;
@@ -145,11 +147,11 @@ public class AdminAnswerQuerySupport {
             }
             long localOffset = requestedOffset - skipped;
             List<UnsubmittedAssignment> rows = readQuestionnairePage(
-                    query, scopes, questionnaireId, localOffset, pageSize);
-            if (rows.size() < pageSize) {
+                    query, scopes, questionnaireId, localOffset, fetchSize);
+            if (rows.size() < fetchSize) {
                 rows = new ArrayList<>(rows);
                 fillFollowingQuestionnaires(
-                        query, scopes, questionnaireIds, index + 1, rows, pageSize);
+                        query, scopes, questionnaireIds, index + 1, rows, fetchSize);
             }
             return new UnsubmittedPageResult(null, false, rows);
         }
@@ -159,7 +161,7 @@ public class AdminAnswerQuerySupport {
         }
         long lastPageOffset = ((skipped - 1) / pageSize) * pageSize;
         return new UnsubmittedPageResult(skipped, true, readGlobalPage(
-                query, scopes, questionnaireIds, lastPageOffset, pageSize));
+                query, scopes, questionnaireIds, lastPageOffset, fetchSize));
     }
 
     private List<UnsubmittedAssignment> readGlobalPageWithCounts(

@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -103,6 +104,76 @@ class AdminAnswerQuerySupportTest {
                 new UnsubmittedAssignment(1, 10L),
                 new UnsubmittedAssignment(1, 11L)), result.assignments());
         verify(unsubmittedAnswerMapper, never()).countCandidatesByRole(any(), any());
+    }
+
+    @Test
+    void filteredAllQuestionnairePagesDoNotSkipLookaheadRows() {
+        when(unsubmittedAnswerMapper.selectMappedQuestionnaireIds(null)).thenReturn(List.of(1, 2));
+        when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
+        when(unsubmittedAnswerMapper.selectRoleIds(2)).thenReturn(List.of(2));
+        when(unsubmittedAnswerMapper.selectPageByRole(
+                anyInt(), anyInt(), isNull(), isNull(), eq("贵阳市"), isNull(), isNull(), anyLong(), anyInt()))
+                .thenAnswer(invocation -> {
+                    int questionnaireId = invocation.getArgument(0);
+                    long offset = invocation.getArgument(7);
+                    int limit = invocation.getArgument(8);
+                    List<Long> users = questionnaireId == 1 ? List.of(10L, 11L, 12L)
+                            : List.of(20L, 21L, 22L, 23L);
+                    return users.stream().skip(offset).limit(limit).toList();
+                });
+        when(unsubmittedAnswerMapper.countByRole(1, 1, null, null, "贵阳市", null, null)).thenReturn(3L);
+        when(unsubmittedAnswerMapper.countByRole(2, 2, null, null, "贵阳市", null, null)).thenReturn(4L);
+
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setCity("贵阳市");
+        query.setSize(2);
+        AdminAnswerQuerySupport support = support();
+
+        query.setPage(1);
+        AdminAnswerQuerySupport.UnsubmittedPageResult first = support.unsubmittedPage(query);
+        query.setPage(2);
+        AdminAnswerQuerySupport.UnsubmittedPageResult second = support.unsubmittedPage(query);
+        query.setPage(3);
+        AdminAnswerQuerySupport.UnsubmittedPageResult third = support.unsubmittedPage(query);
+        query.setPage(4);
+        AdminAnswerQuerySupport.UnsubmittedPageResult fourth = support.unsubmittedPage(query);
+
+        assertEquals(List.of(new UnsubmittedAssignment(1, 10L), new UnsubmittedAssignment(1, 11L)),
+                first.assignments());
+        assertEquals(List.of(new UnsubmittedAssignment(1, 12L), new UnsubmittedAssignment(2, 20L)),
+                second.assignments());
+        assertEquals(List.of(new UnsubmittedAssignment(2, 21L), new UnsubmittedAssignment(2, 22L)),
+                third.assignments());
+        assertEquals(List.of(new UnsubmittedAssignment(2, 23L)), fourth.assignments());
+        assertTrue(first.hasNext());
+        assertTrue(second.hasNext());
+        assertTrue(third.hasNext());
+        assertFalse(fourth.hasNext());
+    }
+
+    @Test
+    void deepAllQuestionnairePageClampsUsingRequestedPageSize() {
+        when(unsubmittedAnswerMapper.selectMappedQuestionnaireIds(null)).thenReturn(List.of(1, 2));
+        when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
+        when(unsubmittedAnswerMapper.selectRoleIds(2)).thenReturn(List.of(2));
+        when(unsubmittedAnswerMapper.countCandidatesByRole(1, null)).thenReturn(12L);
+        when(unsubmittedAnswerMapper.countCandidatesByRole(2, null)).thenReturn(13L);
+        when(unsubmittedAnswerMapper.selectPageByRole(
+                2, 2, null, null, null, null, null, 8L, 11))
+                .thenReturn(List.of(208L, 209L, 210L, 211L, 212L));
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setPage(100_001);
+        query.setSize(10);
+
+        AdminAnswerQuerySupport.UnsubmittedPageResult result = support().unsubmittedPage(query);
+
+        assertEquals(25L, result.total());
+        assertTrue(result.totalKnown());
+        assertFalse(result.hasNext());
+        assertEquals(List.of(
+                new UnsubmittedAssignment(2, 208L), new UnsubmittedAssignment(2, 209L),
+                new UnsubmittedAssignment(2, 210L), new UnsubmittedAssignment(2, 211L),
+                new UnsubmittedAssignment(2, 212L)), result.assignments());
     }
 
     @Test
