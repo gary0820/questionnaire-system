@@ -39,7 +39,7 @@ function Invoke-PublishScenario {
     } catch { $failure = $_ }
     return @{ Calls = $calls; Failure = $failure }
 }
-$keys = @('SPRING_PROFILES_ACTIVE','NACOS_NAMESPACE','NACOS_GROUP','DB_HOST','REDIS_HOST','RABBITMQ_HOST')
+$keys = @('SPRING_PROFILES_ACTIVE','NACOS_NAMESPACE','NACOS_GROUP','DB_HOST','DB_PORT','REDIS_HOST','RABBITMQ_HOST')
 $saved = @{}
 foreach ($key in $keys) {
     $saved[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
@@ -76,6 +76,15 @@ try {
     Assert ($null -ne $r.Failure -and $r.Calls.Count -eq 0) '生产命名空间污染时零 HTTP 调用'
     $env:NACOS_NAMESPACE = $null
     . (Join-Path $PSScriptRoot 'local-dev.ps1')
+    $env:DB_HOST = '172.20.0.116'
+    $allowed = $true
+    try { Assert-LocalDevEnvironment -NacosAddr '127.0.0.1:8848' } catch { $allowed = $false }
+    Assert $allowed '允许指定的开发数据库'
+    $env:DB_HOST = '192.0.2.10'
+    $blocked = $false
+    try { Assert-LocalDevEnvironment -NacosAddr '127.0.0.1:8848' } catch { $blocked = $true }
+    Assert $blocked '拒绝未指定的远程数据库'
+    $env:DB_HOST = $null
     $blocked = $false
     try { Assert-LocalDevEnvironment -NacosAddr 'production.internal:8848' } catch { $blocked = $true }
     Assert $blocked '拒绝远程 Nacos'

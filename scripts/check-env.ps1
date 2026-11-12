@@ -6,7 +6,10 @@
 # 只读检查，不改任何东西。
 # ============================================================
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet('127.0.0.1', 'localhost', '172.20.0.116')]
+    [string]$DbHost = $(if ($env:DB_HOST) { $env:DB_HOST } else { '172.20.0.116' })
+)
 
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -93,11 +96,11 @@ if (-not $docker) {
 }
 
 $containers = @{
-    'survey-mysql'    = 'MySQL 8.4'
     'survey-redis'    = 'Redis 7'
     'survey-rabbitmq' = 'RabbitMQ 3.13'
     'survey-nacos'    = 'Nacos 2.5.1'
 }
+if ($DbHost -in @('127.0.0.1', 'localhost')) { $containers['survey-mysql'] = 'MySQL 8.4' }
 if ($docker) {
     foreach ($name in $containers.Keys) {
         $state = (& docker inspect -f '{{.State.Status}}' $name 2>$null) -as [string]
@@ -108,14 +111,16 @@ if ($docker) {
 
 Write-Host ''
 Write-Host '端口' -ForegroundColor Cyan
-foreach ($port in @(@(3306, 'MySQL'), @(6380, 'Redis'), @(5672, 'RabbitMQ'), @(8848, 'Nacos HTTP'), @(9848, 'Nacos gRPC'), @(8190, '网关'))) {
+foreach ($port in @(@($DbHost, 3306, 'MySQL'), @('127.0.0.1', 6380, 'Redis'),
+    @('127.0.0.1', 5672, 'RabbitMQ'), @('127.0.0.1', 8848, 'Nacos HTTP'),
+    @('127.0.0.1', 9848, 'Nacos gRPC'), @('127.0.0.1', 8190, '网关'))) {
     $inUse = $false
     try {
         $c = New-Object System.Net.Sockets.TcpClient
-        $inUse = $c.ConnectAsync('127.0.0.1', $port[0]).Wait(400)
+        $inUse = $c.ConnectAsync($port[0], $port[1]).Wait(400)
         $c.Dispose()
     } catch { }
-    if ($inUse) { Pass "$($port[0]) $($port[1]) 已监听" } else { Warn "$($port[0]) $($port[1]) 未监听" '如果还没启动服务，属于正常' }
+    if ($inUse) { Pass "$($port[0]):$($port[1]) $($port[2]) 已监听" } else { Warn "$($port[0]):$($port[1]) $($port[2]) 未监听" '如果还没启动服务，属于正常' }
 }
 
 Write-Host ''

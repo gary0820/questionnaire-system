@@ -4,6 +4,7 @@
 #   .\scripts\dev-up.ps1                     中间件 + Nacos + 发布配置 + 5 个服务
 #   .\scripts\dev-up.ps1 -Build              先 mvn package 再起
 #   .\scripts\dev-up.ps1 -SkipInfra          中间件已经起着（或你自己起好了）
+#   .\scripts\dev-up.ps1 -DbHost 127.0.0.1   使用本机 MySQL（默认 172.20.0.116）
 #   .\scripts\dev-up.ps1 -NacosHome D:\nacos 改用本机解压的 Nacos（默认用 docker 里那个）
 #
 # 密码来源（不传参就按这个顺序取）：
@@ -22,6 +23,8 @@ param(
     [string]$NacosAddr = $(if ($env:NACOS_ADDR) { $env:NACOS_ADDR } else { '127.0.0.1:8848' }),
     [string]$NacosUsername = $(if ($env:NACOS_USERNAME) { $env:NACOS_USERNAME } else { 'nacos' }),
     [string]$NacosPassword = $(if ($env:NACOS_PASSWORD) { $env:NACOS_PASSWORD } else { 'highway123' }),
+    [ValidateSet('127.0.0.1', 'localhost', '172.20.0.116')]
+    [string]$DbHost = $(if ($env:DB_HOST) { $env:DB_HOST } else { '172.20.0.116' }),
     [string]$DbUser = $(if ($env:DB_USER) { $env:DB_USER } else { 'root' }),
     [string]$DbPassword = $(if ($env:DB_PASSWORD) { $env:DB_PASSWORD } else { 'zhanshen0019' })
 )
@@ -30,9 +33,10 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'local-dev.ps1')
 Assert-LocalDevEnvironment -NacosAddr $NacosAddr
-# 目前 dev JDBC 地址固定为 3306；避免容器换端口但服务仍连接旧数据库。
-if ($env:MYSQL_PORT -and $env:MYSQL_PORT -ne '3306') { throw 'dev 模板要求 MYSQL_PORT=3306。' }
-if (-not $SkipInfra -and $DbUser -ne 'root') { throw '自动创建的 MySQL 使用 root；其他用户请先自行建好并使用 -SkipInfra。' }
+$localDb = $DbHost -in @('127.0.0.1', 'localhost')
+# 本机容器使用 3306；远程开发库不启动或依赖本机 MySQL 容器。
+if ($localDb -and $env:MYSQL_PORT -and $env:MYSQL_PORT -ne '3306') { throw '本机 MySQL 要求 MYSQL_PORT=3306。' }
+if ($localDb -and -not $SkipInfra -and $DbUser -ne 'root') { throw '自动创建的 MySQL 使用 root；其他用户请先自行建好并使用 -SkipInfra。' }
 $nacosHttpPort = [int]($NacosAddr.Split(':')[1])
 if (-not $SkipInfra -and (($env:NACOS_HTTP_PORT -and [int]$env:NACOS_HTTP_PORT -ne $nacosHttpPort) -or
     ($env:NACOS_GRPC_PORT -and [int]$env:NACOS_GRPC_PORT -ne ($nacosHttpPort + 1000)))) {
@@ -41,7 +45,7 @@ if (-not $SkipInfra -and (($env:NACOS_HTTP_PORT -and [int]$env:NACOS_HTTP_PORT -
 $childEnvironment = @{
     SPRING_PROFILES_ACTIVE = 'dev'; NACOS_NAMESPACE = 'survey-dev'; NACOS_GROUP = 'survey'
     NACOS_ADDR = $NacosAddr; NACOS_USERNAME = $NacosUsername; NACOS_PASSWORD = $NacosPassword
-    DB_USER = $DbUser; DB_PASSWORD = $DbPassword
+    DB_HOST = $DbHost; DB_PORT = '3306'; DB_USER = $DbUser; DB_PASSWORD = $DbPassword
     NACOS_HTTP_PORT = "$nacosHttpPort"; NACOS_GRPC_PORT = "$($nacosHttpPort + 1000)"
     SPRING_DATA_REDIS_HOST = '127.0.0.1'
     SPRING_DATA_REDIS_PORT = $(if ($env:REDIS_PORT) { $env:REDIS_PORT } else { '6380' })
@@ -111,15 +115,18 @@ if (-not $SkipInfra) {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         throw '找不到 docker。先装 Docker Desktop 并启动它（需要 WSL2）。'
     }
-    Write-Host '启动中间件（MySQL / Redis / RabbitMQ）...'
-    $infraServices = @('mysql', 'redis', 'rabbitmq')
+    Write-Host "启动本机中间件（数据库：$DbHost）..."
+    $infraServices = @('redis', 'rabbitmq')
+    if ($localDb) { $infraServices += 'mysql' }
     if (-not $NacosHome) { $infraServices += 'nacos' }
     docker compose -f $composeFile --profile local-infra up -d @infraServices
     if ($LASTEXITCODE -ne 0) { throw 'docker compose up 失败，看上面的输出。' }
 
-    Write-Host '等待中间件健康检查通过（首次启动 MySQL 要跑建库脚本，可能 1~2 分钟）...'
-    if (-not (Wait-Healthy 'survey-mysql' 300)) { throw 'MySQL 没在 5 分钟内变 healthy，docker compose logs mysql 看原因。' }
-    Write-Host '  mysql    OK'
+    Write-Host '等待本机中间件健康检查通过...'
+    if ($localDb) {
+        if (-not (Wait-Healthy 'survey-mysql' 300)) { throw 'MySQL 没在 5 分钟内变 healthy，docker compose logs mysql 看原因。' }
+        Write-Host '  mysql    OK'
+    }
     if (-not (Wait-Healthy 'survey-redis' 120)) { throw 'Redis 没变 healthy，docker compose logs redis 看原因。' }
     Write-Host '  redis    OK'
     if (-not (Wait-Healthy 'survey-rabbitmq' 180)) { throw 'RabbitMQ 没变 healthy，docker compose logs rabbitmq 看原因。' }

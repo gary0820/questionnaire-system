@@ -9,7 +9,10 @@ function Assert-LocalDevEnvironment {
         ($env:NACOS_GROUP -and $env:NACOS_GROUP -ne 'survey')) {
         throw '检测到非开发 profile、命名空间或分组，请在干净的开发终端执行。'
     }
-    foreach ($key in @('DB_HOST', 'REDIS_HOST', 'RABBITMQ_HOST')) {
+    if ($env:DB_HOST -and $env:DB_HOST -notin @('127.0.0.1', 'localhost', '172.20.0.116')) {
+        throw '开发脚本只允许本机或指定的开发数据库 172.20.0.116。'
+    }
+    foreach ($key in @('REDIS_HOST', 'RABBITMQ_HOST')) {
         $value = [Environment]::GetEnvironmentVariable($key, 'Process')
         if ($value -and $value -notin @('127.0.0.1', 'localhost')) { throw "开发脚本不允许远程 $key。" }
     }
