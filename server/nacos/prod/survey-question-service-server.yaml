@@ -35,8 +35,8 @@ spring:
     password: ${DB_PASSWORD}
     hikari:
       pool-name: QuestionHikari
-      maximum-pool-size: 50
-      minimum-idle: 10
+      maximum-pool-size: 150
+      minimum-idle: 50
       connection-timeout: 30000
       idle-timeout: 600000
       max-lifetime: 1800000
