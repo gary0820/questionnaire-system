@@ -36,8 +36,26 @@
       AND CAST(u.county AS BINARY) &lt;=&gt; CAST(#{scope.county} AS BINARY)
       AND CAST(u.school_name AS BINARY) = CAST(#{scope.school} AS BINARY)
   </sql>
-  <select id="count" resultType="long">
-    SELECT COUNT(*) <include refid="eligibleSchool"/>
+  <select id="countsByScopes"
+          resultType="com.guizhou.survey.auth.mapper.model.SchoolScopeCount">
+    SELECT
+      u.city AS city,
+      u.county AS county,
+      u.school_name AS school,
+      COUNT(*) AS count
+    FROM survey_auth.exam_role_questionnaire AS m
+    JOIN survey_auth.exam_user AS u FORCE INDEX(idx_user_role_status_org_id)
+      ON u.role_id = m.role_id
+     AND u.status = 1
+    WHERE m.questionnaire_id = #{questionnaireId}
+      AND (
+      <foreach collection="scopes" item="scope" separator=" OR ">
+        (u.city = #{scope.city}
+         AND u.county = #{scope.county}
+         AND u.school_name = #{scope.school})
+      </foreach>
+      )
+    GROUP BY u.city, u.county, u.school_name
   </select>
   <select id="ids" resultType="long">
     SELECT u.id <include refid="eligibleSchool"/>

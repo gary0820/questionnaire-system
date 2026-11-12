@@ -48,6 +48,9 @@
   <resultMap id="scopedUserAnswerStatMap"
              type="com.guizhou.survey.exam.mapper.model.ScopedUserAnswerStat">
     <id column="user_id" property="userId"/>
+    <result column="city" property="city"/>
+    <result column="county" property="county"/>
+    <result column="school_name" property="school"/>
     <result column="submit_count" property="submitCount"/>
     <result column="first_submit_time" property="firstSubmitTime"/>
     <result column="last_submit_time" property="lastSubmitTime"/>
@@ -55,27 +58,34 @@
 
   <select id="selectScopedUserStats" resultMap="scopedUserAnswerStatMap">
     SELECT
+      u.city,
+      u.county,
+      u.school_name,
       a.user_id,
       COUNT(*) AS submit_count,
       MIN(a.create_time) AS first_submit_time,
       MAX(a.create_time) AS last_submit_time
-    FROM survey_auth.exam_user AS u FORCE INDEX(idx_user_city_county_school)
+    FROM survey_auth.exam_role_questionnaire AS m
+    JOIN survey_auth.exam_user AS u FORCE INDEX(idx_user_role_status_org_id)
+      ON u.role_id = m.role_id
+     AND u.status = 1
     JOIN survey_exam.answer AS a FORCE INDEX(idx_user_questionnaire_time)
       ON a.user_id = u.id
-     AND a.questionnaire_id = #{questionnaireId}
-    WHERE u.status = 1
-      AND u.city = #{scope.city}
-      AND u.county = #{scope.county}
-      AND u.school_name = #{scope.school}
-      AND CAST(u.city AS BINARY) &lt;=&gt; CAST(#{scope.city} AS BINARY)
-      AND CAST(u.county AS BINARY) &lt;=&gt; CAST(#{scope.county} AS BINARY)
-      AND CAST(u.school_name AS BINARY) = CAST(#{scope.school} AS BINARY)
-    GROUP BY a.user_id
+     AND a.questionnaire_id = m.questionnaire_id
+    WHERE m.questionnaire_id = #{questionnaireId}
+      AND (
+      <foreach collection="scopes" item="scope" separator=" OR ">
+        (u.city = #{scope.city}
+         AND u.county = #{scope.county}
+         AND u.school_name = #{scope.school})
+      </foreach>
+      )
+    GROUP BY u.city, u.county, u.school_name, a.user_id
   </select>
 
   <select id="selectParticipants" resultMap="participantAggregateMap">
     SELECT
-      COUNT(*) AS submitted_rows,
+      COALESCE(SUM(t.submit_count), 0) AS submitted_rows,
       COUNT(*) AS submitted_people,
       COALESCE(SUM(CASE WHEN t.submit_count >= 2 THEN 1 ELSE 0 END), 0) AS repeat_people,
       MIN(t.first_submit_time) AS first_submit_time,
@@ -101,35 +111,23 @@
     ) AS t
   </select>
 
-  <select id="selectQuestionnaireTimeSummary" resultMap="participantAggregateMap">
+  <select id="selectQuestionnaireAggregate" resultMap="participantAggregateMap">
     SELECT
-      COUNT(*) AS submitted_rows,
+      COALESCE(SUM(t.submit_count), 0) AS submitted_rows,
       COUNT(*) AS submitted_people,
-      MIN(latest.latest_time) AS first_submit_time,
-      MAX(latest.latest_time) AS last_submit_time
+      COALESCE(SUM(CASE WHEN t.submit_count &gt;= 2 THEN 1 ELSE 0 END), 0) AS repeat_people,
+      MIN(t.first_submit_time) AS first_submit_time,
+      MAX(t.last_submit_time) AS last_submit_time
     FROM (
-      SELECT a.user_id, MAX(a.create_time) AS latest_time
-      FROM answer AS a
+      SELECT
+        a.user_id,
+        COUNT(*) AS submit_count,
+        MIN(a.create_time) AS first_submit_time,
+        MAX(a.create_time) AS last_submit_time
+      FROM answer AS a FORCE INDEX(idx_questionnaire_user_time)
       WHERE a.questionnaire_id = #{questionnaireId}
       GROUP BY a.user_id
-    ) AS latest
-  </select>
-
-  <select id="selectSubmittedPeople" resultType="long">
-    SELECT COUNT(DISTINCT a.user_id)
-    FROM answer AS a
-    WHERE a.questionnaire_id = #{questionnaireId}
-  </select>
-
-  <select id="selectRepeatPeople" resultType="long">
-    SELECT COUNT(*)
-    FROM (
-      SELECT a.user_id
-      FROM answer AS a
-      WHERE a.questionnaire_id = #{questionnaireId}
-      GROUP BY a.user_id
-      HAVING COUNT(*) &gt;= 2
-    ) AS repeated
+    ) AS t
   </select>
 
   <select id="selectSubmittedUserIdsPage" resultType="java.lang.Long">

@@ -2,6 +2,7 @@ package com.guizhou.survey.report;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
+import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.LoginUser;
@@ -12,11 +13,15 @@ import com.guizhou.survey.exam.api.vo.AnswerTrendVO;
 import com.guizhou.survey.exam.api.vo.ScopedSummaryVO;
 import com.guizhou.survey.report.controller.ReportExportController;
 import com.guizhou.survey.report.provider.AnswerDataProvider;
+import com.guizhou.survey.report.provider.dto.CityCountySubmittedDTO;
+import com.guizhou.survey.report.provider.dto.ParticipantsDTO;
+import com.guizhou.survey.report.provider.dto.TrendDTO;
 import com.guizhou.survey.report.service.impl.ReportStatServiceImpl;
 import com.guizhou.survey.report.vo.RegionStatVO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.task.SyncTaskExecutor;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -31,7 +36,9 @@ class ScopedRegionReportTest {
     @BeforeEach
     void setup() {
         scoped = mock(ScopedReportClient.class);
-        service = new ReportStatServiceImpl(mock(AnswerDataProvider.class), mock(AuthUserClient.class), scoped);
+        service = new ReportStatServiceImpl(
+                mock(AnswerDataProvider.class), mock(AuthUserClient.class), scoped,
+                new SyncTaskExecutor());
         UserContext.set(LoginUser.builder().userId(1L).role(Roles.ADMIN).orgId(10L)
                 .dataScope(4).superAdmin(false)
                 .permissions(java.util.List.of(
@@ -87,6 +94,49 @@ class ScopedRegionReportTest {
         assertEquals(2, dashboard.getRegions().size());
         assertEquals("2026-11-12 10:00", dashboard.getTrend().getFirst().getTime());
         verify(scoped, times(1)).summary(1, null, null, "hour");
+    }
+
+    @Test
+    void unscopedDashboardUsesCountyAggregatesWithoutDuplicateFullScans() {
+        AnswerDataProvider provider = mock(AnswerDataProvider.class);
+        AuthUserClient auth = mock(AuthUserClient.class);
+        service = new ReportStatServiceImpl(provider, auth, scoped, new SyncTaskExecutor());
+        UserContext.set(LoginUser.builder().userId(1L).role(Roles.ADMIN).superAdmin(true)
+                .permissions(List.of(com.guizhou.survey.common.auth.PermissionCodes.REPORT_VIEW))
+                .build());
+
+        ParticipantsDTO participants = new ParticipantsDTO();
+        participants.setSubmittedPeople(18);
+        participants.setRepeatPeople(2);
+        when(provider.participants(1, null, null)).thenReturn(participants);
+        when(auth.countByCounty(1)).thenReturn(Result.ok(List.of(
+                new CityCountyCountVO("贵阳市", "云岩区", 10L),
+                new CityCountyCountVO("贵阳市", "南明区", 10L),
+                new CityCountyCountVO("遵义市", "红花岗区", 5L))));
+        CityCountySubmittedDTO yunyan = new CityCountySubmittedDTO();
+        yunyan.setCity("贵阳市");
+        yunyan.setCounty("云岩区");
+        yunyan.setSubmittedPeople(10);
+        CityCountySubmittedDTO nanming = new CityCountySubmittedDTO();
+        nanming.setCity("贵阳市");
+        nanming.setCounty("南明区");
+        nanming.setSubmittedPeople(8);
+        when(provider.countByCounty(1)).thenReturn(List.of(yunyan, nanming));
+        TrendDTO point = new TrendDTO();
+        point.setBucket("2026-11-12 10:00");
+        point.setCount(18);
+        when(provider.trend(1, null, null, "hour")).thenReturn(List.of(point));
+
+        var dashboard = service.dashboard(1, null, null, "hour");
+
+        assertEquals(25, dashboard.getOverview().getTotal());
+        assertEquals(18, dashboard.getOverview().getSubmitted());
+        assertEquals(2, dashboard.getOverview().getRepeat());
+        assertEquals(18, dashboard.getRegions().getFirst().getSubmitted());
+        verify(auth).countByCounty(1);
+        verify(auth, never()).countByCity(any());
+        verify(provider, never()).countByCity(any());
+        assertNotNull(UserContext.get());
     }
 
     @Test

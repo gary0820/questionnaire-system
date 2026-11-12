@@ -50,8 +50,15 @@ public class ScopedReportController {
         Map<String, Integer> trend = new TreeMap<>();
         DateTimeFormatter trendFormatter = DateTimeFormatter.ofPattern(
                 "day".equals(bucket) ? "yyyy-MM-dd" : "yyyy-MM-dd HH:00");
-        for (SchoolScopeVO school : auth.schools(questionnaireId).orThrow()) {
-            List<ScopedUserAnswerStat> stats = mapper.selectScopedUserStats(questionnaireId, school);
+        List<SchoolScopeVO> schools = auth.schools(questionnaireId).orThrow();
+        List<ScopedUserAnswerStat> allStats = schools.isEmpty()
+                ? List.of() : mapper.selectScopedUserStats(questionnaireId, schools);
+        Map<SchoolKey, List<ScopedUserAnswerStat>> statsBySchool = allStats.stream()
+                .collect(java.util.stream.Collectors.groupingBy(stat -> new SchoolKey(
+                        stat.getCity(), stat.getCounty(), stat.getSchool())));
+        for (SchoolScopeVO school : schools) {
+            List<ScopedUserAnswerStat> stats = statsBySchool.getOrDefault(
+                    new SchoolKey(school.getCity(), school.getCounty(), school.getSchool()), List.of());
             long schoolSubmitted = stats.size();
             for (ScopedUserAnswerStat stat : stats) {
                 if (stat.getSubmitCount() != null && stat.getSubmitCount() >= 2) {
@@ -80,6 +87,9 @@ public class ScopedReportController {
         List<AnswerTrendVO> points = trend.entrySet().stream()
                 .map(item -> new AnswerTrendVO(item.getKey(), item.getValue())).toList();
         return Result.ok(new ScopedSummaryVO(total, submitted, repeat, first, last, rows, points));
+    }
+
+    private record SchoolKey(String city, String county, String school) {
     }
 
     /** 两个时间参数共用格式校验。 */

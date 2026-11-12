@@ -412,7 +412,7 @@
         SELECT u.city AS city,
                u.county AS county,
                COUNT(*) AS cnt
-        FROM exam_user AS u
+        FROM exam_user AS u FORCE INDEX(idx_user_role_status_org_id)
         JOIN exam_role_questionnaire AS m
           ON m.role_id = u.role_id
          AND m.questionnaire_id = #{questionnaireId}
@@ -424,7 +424,7 @@
     <select id="countByCity" resultMap="CityCountMap">
         SELECT u.city AS city,
                COUNT(*) AS cnt
-        FROM exam_user AS u
+        FROM exam_user AS u FORCE INDEX(idx_user_role_status_org_id)
         JOIN exam_role_questionnaire AS m
           ON m.role_id = u.role_id
          AND m.questionnaire_id = #{questionnaireId}

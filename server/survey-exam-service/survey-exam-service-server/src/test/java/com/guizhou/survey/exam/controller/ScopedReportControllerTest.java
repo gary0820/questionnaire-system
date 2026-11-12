@@ -40,9 +40,9 @@ class ScopedReportControllerTest {
         SchoolScopeVO school = new SchoolScopeVO(
                 100L, "六盘水市", "钟山区", "第80中学", 2L);
         when(auth.schools(9)).thenReturn(Result.ok(List.of(school)));
-        when(mapper.selectScopedUserStats(9, school)).thenReturn(List.of(
-                stat(1, "2026-11-12T10:10:00", "2026-11-12T10:40:00"),
-                stat(2, "2026-11-12T11:00:00", "2026-11-12T11:20:00")));
+        when(mapper.selectScopedUserStats(9, List.of(school))).thenReturn(List.of(
+                stat(school, 1, "2026-11-12T10:10:00", "2026-11-12T10:40:00"),
+                stat(school, 2, "2026-11-12T11:00:00", "2026-11-12T11:20:00")));
         UserContext.set(LoginUser.builder()
                 .role(Roles.ADMIN)
                 .permissions(List.of(PermissionCodes.REPORT_VIEW))
@@ -61,9 +61,12 @@ class ScopedReportControllerTest {
         verify(auth, never()).userIds(anyInt(), anyLong(), anyLong());
     }
 
-    private ScopedUserAnswerStat stat(
+    private ScopedUserAnswerStat stat(SchoolScopeVO school,
             long submitCount, String firstTime, String lastTime) {
         ScopedUserAnswerStat stat = new ScopedUserAnswerStat();
+        stat.setCity(school.getCity());
+        stat.setCounty(school.getCounty());
+        stat.setSchool(school.getSchool());
         stat.setUserId(10L + submitCount);
         stat.setSubmitCount(submitCount);
         stat.setFirstSubmitTime(LocalDateTime.parse(firstTime));

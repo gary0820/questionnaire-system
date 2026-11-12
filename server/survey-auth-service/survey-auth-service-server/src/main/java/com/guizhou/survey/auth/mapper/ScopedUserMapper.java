@@ -2,6 +2,7 @@ package com.guizhou.survey.auth.mapper;
 
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.mapper.model.ExamineeOrgRow;
+import com.guizhou.survey.auth.mapper.model.SchoolScopeCount;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import java.util.List;
@@ -14,8 +15,10 @@ public interface ScopedUserMapper {
 
     /** 全部机构范围：一次查出所有启用应填人员关联的问卷。 */
     List<Integer> allQuestionnaireIds();
-    /** 同时按有效名单、角色挂卷和精确学校过滤。 */
-    long count(@Param("questionnaireId") Integer questionnaireId, @Param("scope") SchoolScopeVO scope);
+    /** 一次统计全部授权学校的应填人数，避免逐校 N+1。 */
+    List<SchoolScopeCount> countsByScopes(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("scopes") List<SchoolScopeVO> scopes);
     /** 原用户有权限时才调用，SQL固定最多1000条，不返回个人资料。 */
     List<Long> ids(@Param("questionnaireId") Integer questionnaireId,
                    @Param("scope") SchoolScopeVO scope, @Param("afterId") Long afterId);

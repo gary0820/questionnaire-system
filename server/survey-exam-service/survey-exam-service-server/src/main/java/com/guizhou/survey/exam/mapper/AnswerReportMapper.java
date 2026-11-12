@@ -26,17 +26,11 @@ public interface AnswerReportMapper {
     /** 直接按学校范围聚合答卷者，避免按用户批次跨服务循环。 */
     List<ScopedUserAnswerStat> selectScopedUserStats(
             @Param("questionnaireId") Integer questionnaireId,
-            @Param("scope") SchoolScopeVO scope);
+            @Param("scopes") List<SchoolScopeVO> scopes);
 
-    /** 全卷提交行数及首末提交时间，使用问卷+时间索引。 */
-    AnswerParticipantAggregate selectQuestionnaireTimeSummary(
+    /** 一次扫描完成提交行数、去重人数、重复人数和首末提交时间。 */
+    AnswerParticipantAggregate selectQuestionnaireAggregate(
             @Param("questionnaireId") Integer questionnaireId);
-
-    /** 全卷去重提交人数。 */
-    long selectSubmittedPeople(@Param("questionnaireId") Integer questionnaireId);
-
-    /** 全卷提交次数不少于两次的人数。 */
-    long selectRepeatPeople(@Param("questionnaireId") Integer questionnaireId);
 
     List<Long> selectSubmittedUserIdsPage(
             @Param("questionnaireId") Integer questionnaireId,

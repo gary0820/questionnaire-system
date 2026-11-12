@@ -44,7 +44,7 @@ import java.util.concurrent.CompletableFuture;
 public class AnswerReportServiceImpl implements AnswerReportService {
     private static final int USER_BATCH_SIZE = 1000;
     private static final int USER_PAGE_SIZE = 5000;
-    private static final int PROFILE_USER_PAGE_SIZE = 5000;
+    private static final int PROFILE_USER_PAGE_SIZE = 20_000;
     private static final int PROFILE_AGGREGATION_PARALLELISM = 8;
     private static final Duration PROFILE_CACHE_TTL = Duration.ofMinutes(5);
     private static final String PROFILE_CACHE_PREFIX =
@@ -82,11 +82,11 @@ public class AnswerReportServiceImpl implements AnswerReportService {
         boolean hasAreaFilter = StringUtils.hasText(query.getCity())
                 || StringUtils.hasText(query.getCounty());
         if (!hasAreaFilter) {
-            AnswerParticipantAggregate aggregate = answerReportMapper.selectQuestionnaireTimeSummary(
+            AnswerParticipantAggregate aggregate = answerReportMapper.selectQuestionnaireAggregate(
                     query.getQuestionnaireId());
             submittedRows = longValue(aggregate.getSubmittedRows());
-            submittedPeople = answerReportMapper.selectSubmittedPeople(query.getQuestionnaireId());
-            repeatPeople = answerReportMapper.selectRepeatPeople(query.getQuestionnaireId());
+            submittedPeople = longValue(aggregate.getSubmittedPeople());
+            repeatPeople = longValue(aggregate.getRepeatPeople());
             firstSubmitTime = aggregate.getFirstSubmitTime();
             lastSubmitTime = aggregate.getLastSubmitTime();
         } else {

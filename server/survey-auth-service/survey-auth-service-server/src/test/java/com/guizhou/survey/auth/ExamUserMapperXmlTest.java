@@ -103,6 +103,18 @@ class ExamUserMapperXmlTest {
                 .doesNotContain("CAST(");
     }
 
+    @Test
+    void expectedRegionCountsUseRoleStatusOrgCoveringIndex() {
+        Map<String, Object> params = Map.of("questionnaireId", 9);
+        for (String statement : List.of("countByCity", "countByCounty")) {
+            String sql = configuration.getMappedStatement(
+                            "com.guizhou.survey.auth.mapper.ExamUserMapper." + statement)
+                    .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+            assertThat(sql).contains(
+                    "FORCE INDEX(idx_user_role_status_org_id)", "m.questionnaire_id = ?");
+        }
+    }
+
     private String boundSql(String statement, ExamUserPageDTO dto) {
         String id = "com.guizhou.survey.auth.mapper.ExamUserMapper." + statement;
         Map<String, Object> params = new HashMap<>();

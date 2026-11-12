@@ -123,6 +123,30 @@ class AnswerLatestRecordQueryXmlTest {
     }
 
     @Test
+    void participantsUseOneDeduplicatedAggregate() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("questionnaireId", 9);
+        String sql = boundSql(
+                "com.guizhou.survey.exam.mapper.AnswerReportMapper.selectQuestionnaireAggregate", params);
+        assertThat(sql).contains("SUM(t.submit_count)", "COUNT(*) AS submitted_people",
+                "CASE WHEN t.submit_count >= 2", "GROUP BY a.user_id");
+    }
+
+    @Test
+    void scopedStatsQueryAllSchoolsOnceAndDeduplicatesByUser() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("questionnaireId", 9);
+        params.put("scopes", List.of(
+                new SchoolScopeVO(1L, "甲市", "甲县", "甲校", 10L),
+                new SchoolScopeVO(2L, "甲市", "乙县", "乙校", 20L)));
+        String sql = boundSql(
+                "com.guizhou.survey.exam.mapper.AnswerReportMapper.selectScopedUserStats", params);
+        assertThat(sql).contains("idx_user_role_status_org_id", "m.questionnaire_id = ?",
+                        "u.school_name = ?", "GROUP BY u.city, u.county, u.school_name, a.user_id")
+                .contains(" OR ");
+    }
+
+    @Test
     void unsubmittedCountUsesScopedAnsweredSubqueryInsteadOfPerUserAntiJoin() {
         Map<String, Object> params = new HashMap<>();
         params.put("questionnaireId", 13);

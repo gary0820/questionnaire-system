@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.InputStream;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,22 +37,27 @@ class ScopedUserMapperXmlTest {
     }
 
     @Test
-    void scopedCountAndIdsForceSchoolCompositeIndex() throws Exception {
+    void scopedCountsUseOneRoleOrgQueryAndIdsKeepSchoolIndex() throws Exception {
         Configuration configuration = configuration();
+        SchoolScopeVO school = new SchoolScopeVO(
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null);
         Map<String, Object> params = new HashMap<>();
         params.put("questionnaireId", 9);
-        params.put("scope", new SchoolScopeVO(
-                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+        params.put("scope", school);
+        params.put("scopes", List.of(school));
         params.put("afterId", 0L);
 
         String countSql = configuration.getMappedStatement(
-                        "com.guizhou.survey.auth.mapper.ScopedUserMapper.count")
+                        "com.guizhou.survey.auth.mapper.ScopedUserMapper.countsByScopes")
                 .getBoundSql(params).getSql().replaceAll("\\s+", " ");
         String idsSql = configuration.getMappedStatement(
                         "com.guizhou.survey.auth.mapper.ScopedUserMapper.ids")
                 .getBoundSql(params).getSql().replaceAll("\\s+", " ");
 
-        assertThat(countSql).contains("FORCE INDEX(idx_user_city_county_school)");
+        assertThat(countSql).contains(
+                "FORCE INDEX(idx_user_role_status_org_id)",
+                "m.questionnaire_id = ?",
+                "GROUP BY u.city, u.county, u.school_name");
         assertThat(idsSql).contains("FORCE INDEX(idx_user_city_county_school)");
     }
 

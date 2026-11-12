@@ -59,9 +59,7 @@ class AnswerReportServiceImplTest {
     @Test
     void participantsKeepsRowsAndDeduplicatedPeopleSeparate() {
         AnswerParticipantAggregate aggregate = aggregate(6, 3, 2);
-        when(answerReportMapper.selectQuestionnaireTimeSummary(1)).thenReturn(aggregate);
-        when(answerReportMapper.selectSubmittedPeople(1)).thenReturn(3L);
-        when(answerReportMapper.selectRepeatPeople(1)).thenReturn(2L);
+        when(answerReportMapper.selectQuestionnaireAggregate(1)).thenReturn(aggregate);
 
         AnswerParticipantsVO result = service.participants(statQuery());
 
@@ -122,7 +120,7 @@ class AnswerReportServiceImplTest {
 
     @Test
     void countByCityReturnsSortedDeduplicatedPeople() {
-        when(answerReportMapper.selectSubmittedUserIdsPage(1, 0L, 5000))
+        when(answerReportMapper.selectSubmittedUserIdsPage(1, 0L, 20_000))
                 .thenReturn(List.of(1L, 2L, 3L));
         when(authUserClient.countRegionsByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
                 new UserRegionCountVO("贵阳市", "云岩区", 1L),
@@ -139,7 +137,7 @@ class AnswerReportServiceImplTest {
 
     @Test
     void countByCountyKeepsCityCountyPairAndMissingCounty() {
-        when(answerReportMapper.selectSubmittedUserIdsPage(1, 0L, 5000))
+        when(answerReportMapper.selectSubmittedUserIdsPage(1, 0L, 20_000))
                 .thenReturn(List.of(1L, 2L, 3L));
         when(authUserClient.countRegionsByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
                 new UserRegionCountVO("贵阳市", "云岩区", 1L),
@@ -203,9 +201,7 @@ class AnswerReportServiceImplTest {
         AnswerParticipantAggregate empty = aggregate(0, 0, 0);
         empty.setFirstSubmitTime(null);
         empty.setLastSubmitTime(null);
-        when(answerReportMapper.selectQuestionnaireTimeSummary(1)).thenReturn(empty);
-        when(answerReportMapper.selectSubmittedPeople(1)).thenReturn(0L);
-        when(answerReportMapper.selectRepeatPeople(1)).thenReturn(0L);
+        when(answerReportMapper.selectQuestionnaireAggregate(1)).thenReturn(empty);
         AnswerParticipantsVO result = service.participants(statQuery());
         assertNull(result.getFirstSubmitTime());
         assertNull(result.getLastSubmitTime());
