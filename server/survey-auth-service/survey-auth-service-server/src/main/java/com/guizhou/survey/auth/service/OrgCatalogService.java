@@ -39,6 +39,7 @@ import java.util.Set;
 public class OrgCatalogService {
     private static final String PROVINCE_NAME = "贵州省";
     private static final String PROVINCE_CODE = "province:guizhou";
+    private static final int ORG_INSERT_BATCH_SIZE = 1000;
 
     private final SysOrgMapper orgMapper;
     private final SysUserMapper userMapper;
@@ -142,7 +143,10 @@ public class OrgCatalogService {
         validateReferences(desiredIds);
 
         orgMapper.delete(new LambdaQueryWrapper<SysOrg>().isNotNull(SysOrg::getId));
-        desired.forEach(orgMapper::insert);
+        for (int from = 0; from < desired.size(); from += ORG_INSERT_BATCH_SIZE) {
+            orgMapper.insertBatch(desired.subList(from,
+                    Math.min(from + ORG_INSERT_BATCH_SIZE, desired.size())));
+        }
         long cityCount = desired.stream().filter(org -> "city".equals(org.getType())).count();
         long countyCount = desired.stream().filter(org -> "county".equals(org.getType())).count();
         long schoolCount = desired.stream().filter(org -> "school".equals(org.getType())).count();

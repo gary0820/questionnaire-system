@@ -1,5 +1,7 @@
 package com.guizhou.survey.auth;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.guizhou.survey.auth.entity.SysOrg;
 import com.guizhou.survey.auth.entity.SysUser;
 import com.guizhou.survey.auth.mapper.ScopedUserMapper;
@@ -9,6 +11,8 @@ import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.mapper.model.ExamineeOrgRow;
 import com.guizhou.survey.auth.service.OrgCatalogService;
 import com.guizhou.survey.common.api.BizException;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -24,6 +28,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class OrgCatalogServiceTest {
+    @BeforeAll
+    static void initTableMetadata() {
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "org-catalog-test");
+        TableInfoHelper.initTableInfo(assistant, SysOrg.class);
+        TableInfoHelper.initTableInfo(assistant, SysUser.class);
+    }
+
     @Test
     void readsPersistedOrganizationsWithoutScanningExaminees() {
         SysOrgMapper orgMapper = mock(SysOrgMapper.class);
@@ -58,10 +69,11 @@ class OrgCatalogServiceTest {
 
         var result = service.syncFromExaminees();
 
-        ArgumentCaptor<SysOrg> captor = ArgumentCaptor.forClass(SysOrg.class);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<SysOrg>> captor = ArgumentCaptor.forClass(List.class);
         verify(orgMapper).delete(any());
-        verify(orgMapper, times(6)).insert(captor.capture());
-        assertThat(captor.getAllValues()).extracting(SysOrg::getType)
+        verify(orgMapper, times(1)).insertBatch(captor.capture());
+        assertThat(captor.getValue()).extracting(SysOrg::getType)
                 .containsExactlyInAnyOrder("province", "city", "county", "county", "school", "school");
         assertThat(result.getCityCount()).isEqualTo(1);
         assertThat(result.getCountyCount()).isEqualTo(2);
