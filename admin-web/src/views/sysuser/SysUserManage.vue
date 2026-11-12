@@ -469,7 +469,8 @@ export default {
     },
 
     canSelectAccount (row) {
-      return row.roleKey !== 'super_admin'
+      // 超级管理员和初始化脚本内置的默认普通管理员都不允许批量操作。
+      return row.roleKey !== 'super_admin' && row.username !== '6103634496'
     },
 
     async syncSchoolOrganizations () {

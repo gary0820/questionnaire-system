@@ -61,6 +61,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class SysUserServiceImpl implements SysUserService {
 
+    /** 初始化脚本内置的普通管理员账号，允许重置密码，但不允许删除。 */
+    private static final String DEFAULT_NORMAL_ADMIN_USERNAME = "6103634496";
+
     /** sys_user.status：1 启用 */
     private static final Integer STATUS_ENABLED = 1;
 
@@ -264,6 +267,11 @@ public class SysUserServiceImpl implements SysUserService {
                 .in(SysUser::getId, uniqueIds));
         if (users.size() != uniqueIds.size()) {
             throw new BizException(ResultCode.BIZ_ERROR, "包含不存在或已变化的账号，请刷新后重试");
+        }
+        boolean containsDefaultNormalAdmin = users.stream()
+                .anyMatch(user -> DEFAULT_NORMAL_ADMIN_USERNAME.equals(user.getUsername()));
+        if (containsDefaultNormalAdmin) {
+            throw new BizException(ResultCode.FORBIDDEN, "默认普通管理员账号不能被删除");
         }
         Set<Long> roleIds = users.stream().map(SysUser::getRoleId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());

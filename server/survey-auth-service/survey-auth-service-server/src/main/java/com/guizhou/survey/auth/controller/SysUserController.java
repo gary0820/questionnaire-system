@@ -88,7 +88,7 @@ public class SysUserController {
         return Result.ok(sysUserService.create(dto));
     }
 
-    /** 批量删除普通后台账号；超级管理员和当前登录账号由服务层拒绝。 */
+    /** 批量删除普通后台账号；超级管理员、默认普通管理员和当前登录账号由服务层拒绝。 */
     @PostMapping("/api/user/admin/batch-delete")
     @RequirePermission(PermissionCodes.USER_REMOVE)
     public Result<Integer> batchDelete(@Valid @RequestBody SysUserBatchDeleteRequestDTO dto) {

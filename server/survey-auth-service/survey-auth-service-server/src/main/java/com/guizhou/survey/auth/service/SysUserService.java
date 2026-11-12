@@ -77,6 +77,7 @@ public interface SysUserService {
 
     /**
      * 批量删除后台账号。
+     * <p>超级管理员、默认普通管理员和当前登录账号不可删除。
      *
      * @param ids 待删除账号 ID
      * @return 实际删除数量
