@@ -31,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -71,6 +72,19 @@ public class RbacService {
 
     public SysRole findRole(Long roleId) {
         return roleId == null ? null : roleMapper.selectById(roleId);
+    }
+
+    /** 内部批量取角色，调用方已完成接口权限校验。 */
+    public Map<Long, SysRole> findRolesByIds(Collection<Long> roleIds) {
+        if (roleIds == null || roleIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> ids = roleIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        return roleMapper.selectBatchIds(ids).stream()
+                .collect(Collectors.toMap(SysRole::getId, role -> role));
     }
 
     public List<SysRoleVO> listRoles() {

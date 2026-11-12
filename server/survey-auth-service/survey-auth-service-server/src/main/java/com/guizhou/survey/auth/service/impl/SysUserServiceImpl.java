@@ -2,10 +2,13 @@ package com.guizhou.survey.auth.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
+import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
+import com.guizhou.survey.auth.api.vo.SysUserPageVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
 import com.guizhou.survey.auth.entity.SysUser;
 import com.guizhou.survey.auth.entity.SysRole;
@@ -37,9 +40,15 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.util.StringUtils;
 
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 后台账号维护。
@@ -71,28 +80,61 @@ public class SysUserServiceImpl implements SysUserService {
     @Override
     public List<SysUserVO> list() {
         PermissionChecker.require(PermissionCodes.USER_VIEW);
-        var names = new java.util.HashMap<Long, String>();
-        orgCatalog.listAll().forEach(org -> names.put(org.getId(), org.getName()));
-        return sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>().orderByAsc(SysUser::getId))
-                .stream()
-                .map(u -> {
-                    SysUserVO vo = new SysUserVO(u.getId(), u.getUsername(), u.getRealName(),
-                            u.getRole(), u.getStatus(), u.getCreateTime());
-                    vo.setRoleId(u.getRoleId());
-                    SysRole role = rbacService.findRole(u.getRoleId());
-                    if (role != null) {
-                        vo.setRoleKey(role.getRoleKey());
-                        vo.setRoleName(role.getRoleName());
-                    }
-                    vo.setOrgId(u.getOrgId());
-                    vo.setMustChangePassword(initialPasswordPolicy.requiresChange(u.getMustChangePassword()) ? 1 : 0);
-                    vo.setLastLoginAt(u.getLastLoginAt());
-                    if (u.getOrgId() != null) {
-                        vo.setOrgName(names.getOrDefault(u.getOrgId(), "机构不存在"));
-                    }
-                    return vo;
-                })
-                .toList();
+        List<SysOrg> orgs = orgCatalog.listAll();
+        List<SysUser> users = sysUserMapper.selectList(
+                new LambdaQueryWrapper<SysUser>().orderByAsc(SysUser::getId));
+        return toUserVOs(users, orgs);
+    }
+
+    @Override
+    public SysUserPageVO page(SysUserPageRequestDTO dto) {
+        PermissionChecker.require(PermissionCodes.USER_VIEW);
+        SysUserPageRequestDTO query = dto == null ? new SysUserPageRequestDTO() : dto;
+        int pageNo = query.getPage() == null || query.getPage() < 1 ? 1 : query.getPage();
+        int pageSize = query.getSize() == null || query.getSize() < 1
+                ? 10 : Math.min(query.getSize(), 100);
+        String keyword = StringUtils.trimWhitespace(query.getKeyword());
+        List<SysOrg> orgs = orgCatalog.listAll();
+
+        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<SysUser>()
+                .eq(query.getRoleId() != null, SysUser::getRoleId, query.getRoleId());
+        if (query.getOrgId() != null) {
+            wrapper.in(SysUser::getOrgId, descendantOrgIds(query.getOrgId(), orgs));
+        }
+        if (StringUtils.hasText(keyword)) {
+            Set<Long> matchedOrgIds = new HashSet<>();
+            for (SysOrg org : orgs) {
+                if (org.getName() != null && org.getName().contains(keyword)) {
+                    matchedOrgIds.add(org.getId());
+                }
+            }
+            wrapper.and(value -> {
+                value.like(SysUser::getUsername, keyword)
+                        .or().like(SysUser::getRealName, keyword);
+                if (!matchedOrgIds.isEmpty()) {
+                    value.or().in(SysUser::getOrgId, matchedOrgIds);
+                }
+            });
+        }
+        wrapper.orderByAsc(SysUser::getId);
+
+        Page<SysUser> request = new Page<>(pageNo, pageSize);
+        Page<SysUser> result = sysUserMapper.selectPage(request, wrapper);
+        long total = result.getTotal();
+        long totalPages = (total + pageSize - 1) / pageSize;
+        int actualPage = (int) Math.max(1, Math.min(pageNo, Math.max(1, totalPages)));
+        if (actualPage != pageNo && total > 0) {
+            request.setCurrent(actualPage);
+            result = sysUserMapper.selectPage(request, wrapper);
+        }
+
+        SysUserPageVO vo = new SysUserPageVO();
+        vo.setTotal(total);
+        vo.setPage(actualPage);
+        vo.setSize(pageSize);
+        vo.setAssignedSchoolCount(assignedSchoolCount(orgs));
+        vo.setList(toUserVOs(result.getRecords(), orgs));
+        return vo;
     }
 
     @Override
@@ -225,7 +267,7 @@ public class SysUserServiceImpl implements SysUserService {
             throw new BizException(ResultCode.BIZ_ERROR, "包含不存在或已变化的账号，请刷新后重试");
         }
         Set<Long> roleIds = users.stream().map(SysUser::getRoleId)
-                .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+                .filter(Objects::nonNull).collect(Collectors.toSet());
         for (Long roleId : roleIds) {
             SysRole role = rbacService.findRole(roleId);
             if (role != null && Integer.valueOf(1).equals(role.getSuperAdmin())) {
@@ -242,8 +284,8 @@ public class SysUserServiceImpl implements SysUserService {
     public List<SchoolAccountExportRowVO> listSchoolAccountsForExport() {
         PermissionChecker.require(PermissionCodes.USER_DOWNLOAD);
         List<SysOrg> organizations = orgCatalog.listAll();
-        java.util.Map<Long, SysOrg> byId = organizations.stream()
-                .collect(java.util.stream.Collectors.toMap(SysOrg::getId, org -> org));
+        Map<Long, SysOrg> byId = organizations.stream()
+                .collect(Collectors.toMap(SysOrg::getId, org -> org));
         return sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
                         .orderByAsc(SysUser::getOrgId).orderByAsc(SysUser::getUsername))
                 .stream()
@@ -318,5 +360,72 @@ public class SysUserServiceImpl implements SysUserService {
         if (updated == 0) {
             throw new BizException(ResultCode.BIZ_ERROR, "账号不存在，可能已被删除");
         }
+    }
+
+    private List<SysUserVO> toUserVOs(List<SysUser> users, List<SysOrg> orgs) {
+        Map<Long, String> orgNames = new HashMap<>();
+        orgs.forEach(org -> orgNames.put(org.getId(), org.getName()));
+        Map<Long, SysRole> roles = rbacService.findRolesByIds(
+                users.stream().map(SysUser::getRoleId).toList());
+        return users.stream().map(user -> {
+            SysUserVO vo = new SysUserVO(user.getId(), user.getUsername(), user.getRealName(),
+                    user.getRole(), user.getStatus(), user.getCreateTime());
+            vo.setRoleId(user.getRoleId());
+            SysRole role = roles.get(user.getRoleId());
+            if (role != null) {
+                vo.setRoleKey(role.getRoleKey());
+                vo.setRoleName(role.getRoleName());
+            }
+            vo.setOrgId(user.getOrgId());
+            vo.setMustChangePassword(
+                    initialPasswordPolicy.requiresChange(user.getMustChangePassword()) ? 1 : 0);
+            vo.setLastLoginAt(user.getLastLoginAt());
+            if (user.getOrgId() != null) {
+                vo.setOrgName(orgNames.getOrDefault(user.getOrgId(), "机构不存在"));
+            }
+            return vo;
+        }).toList();
+    }
+
+    private Set<Long> descendantOrgIds(Long rootId, List<SysOrg> orgs) {
+        Map<Long, SysOrg> byId = new HashMap<>();
+        Map<Long, List<SysOrg>> childrenByParent = new HashMap<>();
+        for (SysOrg org : orgs) {
+            byId.put(org.getId(), org);
+            if (org.getParentId() != null) {
+                childrenByParent.computeIfAbsent(org.getParentId(), key -> new ArrayList<>())
+                        .add(org);
+            }
+        }
+        if (!byId.containsKey(rootId)) {
+            throw new BizException(ResultCode.BIZ_ERROR, "筛选机构不存在");
+        }
+        Set<Long> ids = new HashSet<>();
+        ArrayDeque<Long> pending = new ArrayDeque<>();
+        pending.add(rootId);
+        while (!pending.isEmpty()) {
+            Long id = pending.removeFirst();
+            if (!ids.add(id)) {
+                continue;
+            }
+            childrenByParent.getOrDefault(id, List.of())
+                    .forEach(child -> pending.addLast(child.getId()));
+        }
+        return ids;
+    }
+
+    private long assignedSchoolCount(List<SysOrg> orgs) {
+        Set<Long> schoolIds = orgs.stream()
+                .filter(org -> "school".equals(org.getType()))
+                .map(SysOrg::getId)
+                .collect(Collectors.toSet());
+        if (schoolIds.isEmpty()) {
+            return 0L;
+        }
+        return sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                        .select(SysUser::getOrgId)
+                        .isNotNull(SysUser::getOrgId)
+                        .groupBy(SysUser::getOrgId))
+                .stream().map(SysUser::getOrgId).filter(schoolIds::contains).distinct().count();
     }
 }

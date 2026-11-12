@@ -9,12 +9,9 @@ import request from '@/utils/request'
  * 写操作后端只放 admin：viewer 调会被拒（"只读账号不能修改数据"）。
  */
 
-/**
- * 全部后台账号（不含密码），按 id 升序。
- * 后端不分页 —— 这张表正常就几个人到几十个人。
- */
-export function listSysUsers () {
-  return request.get('/user/admin/list')
+/** 后台账号服务端分页；orgId 包含完整子树，keyword 匹配登录名、姓名和机构。 */
+export function pageSysUsers (params) {
+  return request.get('/user/admin/page', { params })
 }
 
 /**

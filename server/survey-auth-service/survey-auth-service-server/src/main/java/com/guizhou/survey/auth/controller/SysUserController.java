@@ -4,8 +4,10 @@ import com.alibaba.csp.sentinel.annotation.SentinelResource;
 import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserBatchDeleteRequestDTO;
+import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPasswordRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
+import com.guizhou.survey.auth.api.vo.SysUserPageVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
 import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
 import com.guizhou.survey.auth.service.SysUserService;
@@ -65,6 +67,14 @@ public class SysUserController {
     @RequirePermission(PermissionCodes.USER_VIEW)
     public Result<List<SysUserVO>> list() {
         return Result.ok(sysUserService.list());
+    }
+
+    @Operation(summary = "后台账号分页", description = "按机构子树、角色和登录名/姓名/机构关键字筛选")
+    @SentinelResource(value = "sysUserPage", blockHandler = "blockPage")
+    @GetMapping("/api/user/admin/page")
+    @RequirePermission(PermissionCodes.USER_VIEW)
+    public Result<SysUserPageVO> page(SysUserPageRequestDTO dto) {
+        return Result.ok(sysUserService.page(dto));
     }
 
     /**
@@ -155,6 +165,10 @@ public class SysUserController {
     // ----- Sentinel 降级：签名必须与被保护方法一致（参数相同 + 末尾多一个 BlockException）-----
 
     private Result<List<SysUserVO>> blockList(BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<SysUserPageVO> blockPage(SysUserPageRequestDTO dto, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
 

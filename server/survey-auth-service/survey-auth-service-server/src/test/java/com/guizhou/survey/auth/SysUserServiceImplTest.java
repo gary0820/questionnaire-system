@@ -2,7 +2,9 @@ package com.guizhou.survey.auth;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
+import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
 import com.guizhou.survey.auth.entity.SysUser;
 import com.guizhou.survey.auth.entity.SysRole;
@@ -320,6 +322,63 @@ class SysUserServiceImplTest {
         assertEquals(1, rows.size());
         assertEquals("ab12cd34ef", rows.getFirst().getUsername());
         assertEquals(AdminAccountCredentialService.DEFAULT_PASSWORD, rows.getFirst().getDefaultPassword());
+    }
+
+    @Test
+    void pageClampsSizeAndReturnsGlobalAssignmentCount() {
+        SysOrg province = organization(1L, null, "province", "贵州省");
+        SysOrg city = organization(2L, 1L, "city", "贵阳市");
+        SysOrg county = organization(3L, 2L, "county", "云岩区");
+        SysOrg school = organization(4L, 3L, "school", "学校A");
+        when(orgCatalog.listAll()).thenReturn(java.util.List.of(province, city, county, school));
+
+        SysUser user = new SysUser();
+        user.setId(2L);
+        user.setOrgId(4L);
+        user.setRoleId(3L);
+        user.setUsername("ab12cd34ef");
+        user.setRealName("张老师");
+        user.setStatus(1);
+        when(sysUserMapper.selectPage(any(Page.class), any())).thenAnswer(call -> {
+            Page<SysUser> page = call.getArgument(0);
+            page.setTotal(11);
+            page.setRecords(java.util.List.of(user));
+            return page;
+        });
+        when(sysUserMapper.selectList(any())).thenReturn(java.util.List.of(user));
+        SysRole schoolRole = role(3L, 3);
+        schoolRole.setRoleName("学校管理员");
+        when(rbacService.findRolesByIds(any())).thenReturn(java.util.Map.of(3L, schoolRole));
+
+        SysUserPageRequestDTO dto = new SysUserPageRequestDTO();
+        dto.setPage(1);
+        dto.setSize(999);
+        dto.setOrgId(2L);
+        var result = service.page(dto);
+
+        assertEquals(11L, result.getTotal());
+        assertEquals(1, result.getPage());
+        assertEquals(100, result.getSize());
+        assertEquals(1L, result.getAssignedSchoolCount());
+        assertEquals(1, result.getList().size());
+        assertEquals("学校管理员", result.getList().getFirst().getRoleName());
+
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<SysUser>>
+                wrapperCaptor = ArgumentCaptor.forClass(
+                        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper.class);
+        verify(sysUserMapper).selectPage(any(Page.class), wrapperCaptor.capture());
+        assertTrue(wrapperCaptor.getValue().getSqlSegment().contains("org_id"));
+        java.util.Set<Long> scopedOrgIds = new java.util.HashSet<>();
+        for (Object value : wrapperCaptor.getValue().getParamNameValuePairs().values()) {
+            if (value instanceof Long id) {
+                scopedOrgIds.add(id);
+            } else if (value instanceof java.util.Collection<?> values) {
+                values.stream().filter(Long.class::isInstance).map(Long.class::cast)
+                        .forEach(scopedOrgIds::add);
+            }
+        }
+        assertTrue(scopedOrgIds.contains(3L));
+        assertTrue(scopedOrgIds.contains(4L));
     }
 
     private void stubViewer(Long orgId) {

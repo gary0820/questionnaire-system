@@ -16,28 +16,33 @@
     </page-header>
 
     <el-alert :closable="false" type="info"
-      :title="'参测学校 ' + schoolOrgs.length + ' 所；已分配 ' + assignedCount
-        + ' 所；未分配 ' + (schoolOrgs.length - assignedCount) + ' 所。初始密码仅分配后24小时内可下载。'" />
+      :title="'参测学校 ' + schoolOrgs.length + ' 所；已分配 ' + assignedSchoolCount
+        + ' 所；未分配 ' + (schoolOrgs.length - assignedSchoolCount) + ' 所。初始密码仅分配后24小时内可下载。'" />
     <div class="account-layout">
     <aside class="org-sidebar">
-      <el-button type="text" @click="selectedOrg = null">全部后台账号</el-button>
+      <el-button type="text" @click="selectAllAccounts">全部后台账号</el-button>
       <el-input v-model="orgFilter" size="small" placeholder="搜索机构" clearable />
       <el-tree ref="orgTree" :data="orgTree" node-key="id" :props="{ label: 'name' }"
         :filter-node-method="(value, node) => !value || node.name.includes(value)"
         highlight-current default-expand-all
-        @node-click="node => selectedOrg = node.id" />
+        @node-click="selectOrg" />
     </aside>
     <section class="account-table">
-    <el-input v-model="accountFilter" size="small" placeholder="搜索登录名 / 姓名 / 所属机构" clearable style="max-width: 350px; margin-bottom: 12px" />
+    <el-input v-model="accountFilter" size="small" placeholder="搜索登录名 / 姓名 / 所属机构"
+      clearable style="max-width: 350px; margin-bottom: 12px" @input="scheduleAccountSearch" />
     <pro-table
       ref="accountTable"
-      :data="filteredRows"
+      :data="rows"
       :loading="loading"
-      :show-pager="false"
+      :total="total"
+      :page.sync="page"
+      :page-size.sync="pageSize"
       row-key="id"
       selection
       :selectable="canSelectAccount"
       @selection-change="selectedRows = $event"
+      @page-change="handlePageChange"
+      @size-change="handlePageSizeChange"
     >
       <el-table-column prop="username" label="登录名" min-width="150" />
       <el-table-column prop="realName" label="姓名" width="130" />
@@ -176,7 +181,7 @@ import StatusTag from '@/components/base/StatusTag.vue'
 import ConfirmButton from '@/components/base/ConfirmButton.vue'
 
 import {
-  listSysUsers, createSysUser, updateSysUser, updateSysUserStatus, resetSysUserPassword
+  pageSysUsers, createSysUser, updateSysUser, updateSysUserStatus, resetSysUserPassword
   , batchDeleteSysUsers, listOrgs, previewAllocation, allocateAccounts, allocationHistory,
   syncSchoolOrganizations as syncSchoolOrganizationsApi, schoolAccountExportUrl
 } from '@/api/sysUser'
@@ -195,6 +200,11 @@ export default {
       loading: false,
       saving: false,
       rows: [],
+      total: 0,
+      page: 1,
+      pageSize: 10,
+      assignedSchoolCount: 0,
+      pageRequestSequence: 0,
       formOpen: false,
       isEdit: false,
       selectedRows: [], credentialOpen: false,
@@ -224,7 +234,6 @@ export default {
     },
     /** 只有学校节点需要学校管理员账号；省市县只是机构树层级，不参与分配统计。 */
     schoolOrgs () { return this.orgs.filter(org => org.type === 'school') },
-    assignedCount () { return this.schoolOrgs.filter(org => this.rows.some(row => row.orgId === org.id)).length },
     orgTree () {
       const nodes = this.orgs.map(org => ({ ...org, children: [] }))
       const byId = new Map(nodes.map(node => [node.id, node]))
@@ -235,16 +244,6 @@ export default {
         else roots.push(node)
       })
       return roots
-    },
-    filteredRows () {
-      const ids = new Set(this.selectedOrg ? [this.selectedOrg] : this.orgs.map(org => org.id))
-      if (this.selectedOrg) {
-        for (let level = 0; level < this.orgs.length; level++) {
-          this.orgs.forEach(org => { if (ids.has(org.parentId)) ids.add(org.id) })
-        }
-      }
-      return this.rows.filter(row => (!this.selectedOrg || ids.has(row.orgId)) &&
-        [row.username, row.realName, row.orgName].some(value => String(value || '').includes(this.accountFilter)))
     },
     rules () {
       return {
@@ -313,21 +312,89 @@ export default {
     },
 
     async loadData () {
+      const sequence = ++this.pageRequestSequence
       this.loading = true
       try {
-        const [rows, orgs, roles] = await Promise.all([listSysUsers(), listOrgs(), listEnabledRoles()])
-        this.rows = rows || []
+        const [result, orgs, roles] = await Promise.all([
+          pageSysUsers(this.pageParams()), listOrgs(), listEnabledRoles()
+        ])
+        if (sequence !== this.pageRequestSequence) return
         this.orgs = orgs || []
         this.roles = roles || []
-        this.selectedRows = []
-        await this.$nextTick()
-        if (this.$refs.accountTable) this.$refs.accountTable.clearSelection()
+        this.applyPage(result)
       } catch (e) {
+        if (sequence !== this.pageRequestSequence) return
         // request.js 的拦截器已经弹过错误提示，这里只保证页面不崩
         this.rows = []
       } finally {
-        this.loading = false
+        if (sequence === this.pageRequestSequence) this.loading = false
       }
+    },
+
+    pageParams () {
+      const params = { page: this.page, size: this.pageSize }
+      if (this.selectedOrg) params.orgId = this.selectedOrg
+      if (this.accountFilter.trim()) params.keyword = this.accountFilter.trim()
+      return params
+    },
+
+    applyPage (result) {
+      this.rows = Array.isArray(result && result.list) ? result.list : []
+      this.total = Number(result && result.total) || 0
+      this.page = Number(result && result.page) || this.page
+      this.pageSize = Number(result && result.size) || this.pageSize
+      this.assignedSchoolCount = Number(result && result.assignedSchoolCount) || 0
+      this.selectedRows = []
+      this.$nextTick(() => {
+        if (this.$refs.accountTable) this.$refs.accountTable.clearSelection()
+      })
+    },
+
+    async loadPage () {
+      const sequence = ++this.pageRequestSequence
+      this.loading = true
+      try {
+        const result = await pageSysUsers(this.pageParams())
+        if (sequence !== this.pageRequestSequence) return
+        this.applyPage(result)
+      } catch (e) {
+        if (sequence !== this.pageRequestSequence) return
+        this.rows = []
+        this.total = 0
+      } finally {
+        if (sequence === this.pageRequestSequence) this.loading = false
+      }
+    },
+
+    selectAllAccounts () {
+      this.selectedOrg = null
+      this.page = 1
+      this.loadPage()
+    },
+
+    selectOrg (node) {
+      this.selectedOrg = node.id
+      this.page = 1
+      this.loadPage()
+    },
+
+    scheduleAccountSearch () {
+      window.clearTimeout(this.accountSearchTimer)
+      this.accountSearchTimer = window.setTimeout(() => {
+        this.page = 1
+        this.loadPage()
+      }, 300)
+    },
+
+    handlePageChange (page) {
+      this.page = page
+      this.loadPage()
+    },
+
+    handlePageSizeChange (pageSize) {
+      this.page = 1
+      this.pageSize = pageSize
+      this.loadPage()
     },
 
     openCreate () {
@@ -448,6 +515,11 @@ export default {
         if (error instanceof Error) this.$message.error(error.message)
       }
     }
+  },
+
+  beforeDestroy () {
+    this.pageRequestSequence += 1
+    window.clearTimeout(this.accountSearchTimer)
   }
 }
 </script>

@@ -1,9 +1,11 @@
 package com.guizhou.survey.auth.service;
 
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
+import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
+import com.guizhou.survey.auth.api.vo.SysUserPageVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
 
 import java.util.List;
@@ -30,6 +32,9 @@ public interface SysUserService {
      * @return 账号列表（不含密码），空表时返回空列表
      */
     List<SysUserVO> list();
+
+    /** 后台账号服务端分页，支持机构子树和关键字筛选。 */
+    SysUserPageVO page(SysUserPageRequestDTO dto);
 
     /**
      * 新增后台账号。密码在入库前 BCrypt 加密。
