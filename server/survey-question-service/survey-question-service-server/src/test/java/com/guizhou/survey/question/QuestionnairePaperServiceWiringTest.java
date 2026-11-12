@@ -6,6 +6,7 @@ import com.guizhou.survey.question.component.QuestionDefinitionValidator;
 import com.guizhou.survey.question.component.QuestionMapping;
 import com.guizhou.survey.question.component.QuestionnaireCache;
 import com.guizhou.survey.question.component.QuestionnaireCacheListener;
+import com.guizhou.survey.question.component.QuestionnaireSelectionCacheInvalidator;
 import com.guizhou.survey.question.component.QuestionnaireLifecycle;
 import com.guizhou.survey.question.config.QuestionCacheProperties;
 import com.guizhou.survey.question.entity.Questionnaire;
@@ -57,6 +58,8 @@ class QuestionnairePaperServiceWiringTest {
             context.registerBean(QuestionDefinitionValidator.class, () -> mock(QuestionDefinitionValidator.class));
             context.registerBean(QuestionMapping.class, () -> mock(QuestionMapping.class));
             context.registerBean(QuestionCacheProperties.class);
+            context.registerBean(QuestionnaireSelectionCacheInvalidator.class,
+                    () -> mock(QuestionnaireSelectionCacheInvalidator.class));
             context.registerBean(TestTransactionManager.class, () -> transactions);
             context.register(QuestionnaireLifecycle.class, QuestionnaireCacheListener.class,
                     QuestionnairePaperServiceImpl.class);

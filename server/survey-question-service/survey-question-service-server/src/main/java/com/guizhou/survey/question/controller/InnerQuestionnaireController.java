@@ -1,6 +1,9 @@
 package com.guizhou.survey.question.controller;
 
+import com.alibaba.csp.sentinel.annotation.SentinelResource;
+import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.feign.SentinelFallbacks;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import com.guizhou.survey.question.service.QuestionnairePaperService;
@@ -28,6 +31,7 @@ public class InnerQuestionnaireController {
     private final QuestionnairePaperService paperService;
 
     /** 兼容原始auth裸数组契约。 */
+    @SentinelResource(value = "innerQuestionnaireBrief", blockHandler = "blockNames")
     @PostMapping("/inner/questionnaire/names")
     @Operation(summary = "批量问卷摘要", description = "允许null/空/重复，按ID升序，不过滤状态")
     public Result<List<QuestionnaireBriefDTO>> names(@RequestBody(required = false) List<Integer> ids) {
@@ -42,9 +46,18 @@ public class InnerQuestionnaireController {
     }
 
     /** 返回已发布整卷定义，不返回用户答案。 */
+    @SentinelResource(value = "innerQuestionnairePublished", blockHandler = "blockQuestions")
     @GetMapping("/inner/questionnaires/{id}/questions")
     @Operation(summary = "已发布整卷题库", description = "包含问卷、六题型定义及规则")
     public Result<QuestionnairePaperDTO> questions(@PathVariable("id") @Positive Integer id) {
         return Result.ok(paperService.getPublished(id));
+    }
+
+    private Result<List<QuestionnaireBriefDTO>> blockNames(List<Integer> ids, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<QuestionnairePaperDTO> blockQuestions(Integer id, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
     }
 }

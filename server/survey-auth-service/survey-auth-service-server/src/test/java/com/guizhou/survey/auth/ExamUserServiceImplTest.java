@@ -24,6 +24,7 @@ import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
 import com.guizhou.survey.auth.support.ExamineePasswordEncoder;
+import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.support.RegionCountsCache;
 import java.util.Map;
@@ -73,6 +74,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -107,6 +109,8 @@ class ExamUserServiceImplTest {
     @Mock
     private LoginSnapshotCache loginSnapshotCache;
     @Mock
+    private ExamQuestionnaireSelectionCache questionnaireSelectionCache;
+    @Mock
     private UserBriefCache userBriefCache;
     @Mock
     private OrgScopeService orgScopeService;
@@ -137,6 +141,7 @@ class ExamUserServiceImplTest {
         UserContext.set(LoginUser.builder().userId(1L).username("admin").role(Roles.ADMIN)
                 .dataScope(1).superAdmin(true)
                 .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
+        lenient().when(questionnaireSelectionCache.get(any())).thenReturn(null);
     }
 
     @AfterEach
@@ -167,6 +172,26 @@ class ExamUserServiceImplTest {
         assertEquals(1, rows.get(0).getQuestionnaireId());
         assertEquals("小学学生问卷", rows.get(0).getQuestionnaireName());
         assertEquals(1, rows.get(0).getStatus());
+        verify(questionnaireSelectionCache).put(eq(1), anyList());
+    }
+
+    @Test
+    void myQuestionnaires_cacheHitSkipsRoleMappingAndQuestionService() {
+        UserContext.set(LoginUser.builder().userId(7L).role(Roles.EXAMINEE).build());
+        ExamUser person = new ExamUser();
+        person.setId(7L);
+        person.setRoleId(1);
+        when(examUserMapper.selectById(7L)).thenReturn(person);
+        when(examRoleMapper.selectById(1)).thenReturn(role(1, "student_primary", "小学学生"));
+        ExamRoleQuestionnaireVO.Item cached = new ExamRoleQuestionnaireVO.Item(
+                1, 1, "student_primary", "小学学生", "小学学生问卷");
+        when(questionnaireSelectionCache.get(1)).thenReturn(List.of(cached));
+
+        List<ExamRoleQuestionnaireVO.Item> rows = service.listMyQuestionnaires();
+
+        assertEquals(List.of(cached), rows);
+        verify(examRoleQuestionnaireMapper, never()).selectList(any());
+        verify(questionClient, never()).names(any());
     }
 
     @Test
@@ -196,7 +221,10 @@ class ExamUserServiceImplTest {
         ExamRole role = new ExamRole();
         role.setId(1); role.setCode("student_primary"); role.setName("小学学生"); role.setStatus(1);
         when(examRoleMapper.selectById(1)).thenReturn(role);
-        when(examRoleQuestionnaireMapper.selectCount(any())).thenReturn(1L);
+        ExamRoleQuestionnaire mapping = new ExamRoleQuestionnaire();
+        mapping.setRoleId(1);
+        mapping.setQuestionnaireId(14);
+        when(examRoleQuestionnaireMapper.selectList(any())).thenReturn(List.of(mapping));
         when(questionClient.names(any())).thenReturn(Result.ok(List.of(
                 brief(14, "草稿", 0, 99))));
 

@@ -30,6 +30,7 @@ import com.guizhou.survey.auth.mapper.ExamUserMapper;
 import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.auth.service.OrgScopeService;
 import com.guizhou.survey.auth.support.AdminOnly;
+import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
 import com.guizhou.survey.auth.support.ExamineePasswordEncoder;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
 import com.guizhou.survey.auth.support.RegionCountCache;
@@ -67,6 +68,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 /**
@@ -159,6 +166,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     private final SessionRevoker sessionRevoker;
     private final RegionCountCache regionCountCache;
     private final LoginSnapshotCache loginSnapshotCache;
+    private final ExamQuestionnaireSelectionCache questionnaireSelectionCache;
     private final UserBriefCache userBriefCache;
     /** 按整批 id 的地区分布统计缓存：键是「代次号 + 集合指纹」，见 {@link RegionCountsCache} */
     private final RegionCountsCache userRegionCountsCache;
@@ -169,6 +177,10 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     /** 逐行 Bean Validation：@Valid 是整批 fail-fast，我们要"逐行报错"，所以手动调它 */
     private final Validator validator;
+
+    /** 同实例同角色缓存未命中时合并回源，避免开考瞬间放大到数据库和 question 服务。 */
+    private final ConcurrentMap<Integer, CompletableFuture<List<ExamRoleQuestionnaireVO.Item>>>
+            questionnaireSelectionLoads = new ConcurrentHashMap<>(16);
 
     // ==================================================================================
     //  一、用户端：答卷者自己的操作
@@ -200,8 +212,7 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
         }
 
-        List<ExamRoleQuestionnaireVO.Item> items = roleQuestionnaires(role);
-        return filterPublishedAndFillNames(items);
+        return publishedQuestionnaires(role);
     }
 
     /**
@@ -270,14 +281,11 @@ public class ExamUserServiceImpl implements ExamUserService {
         //   没有它，改一下请求里的 questionnaireId 就能用学生账号把教师卷答掉，
         //   后台按角色统计的数据直接报废。学段已写进角色码（student_primary），
         //   小学学生这个角色根本挂不上初中卷，不需要再单独判学段。
-        Long mappingCount = roleQuizMapper.selectCount(
-                new LambdaQueryWrapper<ExamRoleQuestionnaire>()
-                        .eq(ExamRoleQuestionnaire::getRoleId, role.getId())
-                        .eq(ExamRoleQuestionnaire::getQuestionnaireId, questionnaireId));
-        if (mappingCount == null || mappingCount == 0) {
+        boolean assigned = publishedQuestionnaires(role).stream()
+                .anyMatch(item -> questionnaireId.equals(item.getQuestionnaireId()));
+        if (!assigned) {
             throw new BizException(ResultCode.FORBIDDEN, "你的身份不能填写这套问卷，请重新选择");
         }
-        requirePublishedQuestionnaire(questionnaireId);
 
         // 选定的卷写回会话：之后的答题、交卷都以它为准。
         // 只改会话不落库 —— 「这次选哪套」是这一次会话的事，
@@ -286,23 +294,6 @@ public class ExamUserServiceImpl implements ExamUserService {
         writeSession(token, current);
 
         return questionnaireId;
-    }
-
-    private void requirePublishedQuestionnaire(Integer questionnaireId) {
-        try {
-            boolean published = questionClient.names(List.of(questionnaireId)).orThrow().stream()
-                    .anyMatch(item -> item != null && questionnaireId.equals(item.getId())
-                            && Integer.valueOf(1).equals(item.getStatus()));
-            if (!published) {
-                throw new BizException(ResultCode.FORBIDDEN, "该问卷未发布或已归档，不能作答");
-            }
-        } catch (BizException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            log.warn("选择问卷时发布状态校验失败 questionnaireId={}：{}", questionnaireId,
-                    exception.getMessage());
-            throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "问卷服务暂不可用，请稍后重试");
-        }
     }
 
     private List<ExamRoleQuestionnaireVO.Item> roleQuestionnaires(ExamRole role) {
@@ -314,6 +305,45 @@ public class ExamUserServiceImpl implements ExamUserService {
                         role.getId(), mapping.getQuestionnaireId(),
                         role.getCode(), role.getName(), null))
                 .toList();
+    }
+
+    /** 先查 Redis；未命中时合并同角色回源，查询数据库和 question 服务后回填。 */
+    private List<ExamRoleQuestionnaireVO.Item> publishedQuestionnaires(ExamRole role) {
+        List<ExamRoleQuestionnaireVO.Item> cached = questionnaireSelectionCache.get(role.getId());
+        if (cached != null) {
+            return cached;
+        }
+
+        CompletableFuture<List<ExamRoleQuestionnaireVO.Item>> loading = new CompletableFuture<>();
+        CompletableFuture<List<ExamRoleQuestionnaireVO.Item>> existing =
+                questionnaireSelectionLoads.putIfAbsent(role.getId(), loading);
+        if (existing != null) {
+            try {
+                return existing.get(3, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "选卷读取已中断，请稍后重试");
+            } catch (TimeoutException e) {
+                throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "选卷读取繁忙，请稍后重试");
+            } catch (ExecutionException e) {
+                if (e.getCause() instanceof RuntimeException cause) {
+                    throw cause;
+                }
+                throw new IllegalStateException("选卷回源失败", e.getCause());
+            }
+        }
+
+        try {
+            List<ExamRoleQuestionnaireVO.Item> fresh = filterPublishedAndFillNames(roleQuestionnaires(role));
+            questionnaireSelectionCache.put(role.getId(), fresh);
+            loading.complete(fresh);
+            return fresh;
+        } catch (RuntimeException | Error e) {
+            loading.completeExceptionally(e);
+            throw e;
+        } finally {
+            questionnaireSelectionLoads.remove(role.getId(), loading);
+        }
     }
 
     // ------------------------------------------------------------------

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.guizhou.survey.question.api.client.QuestionClientConfiguration;
 import com.guizhou.survey.question.api.client.QuestionClientFallbackFactory;
 import com.guizhou.survey.question.component.QuestionnaireCacheListener;
+import com.guizhou.survey.question.component.QuestionnaireSelectionCacheInvalidator;
 import com.guizhou.survey.question.event.QuestionnaireChangedEvent;
 import com.guizhou.survey.question.service.QuestionnairePaperService;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
@@ -54,8 +55,10 @@ class QuestionInfrastructureTest {
     @Test
     void committedDatabaseChangeDoesNotBecomeFakeFailureWhenCacheRefreshFails() {
         QuestionnairePaperService papers = mock(QuestionnairePaperService.class);
+        QuestionnaireSelectionCacheInvalidator selectionCache = mock(QuestionnaireSelectionCacheInvalidator.class);
         doThrow(new IllegalStateException("offline")).when(papers).refresh(1);
-        var listener = new QuestionnaireCacheListener(papers);
+        var listener = new QuestionnaireCacheListener(papers, selectionCache);
         assertDoesNotThrow(() -> listener.onChanged(new QuestionnaireChangedEvent(1)));
+        org.mockito.Mockito.verify(selectionCache).evictAllAfterCommit();
     }
 }

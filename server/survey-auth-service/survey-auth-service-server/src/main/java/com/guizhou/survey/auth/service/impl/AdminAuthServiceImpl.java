@@ -64,10 +64,9 @@ public class AdminAuthServiceImpl implements AdminAuthService {
     private final InitialPasswordPolicy initialPasswordPolicy;
 
     @Override
-    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public LoginVO login(AdminLoginRequestDTO request) {
         SysUser user = sysUserMapper.selectOne(
-                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, request.getUsername()).last("FOR UPDATE"));
+                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, request.getUsername()));
 
         // 账号不存在 / 密码不对：同一句话、同一个错误码。
         // 区分开等于给了一个账号枚举接口。
@@ -87,6 +86,7 @@ public class AdminAuthServiceImpl implements AdminAuthService {
                 ? "系统管理（全局）" : orgScopeService.requireActive(user.getOrgId()).getName();
         String version = redis.opsForValue().get(RedisKeys.adminVersion(user.getId()));
         boolean mustChange = initialPasswordPolicy.requiresChange(user.getMustChangePassword());
+        java.util.List<String> permissions = rbacService.permissions(role);
 
         LoginUser loginUser = LoginUser.builder()
                 .userId(user.getId())
@@ -99,7 +99,7 @@ public class AdminAuthServiceImpl implements AdminAuthService {
                 .roleName(role.getRoleName())
                 .dataScope(role.getDataScope())
                 .superAdmin(Integer.valueOf(1).equals(role.getSuperAdmin()))
-                .permissions(rbacService.permissions(role))
+                .permissions(permissions)
                 .mustChangePassword(mustChange)
                 .sessionVersion(version == null ? 0L : Long.valueOf(version))
                 .build();
@@ -131,7 +131,7 @@ public class AdminAuthServiceImpl implements AdminAuthService {
                 .orgId(user.getOrgId()).orgName(orgName).mustChangePassword(mustChange)
                 .roleId(role.getId()).roleKey(role.getRoleKey()).roleName(role.getRoleName())
                 .dataScope(role.getDataScope()).superAdmin(Integer.valueOf(1).equals(role.getSuperAdmin()))
-                .permissions(mustChange ? java.util.List.of() : rbacService.permissions(role))
+                .permissions(mustChange ? java.util.List.of() : permissions)
                 .menus(mustChange ? java.util.List.of() : rbacService.menuTreeForRole(role))
                 .build();
     }

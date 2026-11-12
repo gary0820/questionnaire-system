@@ -5,6 +5,7 @@ import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.question.mapper.QuestionnaireMapper;
 import com.guizhou.survey.question.component.QuestionnaireCache;
 import com.guizhou.survey.question.component.QuestionnaireCacheListener;
+import com.guizhou.survey.question.component.QuestionnaireSelectionCacheInvalidator;
 import com.guizhou.survey.question.component.QuestionnaireLifecycle;
 import com.guizhou.survey.question.event.QuestionnaireChangedEvent;
 import com.guizhou.survey.question.service.QuestionnairePaperService;
@@ -34,6 +35,8 @@ class QuestionnaireCacheTransactionTest {
         papers = mock(QuestionnairePaperService.class);
         context = new AnnotationConfigApplicationContext();
         context.registerBean(QuestionnairePaperService.class, () -> papers);
+        context.registerBean(QuestionnaireSelectionCacheInvalidator.class,
+                () -> mock(QuestionnaireSelectionCacheInvalidator.class));
         context.registerBean(QuestionnaireCacheListener.class);
         context.registerBean(org.springframework.transaction.event.TransactionalEventListenerFactory.class);
         context.refresh();

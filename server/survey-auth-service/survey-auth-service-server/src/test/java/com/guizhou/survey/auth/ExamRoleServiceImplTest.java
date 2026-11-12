@@ -6,6 +6,7 @@ import com.guizhou.survey.auth.api.dto.ExamRoleSaveDTO;
 import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
+import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
 import com.guizhou.survey.auth.service.impl.ExamRoleServiceImpl;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.auth.LoginUser;
@@ -44,6 +45,8 @@ class ExamRoleServiceImplTest {
     private ExamRoleMapper examRoleMapper;
     @Mock
     private LoginSnapshotCache loginSnapshotCache;
+    @Mock
+    private ExamQuestionnaireSelectionCache questionnaireSelectionCache;
 
     @InjectMocks
     private ExamRoleServiceImpl service;
@@ -115,6 +118,7 @@ class ExamRoleServiceImplTest {
 
         assertTrue(ex.getMessage().contains("角色编码创建后不可修改"));
         verify(examRoleMapper, never()).updateById(any(ExamRole.class));
+        verify(questionnaireSelectionCache, never()).evictAfterCommit(1);
     }
 
     @Test
@@ -125,6 +129,19 @@ class ExamRoleServiceImplTest {
                 () -> service.update(999, dto("whatever", "不存在的角色", 10, 1)));
 
         assertTrue(ex.getMessage().contains("角色不存在"));
+    }
+
+    @Test
+    void update_invalidatesRoleQuestionnaireCacheAfterDatabaseWrite() {
+        ExamRole exist = new ExamRole();
+        exist.setId(1);
+        exist.setCode("student_primary");
+        when(examRoleMapper.selectById(1)).thenReturn(exist);
+
+        service.update(1, dto("student_primary", "小学学生", 10, 1));
+
+        verify(questionnaireSelectionCache).evictAfterCommit(1);
+        verify(loginSnapshotCache).clear();
     }
 
     @Test

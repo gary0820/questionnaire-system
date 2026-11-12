@@ -9,6 +9,7 @@ import com.guizhou.survey.auth.support.AdminOnly;
 import com.guizhou.survey.common.auth.PermissionChecker;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
+import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
 import com.guizhou.survey.auth.service.ExamRoleService;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -26,6 +27,7 @@ public class ExamRoleServiceImpl implements ExamRoleService {
 
     private final ExamRoleMapper examRoleMapper;
     private final LoginSnapshotCache loginSnapshotCache;
+    private final ExamQuestionnaireSelectionCache questionnaireSelectionCache;
 
     @Override
     public List<ExamRoleVO> list() {
@@ -101,5 +103,6 @@ public class ExamRoleServiceImpl implements ExamRoleService {
         // 角色名/启停都进了登录快照，且影响的是挂在该角色下的所有人 ——
         // 按账号删不划算，直接整份丢弃，下次登录重新回填
         loginSnapshotCache.clear();
+        questionnaireSelectionCache.evictAfterCommit(id);
     }
 }

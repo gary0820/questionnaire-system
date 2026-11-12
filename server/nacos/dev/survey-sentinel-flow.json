@@ -12,7 +12,13 @@
     "count": 50
   },
   {
-    "resource": "examQuestionnaires",
+    "resource": "examMyQuestionnaires",
+    "limitApp": "default",
+    "grade": 1,
+    "count": 500
+  },
+  {
+    "resource": "examSelectQuestionnaire",
     "limitApp": "default",
     "grade": 1,
     "count": 500

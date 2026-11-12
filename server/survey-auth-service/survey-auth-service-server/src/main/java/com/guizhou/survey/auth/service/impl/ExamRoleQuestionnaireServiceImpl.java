@@ -7,6 +7,7 @@ import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.support.AdminOnly;
+import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
 import com.guizhou.survey.common.auth.PermissionChecker;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.auth.support.RegionCountCache;
@@ -32,6 +33,7 @@ public class ExamRoleQuestionnaireServiceImpl implements ExamRoleQuestionnaireSe
     private final ExamRoleMapper examRoleMapper;
     private final ExamRoleQuestionnaireMapper examRoleQuestionnaireMapper;
     private final RegionCountCache regionCountCache;
+    private final ExamQuestionnaireSelectionCache questionnaireSelectionCache;
 
     @Override
     public List<ExamRoleQuestionnaireVO.Item> listByRole(Integer roleId) {
@@ -63,6 +65,7 @@ public class ExamRoleQuestionnaireServiceImpl implements ExamRoleQuestionnaireSe
 
         // 3. 挂卷一变，这些卷的应签人数立刻变了 —— 不清缓存，报表最多 5 分钟还显示旧的分母
         regionCountCache.evictAll();
+        questionnaireSelectionCache.evictAfterCommit(roleId);
 
         // 不校验 questionnaireIds 里的问卷是否真实存在：
         // questionnaire 表在 survey_question 库（question 服务），auth 连不到它，

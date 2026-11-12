@@ -14,10 +14,12 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @RequiredArgsConstructor
 public class QuestionnaireCacheListener {
     private final QuestionnairePaperService paperService;
+    private final QuestionnaireSelectionCacheInvalidator selectionCacheInvalidator;
 
     /** 回滚不会进入本方法；新事务确保不继续复用已提交事务的连接。 */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onChanged(QuestionnaireChangedEvent event) {
+        selectionCacheInvalidator.evictAllAfterCommit();
         try {
             paperService.refresh(event.questionnaireId());
         } catch (RuntimeException e) {

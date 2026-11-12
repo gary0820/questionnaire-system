@@ -21,4 +21,11 @@ public final class RedisKeys {
     public static String adminVersion(Long userId) {
         return "survey:admin:version:" + userId;
     }
+
+    /** 答卷角色可答已发布问卷列表：auth 回填，auth/question 两侧共同失效。 */
+    public static final String ROLE_QUESTIONNAIRE_PREFIX = "survey:auth:role-questionnaires:";
+
+    public static String roleQuestionnaires(Integer roleId) {
+        return ROLE_QUESTIONNAIRE_PREFIX + roleId;
+    }
 }
