@@ -24,7 +24,7 @@ import com.guizhou.survey.exam.service.AdminAnswerService;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport.UnsubmittedAssignment;
 import com.guizhou.survey.exam.support.ProfileAnswerCountService;
-import com.guizhou.survey.exam.support.RealtimeAnswerCountService;
+import com.guizhou.survey.exam.support.LatestAnswerCountService;
 import com.guizhou.survey.exam.util.MojibakeRepair;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
@@ -50,8 +50,8 @@ import java.util.stream.Stream;
 public class AdminAnswerServiceImpl implements AdminAnswerService {
     private final AnswerMapper answerMapper;
     private final AdminAnswerQuerySupport querySupport;
-    private final RealtimeAnswerCountService realtimeAnswerCountService;
     private final ProfileAnswerCountService profileAnswerCountService;
+    private final LatestAnswerCountService latestAnswerCountService;
     private final QuestionClient questionClient;
     private final ObjectMapper objectMapper;
 
@@ -64,15 +64,9 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             return pageByProfile(query, scopes);
         }
 
-        LambdaQueryWrapper<Answer> wrapper = new LambdaQueryWrapper<Answer>()
-                .eq(query.getUserId() != null, Answer::getUserId, query.getUserId())
-                .eq(query.getQuestionnaireId() != null, Answer::getQuestionnaireId, query.getQuestionnaireId());
-
-        boolean globalQuery = query.getUserId() == null
-                && query.getQuestionnaireId() == null;
-        long total = globalQuery
-                ? realtimeAnswerCountService.countAll()
-                : answerMapper.selectCount(wrapper);
+        long total = query.getKnownTotal() != null
+                ? query.getKnownTotal()
+                : latestAnswerCountService.count(query.getUserId(), query.getQuestionnaireId());
         if (total == 0) {
             return new AnswerPageVO(0, List.of());
         }
@@ -86,15 +80,11 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         int limit = (int) Math.min(query.getSize(), total - offset);
         boolean reverse = offset > total / 2;
         long pageOffset = reverse ? total - offset - limit : offset;
-        wrapper.select(Answer::getId);
-        if (reverse) {
-            wrapper.orderByAsc(Answer::getCreateTime, Answer::getId);
-        } else {
-            wrapper.orderByDesc(Answer::getCreateTime, Answer::getId);
-        }
-        List<Long> pageIds = answerMapper.selectList(
-                        wrapper.last("LIMIT " + limit + " OFFSET " + pageOffset))
-                .stream().map(Answer::getId).toList();
+        List<Long> pageIds = reverse
+                ? answerMapper.selectLatestIdsAscending(
+                        query.getUserId(), query.getQuestionnaireId(), pageOffset, limit)
+                : answerMapper.selectLatestIdsDescending(
+                        query.getUserId(), query.getQuestionnaireId(), pageOffset, limit);
         if (reverse) {
             pageIds = new ArrayList<>(pageIds);
             Collections.reverse(pageIds);
@@ -113,9 +103,11 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         String schoolName = StringUtils.trimWhitespace(query.getSchoolName());
         String city = StringUtils.trimWhitespace(query.getCity());
         String county = StringUtils.trimWhitespace(query.getCounty());
-        long total = profileAnswerCountService.countRows(
-                query.getUserId(), query.getQuestionnaireId(),
-                realName, schoolName, city, county, scopes);
+        long total = query.getKnownTotal() != null
+                ? query.getKnownTotal()
+                : profileAnswerCountService.count(
+                        query.getUserId(), query.getQuestionnaireId(),
+                        realName, schoolName, city, county, scopes);
         if (total == 0) {
             return new AnswerPageVO(0, List.of());
         }
@@ -130,10 +122,10 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         boolean reverse = offset > total / 2;
         long pageOffset = reverse ? total - offset - limit : offset;
         List<Long> pageIds = reverse
-                ? answerMapper.selectIdsByProfileAscending(
+                ? answerMapper.selectLatestIdsByProfileAscending(
                         query.getUserId(), query.getQuestionnaireId(),
                         realName, schoolName, city, county, scopes, pageOffset, limit)
-                : answerMapper.selectIdsByProfileDescending(
+                : answerMapper.selectLatestIdsByProfileDescending(
                         query.getUserId(), query.getQuestionnaireId(),
                         realName, schoolName, city, county, scopes, pageOffset, limit);
         if (reverse) {

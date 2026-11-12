@@ -13,7 +13,7 @@ import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 public interface AdminAnswerService {
 
     /**
-     * 校验管理员身份后分页查询，每次提交独立展示，不按答卷者或问卷去重。
+     * 校验管理员身份后分页查询，每人每卷只返回最新一次提交。
      *
      * @param query 已在接口入口校验的分页参数与可选筛选条件
      * @return 总条数与当前页基础信息，无数据时 rows 为空列表

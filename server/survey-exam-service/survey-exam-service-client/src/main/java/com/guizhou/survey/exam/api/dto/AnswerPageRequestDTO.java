@@ -25,6 +25,10 @@ public class AnswerPageRequestDTO {
     @Max(value = 200, message = "size 最大为 200")
     private Integer size = 10;
 
+    @Schema(description = "首屏已知总数；翻页时传入可跳过重复 COUNT")
+    @Min(value = 0, message = "knownTotal 不能小于 0")
+    private Long knownTotal;
+
     @Schema(description = "答卷者 ID，精确匹配；不传 = 不限")
     private Long userId;
 

@@ -47,6 +47,34 @@ class AnswerLatestRecordQueryXmlTest {
     }
 
     @Test
+    void answerListUsesLatestOnlyConditionBeforePagination() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("userId", null);
+        params.put("questionnaireId", null);
+        params.put("offset", 0L);
+        params.put("limit", 10);
+        String sql = boundSql(
+                "com.guizhou.survey.exam.mapper.AnswerMapper.selectLatestIdsDescending", params);
+        assertThat(sql).contains("NOT EXISTS", "newer.user_id = a.user_id",
+                "newer.questionnaire_id = a.questionnaire_id", "ORDER BY a.create_time DESC, a.id DESC");
+    }
+
+    @Test
+    void duplicateExportQueryReadsRawHistoryWithoutLatestSubquery() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("userId", null);
+        params.put("questionnaireId", 9);
+        params.put("cutoff", LocalDateTime.now());
+        params.put("afterTime", null);
+        params.put("afterId", null);
+        params.put("limit", 50);
+        String sql = boundSql(
+                "com.guizhou.survey.exam.mapper.AnswerMapper.selectAllExportAnswersAfter", params);
+        assertThat(sql).doesNotContain("MAX(a.create_time)", "GROUP BY a.user_id")
+                .contains("ORDER BY a.create_time DESC, a.id DESC");
+    }
+
+    @Test
     void exportCountUsesLatestRows() {
         Map<String, Object> params = new HashMap<>();
         params.put("userId", 1L);

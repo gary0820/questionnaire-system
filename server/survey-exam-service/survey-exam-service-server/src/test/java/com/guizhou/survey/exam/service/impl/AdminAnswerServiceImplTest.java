@@ -24,7 +24,7 @@ import com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AnswerDataScopeService;
 import com.guizhou.survey.exam.support.ProfileAnswerCountService;
-import com.guizhou.survey.exam.support.RealtimeAnswerCountService;
+import com.guizhou.survey.exam.support.LatestAnswerCountService;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -33,7 +33,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.task.SyncTaskExecutor;
@@ -50,8 +49,8 @@ class AdminAnswerServiceImplTest {
     @Mock private UnsubmittedAnswerMapper unsubmittedMapper;
     @Mock private AuthUserClient auth;
     @Mock private QuestionClient questionClient;
-    @Mock private RealtimeAnswerCountService realtimeAnswerCountService;
     @Mock private ProfileAnswerCountService profileAnswerCountService;
+    @Mock private LatestAnswerCountService latestAnswerCountService;
     @Mock private AnswerDataScopeService answerDataScopeService;
     private AdminAnswerServiceImpl service;
 
@@ -68,7 +67,7 @@ class AdminAnswerServiceImplTest {
                         mapper, unsubmittedMapper, auth, questionClient,
                         answerDataScopeService,
                         new SyncTaskExecutor()),
-                realtimeAnswerCountService, profileAnswerCountService,
+                profileAnswerCountService, latestAnswerCountService,
                 questionClient, new ObjectMapper());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN)
                 .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
@@ -99,9 +98,9 @@ class AdminAnswerServiceImplTest {
 
     @Test
     void combinesNameAndQuestionnaireFilters() {
-        when(profileAnswerCountService.countRows(null, 7, "张", null, null, null, null))
+        when(profileAnswerCountService.count(null, 7, "张", null, null, null, null))
                 .thenReturn(12L);
-        when(mapper.selectIdsByProfileDescending(
+        when(mapper.selectLatestIdsByProfileDescending(
                 null, 7, "张", null, null, null, null, 5L, 5))
                 .thenReturn(List.of());
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
@@ -112,8 +111,8 @@ class AdminAnswerServiceImplTest {
 
         service.page(query);
 
-        verify(profileAnswerCountService).countRows(null, 7, "张", null, null, null, null);
-        verify(mapper).selectIdsByProfileDescending(
+        verify(profileAnswerCountService).count(null, 7, "张", null, null, null, null);
+        verify(mapper).selectLatestIdsByProfileDescending(
                 null, 7, "张", null, null, null, null, 5L, 5);
         verify(auth, never()).listIdsByCondition(any());
     }
@@ -125,7 +124,7 @@ class AdminAnswerServiceImplTest {
         AnswerPageVO result = service.page(query);
         assertEquals(0, result.getTotal());
         assertTrue(result.getRows().isEmpty());
-        verify(profileAnswerCountService).countRows(null, null, "不存在", null, null, null, null);
+        verify(profileAnswerCountService).count(null, null, "不存在", null, null, null, null);
         verify(auth, never()).listIdsByCondition(any());
         verify(auth, never()).listByIds(anyList());
     }
@@ -140,8 +139,27 @@ class AdminAnswerServiceImplTest {
     }
 
     @Test
+    void knownTotalSkipsRepeatedCountOnPageChange() {
+        when(mapper.selectLatestIdsDescending(null, null, 10L, 10))
+                .thenReturn(List.of(1L));
+        when(mapper.selectList(any())).thenReturn(List.of(answer(1, 10)));
+        when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of()));
+        AnswerPageRequestDTO query = new AnswerPageRequestDTO();
+        query.setPage(2);
+        query.setSize(10);
+        query.setKnownTotal(20L);
+
+        AnswerPageVO result = service.page(query);
+
+        assertEquals(20L, result.getTotal());
+        verifyNoInteractions(latestAnswerCountService);
+    }
+
+    @Test
     void deepPageReadsAscendingAndRestoresDescendingOrder() {
-        stubGlobalPage(List.of(answer(1, 10), answer(2, 10)), 30);
+        when(latestAnswerCountService.count(null, null)).thenReturn(30L);
+        when(mapper.selectLatestIdsAscending(null, null, 0L, 10)).thenReturn(List.of(1L, 2L));
+        when(mapper.selectList(any())).thenReturn(List.of(answer(1, 10), answer(2, 10)));
         when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of()));
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setPage(3);
@@ -149,12 +167,7 @@ class AdminAnswerServiceImplTest {
 
         AnswerPageVO result = service.page(query);
 
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<LambdaQueryWrapper<Answer>> wrapper =
-                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
-        verify(mapper, times(2)).selectList(wrapper.capture());
-        assertTrue(wrapper.getAllValues().get(0).getSqlSegment()
-                .contains("ORDER BY create_time ASC,id ASC"));
+        verify(mapper).selectLatestIdsAscending(null, null, 0L, 10);
         assertEquals(2L, result.getRows().getFirst().getId());
         assertEquals(1L, result.getRows().getLast().getId());
     }
@@ -172,9 +185,9 @@ class AdminAnswerServiceImplTest {
         List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
                 100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
         when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
-        when(profileAnswerCountService.countRows(
+        when(profileAnswerCountService.count(
                 null, null, null, null, null, null, scopes)).thenReturn(1L);
-        when(mapper.selectIdsByProfileDescending(
+        when(mapper.selectLatestIdsByProfileDescending(
                 null, null, null, null, null, null, scopes, 0L, 1))
                 .thenReturn(List.of(1L));
         when(mapper.selectList(any())).thenReturn(List.of(answer(1, 10)));
@@ -186,7 +199,6 @@ class AdminAnswerServiceImplTest {
 
         assertEquals(1, result.getTotal());
         assertEquals("六盘水市钟山区第80中学", result.getRows().getFirst().getSchoolName());
-        verifyNoInteractions(realtimeAnswerCountService);
     }
 
     @Test
@@ -247,9 +259,13 @@ class AdminAnswerServiceImplTest {
     }
 
     private void stubGlobalPage(List<Answer> records, long total) {
-        when(realtimeAnswerCountService.countAll()).thenReturn(total);
+        when(latestAnswerCountService.count(null, null)).thenReturn(total);
         if (total > 0) {
-            when(mapper.selectList(any())).thenReturn(records, records);
+            when(mapper.selectLatestIdsDescending(null, null, 0L, (int) Math.min(10L, total)))
+                    .thenReturn(records.stream().map(Answer::getId).toList());
+            if (!records.isEmpty()) {
+                when(mapper.selectList(any())).thenReturn(records, records);
+            }
         }
     }
 

@@ -37,4 +37,7 @@ public class AnswerExportRequestDTO {
     @Schema(description = "问卷 ID；不传 = 导出全部问卷")
     @Positive(message = "问卷 ID 必须为正整数")
     private Integer questionnaireId;
+
+    @Schema(description = "是否包含重复提交的历史记录；false = 每人每卷只导最新一次")
+    private Boolean includeDuplicateRecords = false;
 }

@@ -91,6 +91,39 @@ public class ProfileAnswerCountService {
                 .reduce(0L, Math::addExact);
     }
 
+    /** 包含重复记录导出时，按固定时间点统计全部提交行。 */
+    public long countRowsBefore(
+            Long userId,
+            Integer questionnaireId,
+            String realName,
+            String schoolName,
+            String city,
+            String county,
+            LocalDateTime cutoff,
+            List<SchoolScopeVO> scopes) {
+        List<Long> userIds = answerMapper.selectProfileUserIds(
+                userId, realName, schoolName, city, county, scopes);
+        if (userIds.isEmpty()) {
+            return 0L;
+        }
+        if (userIds.size() > MAX_PARALLEL_USER_IDS) {
+            return answerMapper.countRowsByProfileBefore(
+                    userId, questionnaireId, realName, schoolName, city, county, scopes, cutoff);
+        }
+        List<CompletableFuture<Long>> futures = new ArrayList<>(
+                (userIds.size() + USER_ID_BATCH_SIZE - 1) / USER_ID_BATCH_SIZE);
+        for (int from = 0; from < userIds.size(); from += USER_ID_BATCH_SIZE) {
+            List<Long> batch = List.copyOf(
+                    userIds.subList(from, Math.min(from + USER_ID_BATCH_SIZE, userIds.size())));
+            futures.add(CompletableFuture.supplyAsync(
+                    () -> answerMapper.countRowsByUserIdsBefore(batch, questionnaireId, cutoff),
+                    submittedProfileQueryExecutor));
+        }
+        return futures.stream()
+                .map(CompletableFuture::join)
+                .reduce(0L, Math::addExact);
+    }
+
     /** 统计导出任务固定时间点之前的已答卷。 */
     public long countBefore(
             Long userId,

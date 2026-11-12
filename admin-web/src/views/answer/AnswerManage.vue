@@ -46,8 +46,8 @@
             size="small"
             icon="el-icon-download"
             :loading="exporting"
-            :disabled="loading"
-            @click="exportAnswers"
+            :disabled="loading || exporting"
+            @click="openExportDialog"
           >{{ exportButtonText }}</el-button>
         </div>
       </template>
@@ -81,6 +81,18 @@
         <unsubmitted-panel :questionnaires="questionnaires" :school-scoped="isSchoolAdmin" />
       </el-tab-pane>
     </el-tabs>
+
+    <el-dialog title="导出已答卷" :visible.sync="exportDialogOpen" width="460px"
+      :close-on-click-modal="!exporting" :close-on-press-escape="!exporting" append-to-body>
+      <el-checkbox v-model="includeDuplicateRecords">包含重复提交记录</el-checkbox>
+      <p class="export-dialog__hint">
+        {{ includeDuplicateRecords ? '将导出全部历史提交记录。' : '每人每卷仅导出最新一次提交。' }}
+      </p>
+      <template #footer>
+        <el-button size="small" :disabled="exporting" @click="exportDialogOpen = false">取消</el-button>
+        <el-button type="primary" size="small" :loading="exporting" @click="exportAnswers">开始导出</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 答卷详情 -->
     <el-drawer
@@ -116,8 +128,7 @@
  * 答卷管理
  *
  * 与「名单管理」的区别：那边管的是"人"（exam_user），这边看的是"答卷"（answer）。
- * 表格的一行 = answer 表一次提交，同一个人多次提交会出现多行，
- * 提交先后以 answer.id 大小判断（id 大 = 提交晚）。
+ * 列表默认每人每卷只展示最新一次提交；历史重复记录只在导出时按需包含。
  *
  * 列表只加载服务端分页数据；「查看答卷」再请求单条详情，
  * 使用共享 QuestionRenderer 按题型只读回显，避免原始 key/JSON 直接展示。
@@ -159,6 +170,8 @@ export default {
       activeTab: loadAnswerManageTab(),
       loading: false,
       exporting: false,
+      exportDialogOpen: false,
+      includeDuplicateRecords: false,
       exportPercent: null,
       exportStatus: null,
       page: 1,
@@ -238,12 +251,13 @@ export default {
       return params
     },
 
-    async loadPage () {
+    async loadPage (reuseTotal = false) {
       this.loading = true
       // 与名单管理保持一致：翻页时保留上一页数据并用 loading 遮罩，
       // 不清空 table data，避免表格高度塌陷导致分页按钮上下跳动。
       try {
         const params = { ...this.filterParams(), page: this.page, size: this.pageSize }
+        if (reuseTotal && this.total > 0) params.knownTotal = this.total
         const result = await getAnswerPage(params)
         this.pageRows = Array.isArray(result && result.rows) ? result.rows : []
         this.total = Number(result && result.total) || 0
@@ -258,13 +272,13 @@ export default {
 
     handlePageChange (page) {
       this.page = page
-      this.loadPage()
+      this.loadPage(true)
     },
 
     handlePageSizeChange (pageSize) {
       this.page = 1
       this.pageSize = pageSize
-      this.loadPage()
+      this.loadPage(true)
     },
 
     search () {
@@ -302,12 +316,24 @@ export default {
       }
     },
 
+    openExportDialog () {
+      if (!this.questionnaires.length) {
+        this.$message.warning('暂无可导出的问卷')
+        return
+      }
+      this.exportDialogOpen = true
+    },
+
     async exportAnswers () {
+      this.exportDialogOpen = false
       this.exporting = true
       this.exportPercent = null
       this.exportStatus = 'QUEUED'
       try {
-        const task = await createAnswerExportTask(this.filterParams())
+        const task = await createAnswerExportTask({
+          ...this.filterParams(),
+          includeDuplicateRecords: this.includeDuplicateRecords
+        })
         saveAnswerExportTask(
           ANSWER_EXPORT_KIND_SUBMITTED,
           this.exportTaskOwnerId(),
@@ -431,6 +457,16 @@ export default {
   align-items: center;
   justify-content: space-between;
   width: 100%;
+}
+
+.export-dialog__hint {
+  margin: 10px 0 0;
+  color: #909399;
+  font-size: 12px;
+}
+
+.query-page ::v-deep .el-dialog {
+  max-width: calc(100vw - 32px);
 }
 
 .answer-detail__sheet {

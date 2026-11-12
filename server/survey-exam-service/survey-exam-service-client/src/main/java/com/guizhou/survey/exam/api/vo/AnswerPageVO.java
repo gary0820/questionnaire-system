@@ -25,7 +25,7 @@ public class AnswerPageVO {
     private List<Item> rows;
 
     /**
-     * 一次提交的基础信息，保留同一答卷者的全部提交记录。
+     * 每人每卷最新一次提交的基础信息。
      */
     @Data
     @NoArgsConstructor

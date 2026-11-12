@@ -109,6 +109,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                                        ExportProgress progress) throws IOException {
         requireAdmin();
         AnswerPageRequestDTO pageQuery = toPageQuery(query);
+        boolean includeDuplicates = Boolean.TRUE.equals(query.getIncludeDuplicateRecords());
         List<SchoolScopeVO> scopes = querySupport.scopeSchools();
         boolean profileFilter = querySupport.hasProfileFilter(pageQuery) || scopes != null;
         List<Integer> questionnaireIds = query.getQuestionnaireId() != null
@@ -119,7 +120,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
         LocalDateTime cutoff = LocalDateTime.now();
 
         Map<Integer, Long> totalByQuestionnaire = countSubmittedByQuestionnaire(
-                pageQuery, profileFilter, scopes, questionnaireIds, cutoff);
+                pageQuery, profileFilter, includeDuplicates, scopes, questionnaireIds, cutoff);
         long total = totalByQuestionnaire.values().stream().mapToLong(Long::longValue).sum();
         progress.update(0, total);
         AtomicLong processed = new AtomicLong();
@@ -132,7 +133,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             specs.add(new WorkbookSpec(
                     xlsxRenderer.uniqueSheetName(paper.getName(), usedFileNames) + ".xlsx",
                     output -> writeSubmittedWorkbook(
-                            output, pageQuery, questionnaireId, profileFilter, scopes,
+                            output, pageQuery, questionnaireId, profileFilter, includeDuplicates, scopes,
                             paper, layout, cutoff, processed, total, progress)));
         }
         if (specs.isEmpty()) {
@@ -176,6 +177,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             AnswerPageRequestDTO query,
             Integer questionnaireId,
             boolean profileFilter,
+            boolean includeDuplicates,
             List<SchoolScopeVO> scopes,
             QuestionnairePaperDTO paper,
             AnswerExportRowRenderer.SubmittedLayout layout,
@@ -197,20 +199,33 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                 List<Answer> answers;
                 Map<Long, UserBriefVO> users;
                 if (profileFilter) {
-                    List<SubmittedExportRow> records = answerMapper.selectExportRowsAfter(
-                            query.getUserId(), questionnaireId,
-                            trim(query.getRealName()), trim(query.getSchoolName()),
-                            trim(query.getCity()), trim(query.getCounty()),
-                            scopes, cutoff, boundaryTime, boundaryId, ANSWER_BATCH_SIZE);
-                    answers = records.stream().map(SubmittedExportRow::toAnswer).toList();
-                    users = records.stream().collect(java.util.stream.Collectors.toMap(
-                            SubmittedExportRow::getUserId,
-                            SubmittedExportRow::toUser,
-                            (left, right) -> left));
+                    if (includeDuplicates) {
+                        answers = answerMapper.selectByProfileDescendingAfter(
+                                query.getUserId(), questionnaireId,
+                                trim(query.getRealName()), trim(query.getSchoolName()),
+                                trim(query.getCity()), trim(query.getCounty()),
+                                scopes, cutoff, boundaryTime, boundaryId, ANSWER_BATCH_SIZE);
+                        users = loadSubmittedExportUsers(answers);
+                    } else {
+                        List<SubmittedExportRow> records = answerMapper.selectExportRowsAfter(
+                                query.getUserId(), questionnaireId,
+                                trim(query.getRealName()), trim(query.getSchoolName()),
+                                trim(query.getCity()), trim(query.getCounty()),
+                                scopes, cutoff, boundaryTime, boundaryId, ANSWER_BATCH_SIZE);
+                        answers = records.stream().map(SubmittedExportRow::toAnswer).toList();
+                        users = records.stream().collect(java.util.stream.Collectors.toMap(
+                                SubmittedExportRow::getUserId,
+                                SubmittedExportRow::toUser,
+                                (left, right) -> left));
+                    }
                 } else {
-                    answers = answerMapper.selectExportAnswersAfter(
-                            query.getUserId(), questionnaireId, cutoff,
-                            boundaryTime, boundaryId, ANSWER_BATCH_SIZE);
+                    answers = includeDuplicates
+                            ? answerMapper.selectAllExportAnswersAfter(
+                                    query.getUserId(), questionnaireId, cutoff,
+                                    boundaryTime, boundaryId, ANSWER_BATCH_SIZE)
+                            : answerMapper.selectExportAnswersAfter(
+                                    query.getUserId(), questionnaireId, cutoff,
+                                    boundaryTime, boundaryId, ANSWER_BATCH_SIZE);
                     users = loadSubmittedExportUsers(answers);
                 }
                 if (answers.isEmpty()) {
@@ -413,18 +428,14 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     private Map<Integer, Long> countSubmittedByQuestionnaire(
             AnswerPageRequestDTO query,
             boolean profileFilter,
+            boolean includeDuplicates,
             List<SchoolScopeVO> scopes,
             List<Integer> questionnaireIds,
             LocalDateTime cutoff) {
         List<CompletableFuture<Map.Entry<Integer, Long>>> futures = questionnaireIds.stream()
                 .map(questionnaireId -> CompletableFuture.supplyAsync(
-                        () -> Map.entry(questionnaireId, profileFilter
-                                ? profileAnswerCountService.countBefore(
-                                        query.getUserId(), questionnaireId,
-                                        trim(query.getRealName()), trim(query.getSchoolName()),
-                                        trim(query.getCity()), trim(query.getCounty()), cutoff, scopes)
-                                : answerMapper.countLatestByQuestionnaire(
-                                        query.getUserId(), questionnaireId, cutoff)),
+                        () -> Map.entry(questionnaireId, countSubmittedForQuestionnaire(
+                                query, questionnaireId, profileFilter, includeDuplicates, scopes, cutoff)),
                         answerWorkbookExecutor))
                 .toList();
         Map<Integer, Long> totals = new LinkedHashMap<>();
@@ -433,6 +444,29 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                 .sorted(Map.Entry.comparingByKey())
                 .forEach(entry -> totals.put(entry.getKey(), entry.getValue()));
         return totals;
+    }
+
+    private long countSubmittedForQuestionnaire(
+            AnswerPageRequestDTO query,
+            Integer questionnaireId,
+            boolean profileFilter,
+            boolean includeDuplicates,
+            List<SchoolScopeVO> scopes,
+            LocalDateTime cutoff) {
+        if (profileFilter) {
+            return includeDuplicates
+                    ? profileAnswerCountService.countRowsBefore(
+                            query.getUserId(), questionnaireId,
+                            trim(query.getRealName()), trim(query.getSchoolName()),
+                            trim(query.getCity()), trim(query.getCounty()), cutoff, scopes)
+                    : profileAnswerCountService.countBefore(
+                            query.getUserId(), questionnaireId,
+                            trim(query.getRealName()), trim(query.getSchoolName()),
+                            trim(query.getCity()), trim(query.getCounty()), cutoff, scopes);
+        }
+        return includeDuplicates
+                ? answerMapper.countByQuestionnaireBefore(query.getUserId(), questionnaireId, cutoff)
+                : answerMapper.countLatestByQuestionnaire(query.getUserId(), questionnaireId, cutoff);
     }
 
     private WorkbookSpec emptyWorkbookSpec(String fileName, String message) {

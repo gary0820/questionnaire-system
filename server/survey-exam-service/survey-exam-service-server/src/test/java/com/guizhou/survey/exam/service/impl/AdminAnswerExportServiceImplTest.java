@@ -52,6 +52,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -116,6 +118,34 @@ class AdminAnswerExportServiceImplTest {
             assertEquals("student", sheet.getRow(1).getCell(0).getStringCellValue());
             assertEquals("小学学生问卷", sheet.getRow(1).getCell(5).getStringCellValue());
         }
+    }
+
+    @Test
+    void includesDuplicateHistoryWhenRequested() throws Exception {
+        SubmittedExportRow first = submittedRow(1L, 10L, 1, "student", "张伟");
+        SubmittedExportRow second = submittedRow(2L, 10L, 1, "student", "张伟");
+        when(answerMapper.countByQuestionnaireBefore(
+                nullable(Long.class), eq(1), any(LocalDateTime.class))).thenReturn(2L);
+        when(answerMapper.selectAllExportAnswersAfter(
+                nullable(Long.class), eq(1), any(LocalDateTime.class),
+                nullable(LocalDateTime.class), nullable(Long.class), anyInt()))
+                .thenReturn(List.of(second.toAnswer(), first.toAnswer()), List.of());
+        when(answerMapper.selectExportUsersByIds(any())).thenReturn(List.of(first.toUser()));
+        when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "小学学生问卷")));
+
+        AnswerExportRequestDTO query = new AnswerExportRequestDTO();
+        query.setQuestionnaireId(1);
+        query.setIncludeDuplicateRecords(true);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        service.exportSubmittedPackage(query, output, (processed, total) -> { });
+
+        Map<String, byte[]> entries = unzip(output.toByteArray());
+        try (XSSFWorkbook workbook = new XSSFWorkbook(
+                new ByteArrayInputStream(entries.values().iterator().next()))) {
+            assertEquals(2, workbook.getSheetAt(0).getLastRowNum());
+        }
+        verify(answerMapper, never()).selectExportAnswersAfter(
+                nullable(Long.class), any(), any(), any(), any(), anyInt());
     }
 
     @Test

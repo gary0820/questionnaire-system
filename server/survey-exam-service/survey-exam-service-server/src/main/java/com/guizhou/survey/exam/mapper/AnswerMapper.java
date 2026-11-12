@@ -156,11 +156,81 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("questionnaireId") Integer questionnaireId,
             @Param("cutoff") LocalDateTime cutoff);
 
+    /** 已答卷列表只统计每人每卷最新一次。 */
+    long countLatestRows(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId);
+
+    List<Integer> selectSubmittedQuestionnaireIds();
+
+    List<Long> selectLatestIdsDescending(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("offset") long offset,
+            @Param("limit") int limit);
+
+    List<Long> selectLatestIdsAscending(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("offset") long offset,
+            @Param("limit") int limit);
+
+    List<Long> selectLatestIdsByProfileDescending(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes,
+            @Param("offset") long offset,
+            @Param("limit") int limit);
+
+    List<Long> selectLatestIdsByProfileAscending(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes,
+            @Param("offset") long offset,
+            @Param("limit") int limit);
+
+    long countRowsByProfileBefore(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes,
+            @Param("cutoff") LocalDateTime cutoff);
+
+    long countRowsByUserIdsBefore(
+            @Param("userIds") List<Long> userIds,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("cutoff") LocalDateTime cutoff);
+
+    long countByQuestionnaireBefore(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("cutoff") LocalDateTime cutoff);
+
     /**
      * 无姓名、学校、地区筛选时，先用答卷索引取整批数据，不在这里串行回表名单。
      * 名单资料由服务层按 1000 个用户一组并行读取，再按原答卷顺序组装。
      */
     List<Answer> selectExportAnswersAfter(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("cutoff") LocalDateTime cutoff,
+            @Param("afterTime") LocalDateTime afterTime,
+            @Param("afterId") Long afterId,
+            @Param("limit") int limit);
+
+    /** 包含重复提交时按原提交记录导出。 */
+    List<Answer> selectAllExportAnswersAfter(
             @Param("userId") Long userId,
             @Param("questionnaireId") Integer questionnaireId,
             @Param("cutoff") LocalDateTime cutoff,

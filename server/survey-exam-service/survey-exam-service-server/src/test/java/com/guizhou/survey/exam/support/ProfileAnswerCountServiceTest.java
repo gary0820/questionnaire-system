@@ -5,6 +5,7 @@ import com.guizhou.survey.exam.mapper.AnswerMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.task.SyncTaskExecutor;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,5 +58,19 @@ class ProfileAnswerCountServiceTest {
         assertEquals(3L, service.countRows(null, 7, null, null, null, null, scopes));
 
         verify(mapper).countRowsByUserIds(List.of(10L), 7);
+    }
+
+    @Test
+    void countsSubmissionRowsBeforeFixedExportCutoff() {
+        AnswerMapper mapper = mock(AnswerMapper.class);
+        LocalDateTime cutoff = LocalDateTime.of(2026, 11, 12, 14, 0);
+        when(mapper.selectProfileUserIds(null, "张", null, null, null, null))
+                .thenReturn(List.of(10L));
+        when(mapper.countRowsByUserIdsBefore(List.of(10L), 7, cutoff)).thenReturn(2L);
+        ProfileAnswerCountService service =
+                new ProfileAnswerCountService(mapper, new SyncTaskExecutor());
+
+        assertEquals(2L, service.countRowsBefore(
+                null, 7, "张", null, null, null, cutoff, null));
     }
 }

@@ -78,6 +78,19 @@
     <include refid="ScopeConditions"/>
   </sql>
 
+  <sql id="LatestAnswerCondition">
+    AND NOT EXISTS (
+      SELECT 1
+      FROM survey_exam.answer AS newer FORCE INDEX(idx_user_questionnaire_time)
+      WHERE newer.user_id = a.user_id
+        AND newer.questionnaire_id = a.questionnaire_id
+        AND (
+          newer.create_time &gt; a.create_time
+          OR (newer.create_time = a.create_time AND newer.id &gt; a.id)
+        )
+    )
+  </sql>
+
   <select id="countByProfile" resultType="long">
     <choose>
       <when test="questionnaireId != null">
@@ -107,6 +120,150 @@
     JOIN survey_auth.exam_user AS u ON u.id = a.user_id
     WHERE 1 = 1
     <include refid="ProfileConditions"/>
+  </select>
+
+  <select id="countRowsByProfileBefore" resultType="long">
+    SELECT COUNT(*)
+    FROM survey_exam.answer AS a
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE 1 = 1
+    <include refid="ProfileConditions"/>
+      AND a.create_time &lt;= #{cutoff}
+  </select>
+
+  <select id="countLatestRows" resultType="long">
+    <choose>
+      <when test="questionnaireId != null">
+        SELECT COUNT(DISTINCT a.user_id)
+        FROM survey_exam.answer AS a FORCE INDEX(idx_questionnaire_user_time)
+        WHERE a.questionnaire_id = #{questionnaireId}
+        <if test="userId != null">
+          AND a.user_id = #{userId}
+        </if>
+      </when>
+      <otherwise>
+        SELECT COUNT(*)
+        FROM (
+          SELECT a.user_id, a.questionnaire_id
+          FROM survey_exam.answer AS a
+          <choose>
+            <when test="userId != null">
+              FORCE INDEX(idx_user_questionnaire_time)
+            </when>
+            <otherwise>
+              FORCE INDEX(idx_questionnaire_user)
+            </otherwise>
+          </choose>
+          WHERE 1 = 1
+          <if test="userId != null">
+            AND a.user_id = #{userId}
+          </if>
+          GROUP BY a.user_id, a.questionnaire_id
+        ) AS latest
+      </otherwise>
+    </choose>
+  </select>
+
+  <select id="selectSubmittedQuestionnaireIds" resultType="java.lang.Integer">
+    SELECT DISTINCT a.questionnaire_id
+    FROM survey_exam.answer AS a FORCE INDEX(idx_questionnaire_user)
+    ORDER BY a.questionnaire_id
+  </select>
+
+  <select id="selectLatestIdsDescending" resultType="java.lang.Long">
+    SELECT a.id
+    FROM survey_exam.answer AS a
+    <choose>
+      <when test="questionnaireId != null">
+        FORCE INDEX(idx_questionnaire_time)
+      </when>
+      <when test="userId != null">
+        FORCE INDEX(idx_user_questionnaire_time)
+      </when>
+      <otherwise>
+        FORCE INDEX(idx_create_time_id_desc)
+      </otherwise>
+    </choose>
+    WHERE 1 = 1
+    <if test="userId != null">
+      AND a.user_id = #{userId}
+    </if>
+    <if test="questionnaireId != null">
+      AND a.questionnaire_id = #{questionnaireId}
+    </if>
+    <include refid="LatestAnswerCondition"/>
+    ORDER BY a.create_time DESC, a.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="selectLatestIdsAscending" resultType="java.lang.Long">
+    SELECT a.id
+    FROM survey_exam.answer AS a
+    <choose>
+      <when test="questionnaireId != null">
+        FORCE INDEX(idx_questionnaire_time)
+      </when>
+      <when test="userId != null">
+        FORCE INDEX(idx_user_questionnaire_time)
+      </when>
+      <otherwise>
+        FORCE INDEX(idx_create_time_id)
+      </otherwise>
+    </choose>
+    WHERE 1 = 1
+    <if test="userId != null">
+      AND a.user_id = #{userId}
+    </if>
+    <if test="questionnaireId != null">
+      AND a.questionnaire_id = #{questionnaireId}
+    </if>
+    <include refid="LatestAnswerCondition"/>
+    ORDER BY a.create_time ASC, a.id ASC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="selectLatestIdsByProfileDescending" resultType="java.lang.Long">
+    SELECT a.id
+    FROM survey_exam.answer AS a
+    <choose>
+      <when test="questionnaireId != null">
+        FORCE INDEX(idx_questionnaire_time)
+      </when>
+      <when test="userId != null">
+        FORCE INDEX(idx_user_questionnaire_time)
+      </when>
+      <otherwise>
+        FORCE INDEX(idx_create_time_id_desc)
+      </otherwise>
+    </choose>
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE 1 = 1
+    <include refid="ProfileConditions"/>
+    <include refid="LatestAnswerCondition"/>
+    ORDER BY a.create_time DESC, a.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="selectLatestIdsByProfileAscending" resultType="java.lang.Long">
+    SELECT a.id
+    FROM survey_exam.answer AS a
+    <choose>
+      <when test="questionnaireId != null">
+        FORCE INDEX(idx_questionnaire_time)
+      </when>
+      <when test="userId != null">
+        FORCE INDEX(idx_user_questionnaire_time)
+      </when>
+      <otherwise>
+        FORCE INDEX(idx_create_time_id)
+      </otherwise>
+    </choose>
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE 1 = 1
+    <include refid="ProfileConditions"/>
+    <include refid="LatestAnswerCondition"/>
+    ORDER BY a.create_time ASC, a.id ASC
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="selectIdsByProfileDescending" resultType="java.lang.Long">
@@ -298,6 +455,21 @@
     </if>
   </select>
 
+  <select id="countRowsByUserIdsBefore" resultType="long">
+    SELECT COUNT(*)
+    FROM survey_exam.answer AS a FORCE INDEX(idx_user_questionnaire_time)
+    WHERE a.user_id IN
+    <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+      #{userId}
+    </foreach>
+    <if test="questionnaireId != null">
+      AND a.questionnaire_id = #{questionnaireId}
+    </if>
+    <if test="cutoff != null">
+      AND a.create_time &lt;= #{cutoff}
+    </if>
+  </select>
+
   <select id="countLatestByQuestionnaire" resultType="long">
     SELECT COUNT(DISTINCT a.user_id)
     FROM survey_exam.answer AS a FORCE INDEX(idx_questionnaire_user_time)
@@ -308,6 +480,16 @@
     <if test="cutoff != null">
       AND a.create_time &lt;= #{cutoff}
     </if>
+  </select>
+
+  <select id="countByQuestionnaireBefore" resultType="long">
+    SELECT COUNT(*)
+    FROM survey_exam.answer AS a FORCE INDEX(idx_questionnaire_time)
+    WHERE a.questionnaire_id = #{questionnaireId}
+    <if test="userId != null">
+      AND a.user_id = #{userId}
+    </if>
+      AND a.create_time &lt;= #{cutoff}
   </select>
 
   <select id="selectExportRowsAfter" resultMap="SubmittedExportRowMap">
@@ -410,6 +592,43 @@
          AND tie.create_time = latest.latest_time
      )
     WHERE 1 = 1
+    <if test="afterTime != null and afterId != null">
+      AND (
+        a.create_time &lt; #{afterTime}
+        OR (a.create_time = #{afterTime} AND a.id &lt; #{afterId})
+      )
+    </if>
+    ORDER BY a.create_time DESC, a.id DESC
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectAllExportAnswersAfter" resultMap="AnswerMap">
+    SELECT
+      a.id,
+      a.user_id,
+      a.questionnaire_id,
+      a.answers,
+      a.create_time,
+      a.update_time
+    FROM survey_exam.answer AS a
+    <choose>
+      <when test="questionnaireId != null">
+        FORCE INDEX(idx_questionnaire_time)
+      </when>
+      <when test="userId != null">
+        FORCE INDEX(idx_user_questionnaire_time)
+      </when>
+      <otherwise>
+        FORCE INDEX(idx_create_time_id_desc)
+      </otherwise>
+    </choose>
+    WHERE a.create_time &lt;= #{cutoff}
+    <if test="userId != null">
+      AND a.user_id = #{userId}
+    </if>
+    <if test="questionnaireId != null">
+      AND a.questionnaire_id = #{questionnaireId}
+    </if>
     <if test="afterTime != null and afterId != null">
       AND (
         a.create_time &lt; #{afterTime}

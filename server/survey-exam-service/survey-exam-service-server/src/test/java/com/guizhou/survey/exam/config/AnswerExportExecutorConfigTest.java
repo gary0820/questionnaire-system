@@ -28,14 +28,14 @@ class AnswerExportExecutorConfigTest {
     }
 
     @Test
-    void answerCountExecutorUsesFourThreadsAndCallerRunsPolicy() {
+    void latestAnswerCountExecutorUsesFourBoundedWorkers() {
         AnswerExportExecutorConfig config = new AnswerExportExecutorConfig();
-        ThreadPoolTaskExecutor executor = config.answerCountExecutor();
+        ThreadPoolTaskExecutor executor = config.latestAnswerCountExecutor();
 
         try {
             assertEquals(4, executor.getCorePoolSize());
             assertEquals(4, executor.getMaxPoolSize());
-            assertEquals(16, executor.getThreadPoolExecutor().getQueue().remainingCapacity());
+            assertEquals(32, executor.getThreadPoolExecutor().getQueue().remainingCapacity());
             assertEquals(ThreadPoolExecutor.CallerRunsPolicy.class,
                     executor.getThreadPoolExecutor().getRejectedExecutionHandler().getClass());
         } finally {
