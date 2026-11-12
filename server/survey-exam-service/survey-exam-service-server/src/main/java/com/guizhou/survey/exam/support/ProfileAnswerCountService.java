@@ -58,7 +58,7 @@ public class ProfileAnswerCountService {
         return count(userId, questionnaireId, realName, schoolName, city, county, null, scopes);
     }
 
-    /** 已答卷列表按每次提交计数，不按人数去重。 */
+    /** 包含重复记录的导出按每次提交计数，不按人数去重。 */
     public long countRows(
             Long userId,
             Integer questionnaireId,
