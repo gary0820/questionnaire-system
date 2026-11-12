@@ -24,7 +24,7 @@
       <el-input v-model="orgFilter" size="small" placeholder="搜索机构" clearable />
       <el-tree ref="orgTree" :data="orgTree" node-key="id" :props="{ label: 'name' }"
         :filter-node-method="(value, node) => !value || node.name.includes(value)"
-        highlight-current default-expand-all
+        highlight-current
         @node-click="selectOrg" />
     </aside>
     <section class="account-table">
@@ -130,7 +130,7 @@
           :label="role.roleName + '（' + dataScopeLabel(role.dataScope) + '）'" />
       </el-select>
       <el-tree ref="allocationTree" :data="orgTree" :props="{ label: 'name' }" node-key="id" show-checkbox
-        default-expand-all @check="allocationPreview = []" />
+        @check="allocationPreview = []" />
       <p class="dialog-hint">批量分配统一按学校生成账号；勾选市州或区县时，会自动展开为该范围内的全部学校。</p>
       <el-button size="small" :disabled="!allocationRoleId" @click="preview">预览所选机构</el-button>
       <el-table v-if="allocationPreview.length" :data="allocationPreview" size="mini" max-height="220">
