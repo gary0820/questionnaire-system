@@ -71,7 +71,7 @@ class RbacServiceTest {
     }
 
     @Test
-    void selectingDirectoryGrantsItsEnabledDescendants() {
+    void selectingDirectoryOnlyStoresDirectoryAndKeepsExplicitChildren() {
         List<SysMenu> menus = menus();
         when(roleMapper.selectById(3L)).thenReturn(role());
         when(menuMapper.selectList(any())).thenReturn(List.of(menus.getFirst()), menus);
@@ -79,9 +79,9 @@ class RbacServiceTest {
         service.saveMenus(3L, List.of(30_000L));
 
         ArgumentCaptor<SysRoleMenu> captor = ArgumentCaptor.forClass(SysRoleMenu.class);
-        verify(roleMenuMapper, org.mockito.Mockito.times(4)).insert(captor.capture());
+        verify(roleMenuMapper).insert(captor.capture());
         assertThat(captor.getAllValues()).extracting(SysRoleMenu::getMenuId)
-                .containsExactlyInAnyOrder(30_000L, 7L, 701L, 702L);
+                .containsExactly(30_000L);
         assertThat(captor.getAllValues()).extracting(SysRoleMenu::getRoleId).containsOnly(3L);
         verify(sessionRevoker).revokeAdminSessions(10L);
     }
@@ -98,6 +98,21 @@ class RbacServiceTest {
         verify(roleMenuMapper, org.mockito.Mockito.times(2)).insert(captor.capture());
         assertThat(captor.getAllValues()).extracting(SysRoleMenu::getMenuId)
                 .containsExactlyInAnyOrder(30_000L, 7L);
+    }
+
+    @Test
+    void partialSelectionKeepsOnlyRequestedButtons() {
+        List<SysMenu> menus = menus();
+        when(roleMapper.selectById(3L)).thenReturn(role());
+        when(menuMapper.selectList(any())).thenReturn(
+                List.of(menus.getFirst(), menus.get(1), menus.get(2)), menus);
+
+        service.saveMenus(3L, List.of(30_000L, 7L, 701L));
+
+        ArgumentCaptor<SysRoleMenu> captor = ArgumentCaptor.forClass(SysRoleMenu.class);
+        verify(roleMenuMapper, org.mockito.Mockito.times(3)).insert(captor.capture());
+        assertThat(captor.getAllValues()).extracting(SysRoleMenu::getMenuId)
+                .containsExactlyInAnyOrder(30_000L, 7L, 701L);
     }
 
     private SysRole role() {

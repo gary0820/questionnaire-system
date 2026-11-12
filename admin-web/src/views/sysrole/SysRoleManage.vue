@@ -92,6 +92,7 @@ import { listSystemRoles, createSystemRole, updateSystemRole, deleteSystemRole,
   getRoleMenus, saveRoleMenus, saveRoleOrgs, listSystemMenus } from '@/api/rbac'
 import { listOrgs } from '@/api/sysUser'
 import { normalizeOrgSelection } from '@/utils/orgSelection.mjs'
+import { mergeMenuSelection, selectedLeafMenuIds } from '@/utils/menuTreeSelection.mjs'
 
 export default {
   name: 'SysRoleManage',
@@ -170,7 +171,10 @@ export default {
       } else {
         const ids = await getRoleMenus(this.selectedRole.id)
         await this.$nextTick()
-        if (this.$refs.menuTree) this.$refs.menuTree.setCheckedKeys(ids || [])
+        if (this.$refs.menuTree) {
+          this.$refs.menuTree.setCheckedKeys([])
+          this.$refs.menuTree.setCheckedKeys(selectedLeafMenuIds(this.menus, ids))
+        }
       }
       if (this.selectedRole.dataScope === 2) {
         const ids = await getRoleOrgs(this.selectedRole.id)
@@ -215,9 +219,11 @@ export default {
     async saveMenus () {
       this.savingMenus = true
       try {
-        await saveRoleMenus(this.selectedRole.id, this.$refs.menuTree.getCheckedKeys())
+        const tree = this.$refs.menuTree
+        const ids = mergeMenuSelection(tree.getCheckedKeys(), tree.getHalfCheckedKeys())
+        await saveRoleMenus(this.selectedRole.id, ids)
         this.$message.success('菜单和按钮权限已保存，相关账号需重新登录')
-        await this.loadAll()
+        await this.fillTrees()
       } finally { this.savingMenus = false }
     },
     async saveOrgs () {

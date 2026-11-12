@@ -173,9 +173,8 @@ public class RbacService {
             List<SysMenu> allMenus = menuMapper.selectList(null);
             Map<Long, SysMenu> byId = allMenus.stream()
                     .collect(Collectors.toMap(SysMenu::getId, value -> value));
-            Map<Long, List<SysMenu>> childrenByParent = allMenus.stream()
-                    .filter(menu -> menu.getParentId() != null)
-                    .collect(Collectors.groupingBy(SysMenu::getParentId));
+            // 前端提交已勾选和半选节点；后端只补祖先用于展示，不把目录再次展开成全部子孙，
+            // 否则局部授权在下次保存时会被扩大成整棵目录。
             Set<Long> normalized = new HashSet<>(requested);
             for (Long menuId : requested) {
                 SysMenu current = byId.get(menuId);
@@ -183,10 +182,6 @@ public class RbacService {
                 while (current != null && current.getParentId() != null && seen.add(current.getId())) {
                     normalized.add(current.getParentId());
                     current = byId.get(current.getParentId());
-                }
-                SysMenu selected = byId.get(menuId);
-                if (selected != null && "M".equals(selected.getMenuType())) {
-                    addEnabledDescendants(menuId, childrenByParent, normalized, new HashSet<>());
                 }
             }
             requested = normalized;
@@ -442,20 +437,6 @@ public class RbacService {
     private void revokeMenuRoleUsers(Long menuId) {
         roleMenuMapper.selectList(new LambdaQueryWrapper<SysRoleMenu>().eq(SysRoleMenu::getMenuId, menuId))
                 .stream().map(SysRoleMenu::getRoleId).distinct().forEach(this::revokeRoleUsers);
-    }
-
-    private void addEnabledDescendants(Long parentId, Map<Long, List<SysMenu>> childrenByParent,
-                                       Set<Long> target, Set<Long> visited) {
-        if (!visited.add(parentId)) {
-            return;
-        }
-        for (SysMenu child : childrenByParent.getOrDefault(parentId, List.of())) {
-            if (!Integer.valueOf(ENABLED).equals(child.getStatus())) {
-                continue;
-            }
-            target.add(child.getId());
-            addEnabledDescendants(child.getId(), childrenByParent, target, visited);
-        }
     }
 
     private void revokeRoleUsers(Long roleId) {
