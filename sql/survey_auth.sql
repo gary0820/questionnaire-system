@@ -154,7 +154,7 @@ VALUES
 INSERT INTO sys_user
   (id, username, real_name, password, role, role_id, status, must_change_password)
 SELECT
-  998254657925762959,
+  2,
   '6103634496',
   '普通管理员',
   '$2a$10$yqdHnGsT1kAv487FrqY.AeeYNZvA34iC8NmJWApT2NeYd2wC3VedG',
