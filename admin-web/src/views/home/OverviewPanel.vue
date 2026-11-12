@@ -99,9 +99,9 @@
  * 结构：问卷切换 → 指标卡 → 两张主图 → 趋势 → 市州明细（可展开区县）。
  * 图表全部走 ChartPanel 插槽 + 业务图组件，页面里没有一行 echarts 配置。
  *
- * 三个接口的分工（详见 api/report.js）：
+ * dashboard 一次返回三块数据（详见 api/report.js）：
  *   overview → 指标卡 + 完成率环
- *   region   → 各市州柱状图 + 明细表（每行带 children 即下属区县）
+ *   regions  → 各市州柱状图 + 明细表（每行带 children 即下属区县）
  *   trend    → 趋势折线
  *
  * ⚠️ 口径提醒：region 的市州行数字 = 其 children 区县之和，两者在明细表里上下并排显示。
@@ -114,7 +114,7 @@ import ChartPanel from '@/components/chart/ChartPanel.vue'
 import ProgressRing from '@/components/chart/ProgressRing.vue'
 import RegionCompareChart from '@/components/chart/RegionCompareChart.vue'
 import TrendLineChart from '@/components/chart/TrendLineChart.vue'
-import { getReportOverview, getReportRegion, getReportTrend, getScopedQuestionnaires } from '@/api/report'
+import { getReportDashboard, getScopedQuestionnaires } from '@/api/report'
 import { protectedDownload } from '@/utils/protectedDownload'
 import { withReportRowKeys } from '@/utils/reportRows.mjs'
 import EmptyState from '@/components/base/EmptyState.vue'
@@ -193,14 +193,10 @@ export default {
       if (!this.questionnaireId) return
       this.loading = true
       try {
-        const [overview, regions, trend] = await Promise.all([
-          getReportOverview(this.questionnaireId),
-          getReportRegion(this.questionnaireId),
-          getReportTrend(this.questionnaireId, { bucket: this.bucket })
-        ])
-        this.overview = overview || { total: 0, submitted: 0, rate: 0, repeat: 0 }
-        this.regions = this.withRowKey(regions)
-        this.trend = trend || []
+        const dashboard = await getReportDashboard(this.questionnaireId, { bucket: this.bucket })
+        this.overview = dashboard.overview || { total: 0, submitted: 0, rate: 0, repeat: 0 }
+        this.regions = this.withRowKey(dashboard.regions || [])
+        this.trend = dashboard.trend || []
       } catch (e) {
         // 错误提示由 request 拦截器统一弹出，这里只把数据清空，避免旧数字留在屏上
         this.overview = { total: 0, submitted: 0, rate: 0, repeat: 0 }

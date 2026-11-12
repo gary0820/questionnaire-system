@@ -3,6 +3,7 @@ package com.guizhou.survey.report.service;
 import com.guizhou.survey.report.vo.OverviewVO;
 import com.guizhou.survey.report.vo.RegionStatVO;
 import com.guizhou.survey.report.vo.TrendPointVO;
+import com.guizhou.survey.report.vo.DashboardVO;
 
 import java.util.List;
 
@@ -22,4 +23,7 @@ public interface ReportStatService {
 
     /** 提交趋势：直接透传，只改字段名。 */
     List<TrendPointVO> trend(Integer questionnaireId, String from, String to, String bucket);
+
+    /** 首页一次取齐指标、地区和趋势，避免重复执行同一份范围聚合。 */
+    DashboardVO dashboard(Integer questionnaireId, String from, String to, String bucket);
 }

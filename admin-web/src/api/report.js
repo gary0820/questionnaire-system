@@ -3,9 +3,9 @@ import request from '@/utils/request'
 /**
  * 报表统计接口（report 服务）
  *
- * 三个接口都返回已经拼装好的形状，前端不再做二次聚合：
+ * 首页使用 dashboard 一次返回三块已经拼装好的数据，前端不再做二次聚合：
  *   overview → { total, submitted, rate, repeat, firstSubmitTime, lastSubmitTime }
- *   region   → [{ area, submitted, total, children: [{ area, submitted, total }] }]
+ *   regions  → [{ area, submitted, total, children: [{ area, submitted, total }] }]
  *   trend    → [{ time, count }]
  *
  * ⚠️ 字段名是后端按图表组件的入参定的，别自作主张改名：
@@ -23,6 +23,11 @@ export function getReportRegion (questionnaireId) {
 
 export function getReportTrend (questionnaireId, params = {}) {
   return request.get('/report/trend', { params: { questionnaireId, ...params } })
+}
+
+/** 首页一次取齐指标、地区和趋势，后端只执行一次范围聚合。 */
+export function getReportDashboard (questionnaireId, params = {}) {
+  return request.get('/report/dashboard', { params: { questionnaireId, ...params } })
 }
 
 /** 当前账号数据范围内、存在应填人员的已发布问卷。 */

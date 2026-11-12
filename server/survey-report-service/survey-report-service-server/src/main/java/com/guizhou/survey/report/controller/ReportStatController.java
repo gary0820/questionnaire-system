@@ -7,6 +7,7 @@ import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.common.feign.SentinelFallbacks;
 import com.guizhou.survey.report.service.ReportStatService;
+import com.guizhou.survey.report.vo.DashboardVO;
 import com.guizhou.survey.report.vo.OverviewVO;
 import com.guizhou.survey.report.vo.RegionStatVO;
 import com.guizhou.survey.report.vo.TrendPointVO;
@@ -53,6 +54,18 @@ public class ReportStatController {
         return Result.ok(reportStatService.overview(questionnaireId));
     }
 
+    @GetMapping("/api/report/dashboard")
+    @Operation(summary = "首页聚合数据",
+            description = "一次返回指标、地区和趋势，范围统计只执行一次")
+    @SentinelResource(value = "reportDashboard", blockHandler = "blockDashboard")
+    public Result<DashboardVO> dashboard(
+            @RequestParam("questionnaireId") @Positive Integer questionnaireId,
+            @RequestParam(value = "from", required = false) String from,
+            @RequestParam(value = "to", required = false) String to,
+            @RequestParam(value = "bucket", required = false) String bucket) {
+        return Result.ok(reportStatService.dashboard(questionnaireId, from, to, bucket));
+    }
+
     @GetMapping("/api/report/region")
     @Operation(summary = "各市州提交进度",
             description = "分子来自 exam，分母来自 auth 的按市州应签人数；没交的市州补 0 出现")
@@ -74,6 +87,11 @@ public class ReportStatController {
 
     /** Sentinel 降级：签名必须与被保护方法一致，末尾多一个 BlockException。 */
     private Result<OverviewVO> blockOverview(Integer questionnaireId, BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<DashboardVO> blockDashboard(Integer questionnaireId, String from, String to,
+                                               String bucket, BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
 

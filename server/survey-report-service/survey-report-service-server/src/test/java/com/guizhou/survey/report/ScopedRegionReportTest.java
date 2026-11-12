@@ -8,6 +8,7 @@ import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.client.ScopedReportClient;
+import com.guizhou.survey.exam.api.vo.AnswerTrendVO;
 import com.guizhou.survey.exam.api.vo.ScopedSummaryVO;
 import com.guizhou.survey.report.controller.ReportExportController;
 import com.guizhou.survey.report.provider.AnswerDataProvider;
@@ -43,9 +44,13 @@ class ScopedRegionReportTest {
 
     private void sameNameSchools() {
         ScopedSummaryVO summary = new ScopedSummaryVO();
+        summary.setTotal(50L);
+        summary.setSubmitted(22L);
+        summary.setRepeat(3L);
         summary.setSchools(List.of(
                 new ScopedSummaryVO.SchoolProgress(9007199254740993L, "甲市", "甲县", "中心小学", 20L, 10L),
                 new ScopedSummaryVO.SchoolProgress(9007199254740995L, "甲市", "乙县", "中心小学", 30L, 12L)));
+        summary.setTrend(List.of(new AnswerTrendVO("2026-11-12 10:00", 22)));
         when(scoped.summary(1, null, null, "hour")).thenReturn(Result.ok(summary));
     }
 
@@ -69,6 +74,19 @@ class ScopedRegionReportTest {
         var json = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(service.region(1)));
         assertTrue(json.get(0).get("orgId").isTextual());
         assertEquals("9007199254740993", json.get(0).get("orgId").textValue());
+    }
+
+    @Test
+    void dashboardFetchesScopedSummaryOnlyOnce() {
+        sameNameSchools();
+
+        var dashboard = service.dashboard(1, null, null, "hour");
+
+        assertEquals(50, dashboard.getOverview().getTotal());
+        assertEquals(22, dashboard.getOverview().getSubmitted());
+        assertEquals(2, dashboard.getRegions().size());
+        assertEquals("2026-11-12 10:00", dashboard.getTrend().getFirst().getTime());
+        verify(scoped, times(1)).summary(1, null, null, "hour");
     }
 
     @Test

@@ -8,6 +8,7 @@ import com.guizhou.survey.report.provider.dto.CityCountySubmittedDTO;
 import com.guizhou.survey.report.provider.dto.CitySubmittedDTO;
 import com.guizhou.survey.report.provider.dto.ParticipantsDTO;
 import com.guizhou.survey.report.service.ReportStatService;
+import com.guizhou.survey.report.vo.DashboardVO;
 import com.guizhou.survey.report.vo.OverviewVO;
 import com.guizhou.survey.report.vo.RegionStatVO;
 import com.guizhou.survey.report.vo.TrendPointVO;
@@ -16,6 +17,7 @@ import com.guizhou.survey.common.auth.DataScope;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.client.ScopedReportClient;
+import com.guizhou.survey.exam.api.vo.ScopedSummaryVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -57,15 +59,8 @@ public class ReportStatServiceImpl implements ReportStatService {
     public OverviewVO overview(Integer questionnaireId) {
         AdminPermissions.require(AdminPermissions.REPORT_VIEW);
         if (isScoped()) {
-            var scoped = scopedReportClient.summary(questionnaireId, null, null, "hour").orThrow();
-            OverviewVO result = new OverviewVO();
-            result.setTotal(Math.toIntExact(scoped.getTotal()));
-            result.setSubmitted(Math.toIntExact(scoped.getSubmitted()));
-            result.setRepeat(Math.toIntExact(scoped.getRepeat()));
-            result.setFirstSubmitTime(scoped.getFirstSubmitTime());
-            result.setLastSubmitTime(scoped.getLastSubmitTime());
-            result.setRate(percent(result.getSubmitted(), result.getTotal()));
-            return result;
+            return scopedOverview(
+                    scopedReportClient.summary(questionnaireId, null, null, "hour").orThrow());
         }
         ParticipantsDTO p = answerDataProvider.participants(questionnaireId, null, null);
         int total = countExpected(questionnaireId);
@@ -84,9 +79,8 @@ public class ReportStatServiceImpl implements ReportStatService {
     public List<RegionStatVO> region(Integer questionnaireId) {
         AdminPermissions.require(AdminPermissions.REPORT_VIEW);
         if (isScoped()) {
-            return scopedReportClient.summary(questionnaireId, null, null, "hour").orThrow().getSchools().stream()
-                    .map(row -> RegionStatVO.forSchool(row.getOrgId(), row.getCity(), row.getCounty(), row.getSchool(),
-                            Math.toIntExact(row.getSubmitted()), Math.toIntExact(row.getTotal()))).toList();
+            return scopedRegions(
+                    scopedReportClient.summary(questionnaireId, null, null, "hour").orThrow());
         }
         List<CityUserCountVO> cityExpected = authUserClient.countByCity(questionnaireId).orThrow();
         List<CityCountyCountVO> countyExpected = authUserClient.countByCounty(questionnaireId).orThrow();
@@ -141,11 +135,53 @@ public class ReportStatServiceImpl implements ReportStatService {
         AdminPermissions.require(AdminPermissions.REPORT_VIEW);
         String unit = (bucket == null || bucket.isBlank()) ? "hour" : bucket;
         if (isScoped()) {
-            return scopedReportClient.summary(questionnaireId, from, to, unit).orThrow().getTrend().stream()
-                    .map(point -> new TrendPointVO(point.getBucket(), point.getCount())).toList();
+            return scopedTrend(
+                    scopedReportClient.summary(questionnaireId, from, to, unit).orThrow());
         }
         return answerDataProvider.trend(questionnaireId, from, to, unit).stream()
                 .map(t -> new TrendPointVO(t.getBucket(), t.getCount()))
+                .toList();
+    }
+
+    @Override
+    public DashboardVO dashboard(Integer questionnaireId, String from, String to, String bucket) {
+        AdminPermissions.require(AdminPermissions.REPORT_VIEW);
+        String unit = (bucket == null || bucket.isBlank()) ? "hour" : bucket;
+        if (isScoped()) {
+            var scoped = scopedReportClient.summary(questionnaireId, from, to, unit).orThrow();
+            return new DashboardVO(
+                    scopedOverview(scoped),
+                    scopedRegions(scoped),
+                    scopedTrend(scoped));
+        }
+        return new DashboardVO(
+                overview(questionnaireId),
+                region(questionnaireId),
+                trend(questionnaireId, from, to, unit));
+    }
+
+    private OverviewVO scopedOverview(ScopedSummaryVO scoped) {
+        OverviewVO result = new OverviewVO();
+        result.setTotal(Math.toIntExact(scoped.getTotal()));
+        result.setSubmitted(Math.toIntExact(scoped.getSubmitted()));
+        result.setRepeat(Math.toIntExact(scoped.getRepeat()));
+        result.setFirstSubmitTime(scoped.getFirstSubmitTime());
+        result.setLastSubmitTime(scoped.getLastSubmitTime());
+        result.setRate(percent(result.getSubmitted(), result.getTotal()));
+        return result;
+    }
+
+    private List<RegionStatVO> scopedRegions(ScopedSummaryVO scoped) {
+        return scoped.getSchools().stream()
+                .map(row -> RegionStatVO.forSchool(row.getOrgId(), row.getCity(), row.getCounty(),
+                        row.getSchool(), Math.toIntExact(row.getSubmitted()),
+                        Math.toIntExact(row.getTotal())))
+                .toList();
+    }
+
+    private List<TrendPointVO> scopedTrend(ScopedSummaryVO scoped) {
+        return scoped.getTrend().stream()
+                .map(point -> new TrendPointVO(point.getBucket(), point.getCount()))
                 .toList();
     }
 
