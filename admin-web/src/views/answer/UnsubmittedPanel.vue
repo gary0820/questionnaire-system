@@ -35,7 +35,10 @@
     >
       <template #toolbar>
         <div class="unsubmitted__toolbar">
-          <span class="unsubmitted__count">{{ totalText }}</span>
+          <span class="unsubmitted__count">
+            {{ totalText }}
+            <el-button v-if="countFailed" type="text" size="mini" @click="loadTotal">重试</el-button>
+          </span>
           <el-button
             v-permission="'survey:answer:export'"
             size="small"
@@ -64,10 +67,10 @@
       </el-table-column>
     </pro-table>
 
-    <div v-if="!totalKnown && rows.length" class="unsubmitted__pager">
+    <div v-if="!totalKnown" class="unsubmitted__pager">
       <span>第 {{ page }} 页</span>
-      <el-button size="mini" icon="el-icon-arrow-left" :disabled="page <= 1" @click="previousPage">上一页</el-button>
-      <el-button size="mini" :disabled="!hasNext" @click="nextPage">下一页<i class="el-icon-arrow-right el-icon--right" /></el-button>
+      <el-button size="mini" icon="el-icon-arrow-left" :disabled="loading || page <= 1" @click="previousPage">上一页</el-button>
+      <el-button size="mini" :disabled="loading || !hasNext" @click="nextPage">下一页<i class="el-icon-arrow-right el-icon--right" /></el-button>
     </div>
   </div>
 </template>
@@ -89,7 +92,6 @@ import {
 } from '@/api/answer'
 import { AREA_OPTIONS } from '@/utils/areas'
 import { triggerUrlDownload } from '@/utils/download'
-import { shouldLoadUnsubmittedTotal } from '@/utils/unsubmittedQuery.mjs'
 import {
   ANSWER_EXPORT_KIND_UNSUBMITTED,
   clearAnswerExportTask,
@@ -117,6 +119,7 @@ export default {
       total: null,
       totalKnown: false,
       countLoading: false,
+      countFailed: false,
       loadSequence: 0,
       pageSequence: 0,
       page: 1,
@@ -131,8 +134,8 @@ export default {
 
   computed: {
     totalText () {
-      if (!this.shouldLoadTotal()) return '选择问卷后显示总数'
       if (this.countLoading) return '正在统计未答卷总数…'
+      if (this.countFailed) return '统计未答卷总数失败'
       if (!this.totalKnown) return '未统计总数'
       return `共 ${this.total} 条未答卷记录`
     },
@@ -166,11 +169,14 @@ export default {
       return params
     },
 
-    shouldLoadTotal () {
-      return shouldLoadUnsubmittedTotal({
-        schoolScoped: this.schoolScoped,
-        questionnaireIds: this.applied ? this.applied.questionnaireIds : []
-      })
+    applyTotal (total) {
+      this.total = total
+      this.totalKnown = true
+      const lastPage = Math.max(1, Math.ceil(total / this.pageSize))
+      if (this.page > lastPage) {
+        this.page = lastPage
+        this.loadPage()
+      }
     },
 
     async loadPage () {
@@ -185,8 +191,7 @@ export default {
         this.rows = Array.isArray(result && result.rows) ? result.rows : []
         this.hasNext = Boolean(result && result.hasNext)
         if (result && result.totalKnown && result.total !== null && result.total !== undefined) {
-          this.total = Number(result.total)
-          this.totalKnown = true
+          this.applyTotal(Number(result.total))
         }
       } catch (error) {
         if (sequence !== this.pageSequence) return
@@ -200,21 +205,18 @@ export default {
 
     async loadTotal () {
       const sequence = ++this.loadSequence
-      if (!this.shouldLoadTotal()) {
-        this.countLoading = false
-        this.total = null
-        this.totalKnown = false
-        return
-      }
       this.countLoading = true
-      this.totalKnown = false
+      this.countFailed = false
       try {
         const result = await getUnsubmittedCount(this.appliedParams())
         if (sequence !== this.loadSequence) return
-        this.total = Number(result && result.total) || 0
-        this.totalKnown = true
+        const total = result && result.total !== null && result.total !== undefined
+          ? Number(result.total) : NaN
+        if (!Number.isSafeInteger(total) || total < 0) throw new Error('未答卷总数无效')
+        this.applyTotal(total)
       } catch (error) {
         if (sequence === this.loadSequence) {
+          this.countFailed = true
           this.$message.error(error.message || '统计未答卷总数失败')
         }
       } finally {
@@ -223,8 +225,17 @@ export default {
     },
 
     async refresh () {
+      // 立即作废旧统计，避免筛选切换后旧结果覆盖新条件。
+      const sequence = ++this.loadSequence
+      this.countLoading = true
+      this.countFailed = false
       await this.loadPage()
-      this.loadTotal()
+      if (sequence !== this.loadSequence) return
+      if (this.totalKnown) {
+        this.countLoading = false
+      } else {
+        this.loadTotal()
+      }
     },
 
     async exportUnsubmitted () {
@@ -375,6 +386,8 @@ export default {
 
   beforeDestroy () {
     this._exportPolling = false
+    this.loadSequence += 1
+    this.pageSequence += 1
   }
 }
 </script>

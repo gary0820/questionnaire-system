@@ -66,6 +66,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -240,6 +241,9 @@ class ExamUserServiceImplTest {
         when(loginSnapshotCache.get("stu01")).thenReturn(new LoginSnapshotCache.Snapshot(
                 "stu01", 7L, "$2a$08$hash", 1, 1, "student_primary", "小学学生",
                 "张三", "测试小学", "三年级"));
+        when(questionnaireSelectionCache.get(1)).thenReturn(List.of(
+                new ExamRoleQuestionnaireVO.Item(1, 1, "student_primary", "小学学生", "小学学生问卷"),
+                new ExamRoleQuestionnaireVO.Item(1, 2, "student_primary", "小学学生", "小学体育问卷")));
 
         ExamProfileVO profile = service.profile();
 
@@ -247,8 +251,82 @@ class ExamUserServiceImplTest {
         assertEquals("张三", profile.getRealName());
         assertEquals("student_primary", profile.getRoleCode());
         assertEquals(1, profile.getQuestionnaireId());
+        assertEquals("小学学生问卷", profile.getQuestionnaireName());
+
+        when(redis.opsForValue()).thenReturn(valueOperations);
+        assertEquals(2, service.selectQuestionnaire("token", 2));
+        ExamProfileVO switchedProfile = service.profile();
+        assertEquals(2, switchedProfile.getQuestionnaireId());
+        assertEquals("小学体育问卷", switchedProfile.getQuestionnaireName());
+
+        // 模拟刷新后由网关重新恢复会话。
+        UserContext.set(LoginUser.builder()
+                .userId(7L).username("stu01").role(Roles.EXAMINEE).questionnaireId(2).build());
+        assertEquals("小学体育问卷", service.profile().getQuestionnaireName());
+
         verify(examUserMapper, never()).selectById(anyLong());
         verify(examRoleMapper, never()).selectById(any());
+        verify(examRoleQuestionnaireMapper, never()).selectList(any());
+        verify(questionClient, never()).names(any());
+    }
+
+    @Test
+    void profile_cacheMissReloadsSelectedQuestionnaireName() {
+        UserContext.set(LoginUser.builder()
+                .userId(7L).username("stu01").role(Roles.EXAMINEE).questionnaireId(2).build());
+        when(loginSnapshotCache.get("stu01")).thenReturn(new LoginSnapshotCache.Snapshot(
+                "stu01", 7L, "$2a$08$hash", 1, 1, "student_primary", "小学学生",
+                "张三", "测试小学", "三年级"));
+        ExamRoleQuestionnaire first = new ExamRoleQuestionnaire();
+        first.setRoleId(1); first.setQuestionnaireId(1);
+        ExamRoleQuestionnaire second = new ExamRoleQuestionnaire();
+        second.setRoleId(1); second.setQuestionnaireId(2);
+        when(examRoleQuestionnaireMapper.selectList(any())).thenReturn(List.of(first, second));
+        when(questionClient.names(List.of(1, 2))).thenReturn(Result.ok(List.of(
+                brief(1, "小学学生问卷", 1, 10), brief(2, "小学体育问卷", 1, 20))));
+
+        ExamProfileVO profile = service.profile();
+
+        assertEquals(2, profile.getQuestionnaireId());
+        assertEquals("小学体育问卷", profile.getQuestionnaireName());
+        verify(questionnaireSelectionCache).put(eq(1), anyList());
+    }
+
+    @Test
+    void profile_unselectedOrUnavailableQuestionnaireHasNoName() {
+        UserContext.set(LoginUser.builder().userId(7L).username("stu01").role(Roles.EXAMINEE).build());
+        when(loginSnapshotCache.get("stu01")).thenReturn(new LoginSnapshotCache.Snapshot(
+                "stu01", 7L, "$2a$08$hash", 1, 1, "student_primary", "小学学生",
+                "张三", "测试小学", "三年级"));
+        assertNull(service.profile().getQuestionnaireName());
+        verify(questionnaireSelectionCache, never()).get(any());
+
+        when(questionnaireSelectionCache.get(1)).thenReturn(List.of(
+                new ExamRoleQuestionnaireVO.Item(1, 1, "student_primary", "小学学生", "小学学生问卷")));
+        UserContext.set(LoginUser.builder()
+                .userId(7L).username("stu01").role(Roles.EXAMINEE).questionnaireId(2).build());
+        ExamProfileVO profile = service.profile();
+        assertEquals(2, profile.getQuestionnaireId());
+        assertNull(profile.getQuestionnaireName());
+    }
+
+    @Test
+    void profile_remainsAvailableWhenQuestionnaireServiceFails() {
+        UserContext.set(LoginUser.builder()
+                .userId(7L).username("stu01").role(Roles.EXAMINEE).questionnaireId(1).build());
+        when(loginSnapshotCache.get("stu01")).thenReturn(new LoginSnapshotCache.Snapshot(
+                "stu01", 7L, "$2a$08$hash", 1, 1, "student_primary", "小学学生",
+                "张三", "测试小学", "三年级"));
+        ExamRoleQuestionnaire mapping = new ExamRoleQuestionnaire();
+        mapping.setRoleId(1); mapping.setQuestionnaireId(1);
+        when(examRoleQuestionnaireMapper.selectList(any())).thenReturn(List.of(mapping));
+        when(questionClient.names(List.of(1))).thenThrow(new IllegalStateException("question unavailable"));
+
+        ExamProfileVO profile = service.profile();
+
+        assertEquals(7L, profile.getUserId());
+        assertEquals(1, profile.getQuestionnaireId());
+        assertNull(profile.getQuestionnaireName());
     }
 
     @Test

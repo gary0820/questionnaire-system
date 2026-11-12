@@ -51,8 +51,8 @@ public class ExamProfileVO {
     @Schema(description = "本次要答的问卷 id（来自会话，不是名单字段）")
     private Integer questionnaireId;
 
-    /** 问卷显示名。已下线/已删除时为 null，前端降级显示「问卷 #id」 */
-    @Schema(description = "问卷显示名；已下线/删除时为 null，前端降级显示「问卷 #id」")
+    /** 当前角色可答的已选问卷名称；未选卷、不可用或读取失败时为 null。 */
+    @Schema(description = "当前角色可答的已选问卷名称；未选卷、不可用或读取失败时为 null")
     private String questionnaireName;
 
     @Schema(description = "学校名称")

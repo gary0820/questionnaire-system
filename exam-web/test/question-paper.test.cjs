@@ -84,6 +84,19 @@ test('页面模板编译通过，并接入题目列表和答题卡', () => {
   assert.match(home.template.content, /提交问卷/)
 })
 
+test('确认页显示当前选中问卷的名称，缺失时使用编号兜底', () => {
+  for (const [id, name, expected] of [
+    [1, '小学学生问卷', '小学学生问卷'],
+    [2, '小学体育问卷', '小学体育问卷'],
+    [2, null, '问卷 #2'],
+    [null, null, '—']
+  ]) {
+    const { vm } = page(async () => paper(), id)
+    vm.$store.state.profile.questionnaireName = name
+    assert.equal(vm.cells.find(cell => cell.label === '问卷').value, expected)
+  }
+})
+
 test('点击开始读取嵌套整卷，保留六题型、矩阵、规则与boolean策略', async () => {
   const expected = paper()
   const snapshot = JSON.parse(JSON.stringify(expected))

@@ -9,7 +9,7 @@
           <div class="info-icon"><i :class="cell.icon"></i></div>
           <div class="info-texts">
             <span class="info-label">{{ cell.label }}</span>
-            <span class="info-value">{{ cell.value }}</span>
+            <span class="info-value" :class="{ 'info-value--questionnaire': cell.label === '问卷' }">{{ cell.value }}</span>
           </div>
         </div>
       </div>
@@ -57,7 +57,7 @@
       </div>
       <div v-if="visibleQuestions.length" class="paper-actions">
         <span>提交后仍可再次填写，答卷管理会保留每次提交记录。</span>
-        <gradient-button :loading="submitting" @click="openSubmit">提交问卷</gradient-button>
+        <gradient-button class="paper-actions__submit" :loading="submitting" @click="openSubmit">提交问卷</gradient-button>
       </div>
       </template>
     </div>
@@ -316,6 +316,10 @@ export default {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.info-value--questionnaire {
+  white-space: normal;
+  word-wrap: break-word;
+}
 .tip {
   font-size: 12px;
   color: #a5b0c2;
@@ -377,6 +381,10 @@ export default {
   color: #909399;
   font-size: 12px;
   line-height: 1.6;
+}
+.paper-actions__submit {
+  flex: 0 0 220px;
+  width: 220px;
 }
 .submit-success {
   width: 100%;
@@ -441,6 +449,10 @@ export default {
   }
   .paper-actions > span {
     margin: 0 0 12px;
+  }
+  .paper-actions__submit {
+    flex: 0 0 auto;
+    width: 100%;
   }
   .submit-success__actions {
     flex-direction: column;

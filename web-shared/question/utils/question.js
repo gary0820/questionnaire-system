@@ -87,7 +87,9 @@ export function normalizeQuestion (q) {
   const qType = Number(
     source.qType !== undefined ? source.qType : (source.q_type !== undefined ? source.q_type : source.type)
   )
-  const matrix = normalizeMatrix(source.matrixCfg !== undefined ? source.matrixCfg : source.matrix_cfg)
+  const matrix = normalizeMatrix(source.matrixCfg !== undefined
+    ? source.matrixCfg
+    : (source.matrix_cfg !== undefined ? source.matrix_cfg : source.matrix))
   return {
     id: source.id === undefined || source.id === null ? '' : String(source.id),
     qNo: source.qNo !== undefined ? source.qNo : (source.q_no || ''),

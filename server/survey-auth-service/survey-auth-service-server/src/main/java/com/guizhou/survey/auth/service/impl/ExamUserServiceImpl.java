@@ -96,9 +96,7 @@ import java.util.stream.Collectors;
  * <p>本服务只用自己拥有的三张表：
  * {@code exam_user}（答卷者）、{@code exam_role}（角色）、
  * {@code exam_role_questionnaire}（角色×问卷映射）。
- * 问卷名与发布状态在 {@code survey_question} 库，属 question 服务，
- * auth 连不到 —— 选卷页要显示中文名得等 question 提供
- * {@code POST /inner/questionnaire/names}（见 {@code docs/需要question服务提供的接口.md}）。
+ * 问卷名与发布状态由 question 服务提供，并按角色缓存供选卷和档案接口使用。
  */
 @Slf4j
 @Service
@@ -199,9 +197,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     /**
      * 用 question 的批量换名接口把问卷中文名拼进每一条。
      *
-     * <p>question 不可用 / 超时时整批留空而不是抛错：选卷页的核心功能是
-     * 「选出 id 开始答题」，名字只是显示辅助 —— 为一个名字把选卷整个搞挂，
-     * 比显示「问卷 #id」糟糕得多。前端对 null 名字已有 id 兜底。
+     * <p>question 不可用时无法核实发布状态，选卷接口应报错，避免开放未发布的问卷。
      */
     private List<ExamRoleQuestionnaireVO.Item> filterPublishedAndFillNames(
             List<ExamRoleQuestionnaireVO.Item> items) {
@@ -448,9 +444,20 @@ public class ExamUserServiceImpl implements ExamUserService {
         LoginUser current = requireExaminee();
         ExamIdentity identity = currentExamIdentity();
 
-        // 问卷名在 question 服务的库里，auth 拿不到，先给 null（前端降级显示「问卷 #id」）。
-        // 会话本身是有效的，不该因为显示不出一个标题就把人踢回登录页。
+        // 复用选卷列表的角色缓存，避免每次恢复档案都请求 question 服务。
         String questionnaireName = null;
+        if (current.getQuestionnaireId() != null) {
+            try {
+                questionnaireName = publishedQuestionnaires(identity.role()).stream()
+                        .filter(item -> current.getQuestionnaireId().equals(item.getQuestionnaireId()))
+                        .map(ExamRoleQuestionnaireVO.Item::getQuestionnaireName)
+                        .filter(StringUtils::hasText)
+                        .findFirst().orElse(null);
+            } catch (RuntimeException e) {
+                // 标题读取失败不影响有效会话的恢复，前端按问卷编号兜底。
+                log.warn("[答卷者档案] 获取问卷名称失败 questionnaireId={}", current.getQuestionnaireId(), e);
+            }
+        }
 
         return new ExamProfileVO(identity.id(), identity.username(), identity.realName(),
                 identity.role().getCode(), identity.role().getName(),
