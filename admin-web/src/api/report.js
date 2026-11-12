@@ -24,3 +24,8 @@ export function getReportRegion (questionnaireId) {
 export function getReportTrend (questionnaireId, params = {}) {
   return request.get('/report/trend', { params: { questionnaireId, ...params } })
 }
+
+/** 当前账号数据范围内、存在应填人员的已发布问卷。 */
+export function getScopedQuestionnaires () {
+  return request.get('/org/questionnaires')
+}

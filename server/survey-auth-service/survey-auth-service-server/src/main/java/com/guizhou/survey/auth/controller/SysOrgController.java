@@ -33,8 +33,8 @@ public class SysOrgController {
     }
 
     @GetMapping("/api/org/questionnaires")
-    @RequirePermission(PermissionCodes.REPORT_VIEW)
     public Result<List<com.guizhou.survey.auth.api.vo.ScopeQuestionnaireVO>> questionnaires() {
+        PermissionChecker.requireAny(PermissionCodes.REPORT_VIEW, PermissionCodes.ANSWER_VIEW);
         java.util.Set<Integer> ids = new java.util.TreeSet<>();
         var actor = com.guizhou.survey.common.auth.UserContext.require();
         if (Boolean.TRUE.equals(actor.getSuperAdmin())
@@ -42,7 +42,9 @@ public class SysOrgController {
                 == com.guizhou.survey.common.auth.DataScope.ALL) {
             ids.addAll(scopedUsers.allQuestionnaireIds());
         } else {
-            for (var school : scope.schools()) { ids.addAll(scopedUsers.questionnaireIds(school)); }
+            for (var school : scope.schoolsForScope()) {
+                ids.addAll(scopedUsers.questionnaireIds(school));
+            }
         }
         if (ids.isEmpty()) { return Result.ok(List.of()); }
         return Result.ok(questions.names(List.copyOf(ids)).orThrow().stream()

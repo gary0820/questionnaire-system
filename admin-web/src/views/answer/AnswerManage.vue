@@ -134,7 +134,7 @@ import {
   getAnswerExportTask,
   answerExportDownloadUrl
 } from '@/api/answer'
-import { getQuestionnaireList } from '@/api/questionnaire'
+import { getScopedQuestionnaires } from '@/api/report'
 import { AREA_OPTIONS } from '@/utils/areas'
 import { triggerUrlDownload } from '@/utils/download'
 import {
@@ -215,7 +215,7 @@ export default {
 
     async loadQuestionnaires () {
       try {
-        const result = await getQuestionnaireList()
+        const result = await getScopedQuestionnaires()
         this.questionnaires = Array.isArray(result) ? result : []
       } catch (error) {
         console.error('加载问卷列表失败', error)

@@ -110,9 +110,8 @@ import ChartPanel from '@/components/chart/ChartPanel.vue'
 import ProgressRing from '@/components/chart/ProgressRing.vue'
 import RegionCompareChart from '@/components/chart/RegionCompareChart.vue'
 import TrendLineChart from '@/components/chart/TrendLineChart.vue'
-import { getReportOverview, getReportRegion, getReportTrend } from '@/api/report'
+import { getReportOverview, getReportRegion, getReportTrend, getScopedQuestionnaires } from '@/api/report'
 import { protectedDownload } from '@/utils/protectedDownload'
-import request from '@/utils/request'
 import { withReportRowKeys } from '@/utils/reportRows.mjs'
 import EmptyState from '@/components/base/EmptyState.vue'
 
@@ -165,7 +164,7 @@ export default {
     async loadQuestionnaires () {
       this.questionnairesLoaded = false
       try {
-        const list = await request.get('/org/questionnaires')
+        const list = await getScopedQuestionnaires()
         this.questionnaires = (list || [])
           .filter((q) => q && q.status === 1)
           .sort((a, b) => (a.sortNo || 0) - (b.sortNo || 0))
