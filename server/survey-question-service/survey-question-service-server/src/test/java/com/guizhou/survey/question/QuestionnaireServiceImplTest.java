@@ -104,7 +104,7 @@ class QuestionnaireServiceImplTest {
 
     @Test
     void viewerCannotReadQuestionnaireListOrWrite() {
-        UserContext.set(LoginUser.builder().role(Roles.VIEWER).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
         assertEquals(403, assertThrows(BizException.class, service::list).getCode());
         assertThrows(BizException.class, () -> service.delete(1));
         verifyNoInteractions(mapper, lifecycle, maintenance, questionMapper);
@@ -112,7 +112,8 @@ class QuestionnaireServiceImplTest {
 
     @Test
     void adminReceivesAllStatusesWithoutFilteringTheOrderedMapperResult() {
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
         List<QuestionnaireVO> rows = List.of(
                 QuestionnaireVO.builder().id(2).name("归档卷").status(2).sortNo(1).build(),
                 QuestionnaireVO.builder().id(1).name("草稿卷").status(0).sortNo(2).build(),
@@ -125,14 +126,16 @@ class QuestionnaireServiceImplTest {
 
     @Test
     void adminReceivesEmptyArrayWhenNoQuestionnairesExist() {
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
         when(mapper.selectListWithCounts()).thenReturn(List.of());
         assertEquals(List.of(), service.list());
     }
 
     @Test
     void createAlwaysPersistsDraftAndReturnsGeneratedId() {
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
         QuestionnaireCreateRequestDTO request = new QuestionnaireCreateRequestDTO();
         request.setName(" 测试卷 ");
         request.setAllowMultiple(1);
@@ -150,7 +153,8 @@ class QuestionnaireServiceImplTest {
 
     @Test
     void cannotPublishThroughOrdinaryUpdate() {
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
         Questionnaire current = new Questionnaire();
         current.setStatus(0);
         when(lifecycle.lock(1)).thenReturn(current);
@@ -163,7 +167,8 @@ class QuestionnaireServiceImplTest {
 
     @Test
     void deletesRulesBeforeQuestionsAndParent() {
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
         Question question = new Question();
         question.setId(11);
         when(questionMapper.selectList(any())).thenReturn(List.of(question));

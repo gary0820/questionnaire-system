@@ -30,13 +30,28 @@ const paper = () => ({
   rules: structuredClone(fixture.rules)
 })
 
-function page (fetchQuestionPaper, questionnaireId = fixture.id) {
+function page (fetchQuestionPaper, questionnaireId = fixture.id, submitPaper = async () => {}) {
   const component = loadModule(home.script.content, {
-    '@/api/exam': { fetchQuestionPaper },
+    '@/api/exam': { fetchQuestionPaper, submitAnswers: submitPaper },
     '@/components/ExamLayout.vue': {},
     '@/components/GradientButton.vue': {},
     '@/components/exam/QuestionList.vue': {},
-    '@/components/exam/QuestionNavigator.vue': {}
+    '@/components/exam/QuestionNavigator.vue': {},
+    '@/components/exam/SubmitConfirmDialog.vue': {},
+    '@shared/question': {
+      clearDraft: () => {},
+      evaluateRules: (questions, rules, answers) => ({
+        states: {},
+        questions: questions.map(q => ({ ...q, isRequired: Number(q.isRequired) === 1 })),
+        answers,
+        clearedIds: []
+      }),
+      initAnswers: questions => Object.fromEntries(questions.map(q => [String(q.id), undefined])),
+      toPayload: (questions, answers) => questions
+        .filter(q => answers[String(q.id)] !== undefined)
+        .map(q => ({ questionId: Number(q.id), value: answers[String(q.id)] })),
+      validateAll: () => ({ ok: true, missing: [], errors: [] })
+    }
   }).default
   const vm = new Vue(component)
   const redirects = []
@@ -65,7 +80,8 @@ test('页面模板编译通过，并接入题目列表和答题卡', () => {
   assert.match(compiled.render, /exam-layout/)
   assert.match(compiled.render, /gradient-button/)
   assert.match(home.template.content, /<gradient-button :loading="loading" @click="start">/)
-  assert.match(home.template.content, /暂不执行跳转规则，也不提交答案/)
+  assert.match(home.template.content, /submit-confirm-dialog/)
+  assert.match(home.template.content, /提交问卷/)
 })
 
 test('点击开始读取嵌套整卷，保留六题型、矩阵、规则与boolean策略', async () => {
@@ -175,4 +191,22 @@ test('答题卡按渲染器真实锚点定位题目', () => {
     if (previous === undefined) delete global.document
     else global.document = previous
   }
+})
+
+test('未触发规则时按可见题目提交，并进入成功状态', async () => {
+  const submitted = []
+  const { vm } = page(async () => paper(), fixture.id, async answers => {
+    submitted.push(answers)
+  })
+  await vm.start()
+  vm.onAnswer({ id: String(fixture.questions[0].id), value: 'A' })
+  vm.openSubmit()
+  await vm.confirmSubmit()
+  assert.equal(vm.submitted, true)
+  assert.equal(submitted.length, 1)
+  assert.equal(submitted[0][0].questionId, Number(fixture.questions[0].id))
+
+  vm.retryAnswering()
+  assert.equal(vm.submitted, false)
+  assert.equal(vm.answers[String(fixture.questions[0].id)], undefined)
 })

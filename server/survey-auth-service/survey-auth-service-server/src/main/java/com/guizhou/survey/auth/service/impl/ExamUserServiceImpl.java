@@ -17,6 +17,7 @@ import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.entity.ExamRole;
@@ -26,6 +27,7 @@ import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
 import com.guizhou.survey.auth.service.ExamUserService;
+import com.guizhou.survey.auth.service.OrgScopeService;
 import com.guizhou.survey.auth.support.AdminOnly;
 import com.guizhou.survey.auth.support.ExamineePasswordEncoder;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
@@ -36,10 +38,13 @@ import com.guizhou.survey.auth.support.UserBriefCache;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.JwtUtils;
+import com.guizhou.survey.common.auth.DataScope;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.RedisKeys;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
+import com.guizhou.survey.common.auth.PermissionChecker;
+import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.util.UuidUtils;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
@@ -159,6 +164,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     private final JwtUtils jwtUtils;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
+    private final OrgScopeService orgScopeService;
 
     /** 逐行 Bean Validation：@Valid 是整批 fail-fast，我们要"逐行报错"，所以手动调它 */
     private final Validator validator;
@@ -194,8 +200,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         }
 
         List<ExamRoleQuestionnaireVO.Item> items = roleQuestionnaires(role);
-        fillQuestionnaireNames(items);
-        return items;
+        return filterPublishedAndFillNames(items);
     }
 
     /**
@@ -205,9 +210,10 @@ public class ExamUserServiceImpl implements ExamUserService {
      * 「选出 id 开始答题」，名字只是显示辅助 —— 为一个名字把选卷整个搞挂，
      * 比显示「问卷 #id」糟糕得多。前端对 null 名字已有 id 兜底。
      */
-    private void fillQuestionnaireNames(List<ExamRoleQuestionnaireVO.Item> items) {
+    private List<ExamRoleQuestionnaireVO.Item> filterPublishedAndFillNames(
+            List<ExamRoleQuestionnaireVO.Item> items) {
         if (items == null || items.isEmpty()) {
-            return;
+            return List.of();
         }
         List<Integer> ids = items.stream()
                 .map(ExamRoleQuestionnaireVO.Item::getQuestionnaireId)
@@ -215,16 +221,29 @@ public class ExamUserServiceImpl implements ExamUserService {
                 .distinct()
                 .toList();
         if (ids.isEmpty()) {
-            return;
+            return List.of();
         }
         try {
-            Map<Integer, String> idToName = new HashMap<>();
+            Map<Integer, QuestionnaireBriefDTO> briefs = new HashMap<>();
             for (QuestionnaireBriefDTO brief : questionClient.names(ids).orThrow()) {
-                idToName.put(brief.getId(), brief.getName());
+                if (brief != null && Integer.valueOf(1).equals(brief.getStatus())) {
+                    briefs.put(brief.getId(), brief);
+                }
             }
-            items.forEach(item -> item.setQuestionnaireName(idToName.get(item.getQuestionnaireId())));
+            return items.stream()
+                    .filter(item -> briefs.containsKey(item.getQuestionnaireId()))
+                    .peek(item -> item.setQuestionnaireName(
+                            briefs.get(item.getQuestionnaireId()).getName()))
+                    .sorted(Comparator.comparing(
+                                    (ExamRoleQuestionnaireVO.Item item) -> {
+                                        QuestionnaireBriefDTO brief = briefs.get(item.getQuestionnaireId());
+                                        return brief.getSortNo() == null ? Integer.MAX_VALUE : brief.getSortNo();
+                                    })
+                            .thenComparing(ExamRoleQuestionnaireVO.Item::getQuestionnaireId))
+                    .toList();
         } catch (Exception e) {
-            log.warn("问卷批量换名失败，选卷页降级显示问卷 id：{}", e.getMessage());
+            log.warn("问卷发布状态校验失败，选卷页按无可用问卷处理：{}", e.getMessage());
+            throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "问卷服务暂不可用，请稍后重试");
         }
     }
 
@@ -257,6 +276,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         if (mappingCount == null || mappingCount == 0) {
             throw new BizException(ResultCode.FORBIDDEN, "你的身份不能填写这套问卷，请重新选择");
         }
+        requirePublishedQuestionnaire(questionnaireId);
 
         // 选定的卷写回会话：之后的答题、交卷都以它为准。
         // 只改会话不落库 —— 「这次选哪套」是这一次会话的事，
@@ -265,6 +285,23 @@ public class ExamUserServiceImpl implements ExamUserService {
         writeSession(token, current);
 
         return questionnaireId;
+    }
+
+    private void requirePublishedQuestionnaire(Integer questionnaireId) {
+        try {
+            boolean published = questionClient.names(List.of(questionnaireId)).orThrow().stream()
+                    .anyMatch(item -> item != null && questionnaireId.equals(item.getId())
+                            && Integer.valueOf(1).equals(item.getStatus()));
+            if (!published) {
+                throw new BizException(ResultCode.FORBIDDEN, "该问卷未发布或已归档，不能作答");
+            }
+        } catch (BizException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            log.warn("选择问卷时发布状态校验失败 questionnaireId={}：{}", questionnaireId,
+                    exception.getMessage());
+            throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "问卷服务暂不可用，请稍后重试");
+        }
     }
 
     private List<ExamRoleQuestionnaireVO.Item> roleQuestionnaires(ExamRole role) {
@@ -579,6 +616,8 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public ExamUserPageVO page(ExamUserPageDTO dto) {
+        PermissionChecker.require(PermissionCodes.ROSTER_VIEW);
+        List<SchoolScopeVO> schoolScopes = currentSchoolScopes();
         // 1. 分页参数收口。分页插件已经不用了，page < 1、size 越界都不会有人替你纠正 ——
         //    尤其是 size，不封顶的话前端传个 999999 就能把整张表拉进内存。
         int requestedPage = (dto.getPage() == null || dto.getPage() < 1) ? 1 : dto.getPage();
@@ -596,7 +635,9 @@ public class ExamUserServiceImpl implements ExamUserService {
         }
 
         // 2. 先数总数。总数为 0 就直接返回空页，省掉一次注定查不到数据的查询
-        long total = examUserMapper.countWithRole(dto, usernameUpper);
+        long total = schoolScopes == null
+                ? examUserMapper.countWithRole(dto, usernameUpper)
+                : examUserMapper.countWithRoleScoped(dto, usernameUpper, schoolScopes);
         long totalPages = (total + pageSize - 1) / pageSize;
         int pageNo = (int) Math.min(requestedPage, Math.max(1, totalPages));
         long offset = (long) (pageNo - 1) * pageSize;
@@ -606,8 +647,11 @@ public class ExamUserServiceImpl implements ExamUserService {
             boolean reverse = offset > total / 2;
             long queryOffset = reverse ? total - offset - limit : offset;
             String pageUpper = total <= SMALL_USER_RESULT_COUNT ? usernameUpper : null;
-            List<Long> pageIds = new ArrayList<>(examUserMapper.selectPageIdsWithRole(
-                    dto, queryOffset, limit, reverse, pageUpper, null));
+            List<Long> pageIds = new ArrayList<>(schoolScopes == null
+                    ? examUserMapper.selectPageIdsWithRole(
+                            dto, queryOffset, limit, reverse, pageUpper, null)
+                    : examUserMapper.selectPageIdsWithRoleScoped(
+                            dto, queryOffset, limit, reverse, pageUpper, null, schoolScopes));
             if (reverse) {
                 Collections.reverse(pageIds);
             }
@@ -624,7 +668,8 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public Long create(ExamUserSaveDTO dto) {
-        AdminOnly.check();
+        PermissionChecker.require(PermissionCodes.ROSTER_ADD);
+        requireSchoolAllowed(currentSchoolScopes(), dto.getCity(), dto.getCounty(), dto.getSchoolName());
 
         // 1. 账号预检查：uk_username 是数据库最终防线，这里提前返回友好错误
         Long same = examUserMapper.selectCount(new LambdaQueryWrapper<ExamUser>()
@@ -669,8 +714,11 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public void update(Long id, ExamUserSaveDTO dto) {
-        AdminOnly.check();
+        PermissionChecker.require(PermissionCodes.ROSTER_EDIT);
         ExamUser existing = requireUser(id);
+        List<SchoolScopeVO> schoolScopes = currentSchoolScopes();
+        requireUserInScope(existing, schoolScopes);
+        requireSchoolAllowed(schoolScopes, dto.getCity(), dto.getCounty(), dto.getSchoolName());
         ExamRole role = examRoleMapper.selectById(dto.getRoleId());
         if (role == null) {
             throw new BizException(ResultCode.BIZ_ERROR, "所选角色不存在，请刷新页面重试");
@@ -721,10 +769,12 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public void updateStatus(Long id, Integer status) {
-        AdminOnly.check();
+        PermissionChecker.require(PermissionCodes.ROSTER_STATUS);
         if (status == null || (status != 0 && status != 1)) {
             throw new BizException(ResultCode.BIZ_ERROR, "状态只能是 1（启用）或 0（停用）");
         }
+        ExamUser user = requireUser(id);
+        requireUserInScope(user, currentSchoolScopes());
         int updated = examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
                 .eq(ExamUser::getId, id)
                 .set(ExamUser::getStatus, status));
@@ -735,7 +785,6 @@ public class ExamUserServiceImpl implements ExamUserService {
         userRegionCountsCache.invalidate();
         // 状态也在快照里 —— 按新状态重写这一条。停用后快照里 status=0，
         // 登录照样查得到人、报「账号已停用」，而不是被当成"不存在"
-        ExamUser user = requireUser(id);
         user.setStatus(status);
         loginSnapshotCache.put(snapshotOf(user, findEnabledRole(user.getRoleId()), user.getPassword()));
         // 停用必须踢掉在线会话：网关只读 Redis、不查库，不删的话这个人
@@ -748,7 +797,9 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public void resetPassword(Long id, String rawPassword) {
-        AdminOnly.check();
+        PermissionChecker.require(PermissionCodes.ROSTER_RESET);
+        ExamUser user = requireUser(id);
+        requireUserInScope(user, currentSchoolScopes());
         // 只 set password：不碰 status（那是 updateStatus 的事）、不碰资料。
         // 明文写入是有意的 —— 懒加密在登录成功时才升级成 BCrypt，
         // 所以这里绝不能先算一次哈希，否则和 create 的语义就不一致了。
@@ -761,7 +812,6 @@ public class ExamUserServiceImpl implements ExamUserService {
         sessionRevoker.revokeExamineeSessions(id);
         // 快照里存着密码 —— 用新密码重写这一条。删掉的话，配上「miss 即不存在」
         // 的判定，这个人会被直接判成账号不存在（401），而他其实只是刚被重置了密码
-        ExamUser user = requireUser(id);
         loginSnapshotCache.put(snapshotOf(user, findEnabledRole(user.getRoleId()), rawPassword));
         // 只记 id，不记密码：日志会被收集、转发、长期留存
         log.info("[重置密码] id={}", id);
@@ -774,6 +824,48 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.BIZ_ERROR, "账号不存在，可能已被删除");
         }
         return user;
+    }
+
+    /** null 表示全部机构；受限账号始终返回至少一个授权学校，否则失败关闭。 */
+    private List<SchoolScopeVO> currentSchoolScopes() {
+        LoginUser actor = UserContext.require();
+        if (hasUnrestrictedDataScope(actor)) {
+            return null;
+        }
+        List<SchoolScopeVO> scopes = orgScopeService.schoolsForScope();
+        if (scopes.isEmpty()) {
+            throw new BizException(ResultCode.FORBIDDEN, "当前账号没有可维护的学校范围");
+        }
+        return scopes;
+    }
+
+    private boolean hasUnrestrictedDataScope(LoginUser actor) {
+        return Boolean.TRUE.equals(actor.getSuperAdmin())
+                || DataScope.fromCode(actor.getDataScope()) == DataScope.ALL;
+    }
+
+    private void requireUserInScope(ExamUser user, List<SchoolScopeVO> scopes) {
+        if (!schoolAllowed(scopes, user.getCity(), user.getCounty(), user.getSchoolName())) {
+            throw new BizException(ResultCode.FORBIDDEN, "无权操作非授权学校的名单");
+        }
+    }
+
+    private void requireSchoolAllowed(List<SchoolScopeVO> scopes, String city,
+                                      String county, String schoolName) {
+        if (!schoolAllowed(scopes, city, county, schoolName)) {
+            throw new BizException(ResultCode.FORBIDDEN, "只能维护授权学校的数据");
+        }
+    }
+
+    private boolean schoolAllowed(List<SchoolScopeVO> scopes, String city,
+                                  String county, String schoolName) {
+        if (scopes == null) {
+            return true;
+        }
+        return scopes.stream().anyMatch(scope ->
+                Objects.equals(scope.getCity(), city)
+                        && Objects.equals(scope.getCounty(), county)
+                        && Objects.equals(scope.getSchool(), schoolName));
     }
 
     private void ensureUpdated(int updated) {
@@ -791,7 +883,7 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public ExamUserImportResultVO importUsers(List<ExamUserImportRowDTO> rows, boolean skipExisting) {
-        AdminOnly.check();
+        PermissionChecker.require(PermissionCodes.ROSTER_IMPORT);
         ExamUserImportResultVO result = new ExamUserImportResultVO();
         if (rows == null || rows.isEmpty()) {
             return result;
@@ -799,6 +891,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         if (rows.size() > MAX_IMPORT_BATCH) {
             throw new BizException(ResultCode.BIZ_ERROR, "单批最多 " + MAX_IMPORT_BATCH + " 行，请分批提交");
         }
+        List<SchoolScopeVO> schoolScopes = currentSchoolScopes();
         // ① 角色字典 code -> id，只取启用角色（停用的角色不让人往里导）
         Map<String, Integer> roleIdByCode = new HashMap<>();
         examRoleMapper.selectList(new LambdaQueryWrapper<ExamRole>()
@@ -817,6 +910,10 @@ public class ExamUserServiceImpl implements ExamUserService {
             if (!roleIdByCode.containsKey(row.getRoleCode())) {
                 result.addError(row.getLineNo(), row.getUsername(),
                         "角色码不存在或已停用：" + row.getRoleCode());
+                continue;
+            }
+            if (!schoolAllowed(schoolScopes, row.getCity(), row.getCounty(), row.getSchoolName())) {
+                result.addError(row.getLineNo(), row.getUsername(), "无权导入当前学校的数据");
                 continue;
             }
             // 年级要落在角色对应学段：CSV 是最容易塞进"初中学生 + 二年级"的入口
@@ -862,6 +959,9 @@ public class ExamUserServiceImpl implements ExamUserService {
                 user.setRoleId(roleId);
                 user.setStatus(STATUS_ENABLED);
                 toInsert.add(user);
+            } else if (!schoolAllowed(schoolScopes, exists.getCity(),
+                    exists.getCounty(), exists.getSchoolName())) {
+                result.addError(row.getLineNo(), row.getUsername(), "账号已存在且不属于授权学校");
             } else if (skipExisting) {
                 // 续传重试：库内已存在就一个字段都不动
                 result.setSkipped(result.getSkipped() + 1);
@@ -926,7 +1026,10 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public LoginSyncBatchVO syncLoginSnapshot(Long afterId, Integer limit, Boolean reset) {
-        AdminOnly.check();
+        PermissionChecker.require(PermissionCodes.ROSTER_SYNC);
+        if (!hasUnrestrictedDataScope(UserContext.require())) {
+            throw new BizException(ResultCode.FORBIDDEN, "仅全部机构范围可以重建登录快照");
+        }
 
         int batchSize = (limit == null || limit <= 0) ? DEFAULT_SYNC_BATCH_SIZE : Math.min(limit, MAX_SYNC_BATCH_SIZE);
         if (Boolean.TRUE.equals(reset)) {

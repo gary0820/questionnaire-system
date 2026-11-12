@@ -60,6 +60,28 @@
         </if>
     </sql>
 
+    <!-- 数据范围受限时追加精确学校条件；城市/区县/校名同时比较，避免跨地区同名学校串数据。 -->
+    <sql id="scopedSchoolFilter">
+        <if test="schoolScopes != null">
+            <choose>
+                <when test="schoolScopes.isEmpty()">
+                    AND 1 = 0
+                </when>
+                <otherwise>
+                    AND (
+                    <foreach collection="schoolScopes" item="scope" separator=" OR ">
+                        (
+                            CAST(u.city AS BINARY) &lt;=&gt; CAST(#{scope.city} AS BINARY)
+                            AND CAST(u.county AS BINARY) &lt;=&gt; CAST(#{scope.county} AS BINARY)
+                            AND CAST(u.school_name AS BINARY) = CAST(#{scope.school} AS BINARY)
+                        )
+                    </foreach>
+                    )
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
     <!--
       一页数据的第一阶段：只取主键。
       LIMIT #{limit} OFFSET #{offset}：两个值都是预编译参数（不是拼串），
@@ -81,6 +103,31 @@
               keyword 保留给旧调用方，同时前缀匹配账号与姓名。
               新前端分别传 username / realName，避免 OR 阻止索引定位。
             -->
+            <if test="dto.keyword != null and dto.keyword != ''">
+                AND (u.username LIKE CONCAT(#{dto.keyword}, '%')
+                     OR u.real_name LIKE CONCAT(#{dto.keyword}, '%'))
+            </if>
+            <if test="anchorUserId != null">
+                AND u.id &lt;= #{anchorUserId}
+            </if>
+        </where>
+        <choose>
+            <when test="reverse">
+                ORDER BY u.id ASC
+            </when>
+            <otherwise>
+                ORDER BY u.id DESC
+            </otherwise>
+        </choose>
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectPageIdsWithRoleScoped" resultType="long">
+        SELECT u.id
+        FROM exam_user u
+        <where>
+            <include refid="pageFilter"/>
+            <include refid="scopedSchoolFilter"/>
             <if test="dto.keyword != null and dto.keyword != ''">
                 AND (u.username LIKE CONCAT(#{dto.keyword}, '%')
                      OR u.real_name LIKE CONCAT(#{dto.keyword}, '%'))
@@ -160,6 +207,39 @@
                 FROM exam_user u
                 <where>
                     <include refid="pageFilter"/>
+                </where>
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="countWithRoleScoped" resultType="long">
+        <choose>
+            <when test="dto.keyword != null and dto.keyword != ''">
+                SELECT COUNT(*)
+                FROM (
+                    SELECT u.id
+                    FROM exam_user u
+                    <where>
+                        <include refid="pageFilter"/>
+                        <include refid="scopedSchoolFilter"/>
+                        AND u.username LIKE CONCAT(#{dto.keyword}, '%')
+                    </where>
+                    UNION
+                    SELECT u.id
+                    FROM exam_user u
+                    <where>
+                        <include refid="pageFilter"/>
+                        <include refid="scopedSchoolFilter"/>
+                        AND u.real_name LIKE CONCAT(#{dto.keyword}, '%')
+                    </where>
+                ) AS keyword_user
+            </when>
+            <otherwise>
+                SELECT COUNT(*)
+                FROM exam_user u
+                <where>
+                    <include refid="pageFilter"/>
+                    <include refid="scopedSchoolFilter"/>
                 </where>
             </otherwise>
         </choose>

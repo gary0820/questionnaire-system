@@ -1,6 +1,7 @@
 package com.guizhou.survey.auth;
 
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.io.Resources;
 import org.apache.ibatis.session.Configuration;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,6 +61,33 @@ class ExamUserMapperXmlTest {
         String sql = configuration.getMappedStatement(id).getBoundSql(params).getSql();
 
         assertThat(sql).contains("ORDER BY u.id ASC", "LIMIT ? OFFSET ?");
+    }
+
+    @Test
+    void scopedCountAndPageFilterByExactSchoolIdentity() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("dto", new ExamUserPageDTO());
+        params.put("usernameUpper", null);
+        params.put("schoolScopes",
+                List.of(new SchoolScopeVO(10L, "贵阳市", "云岩区", "测试小学", null)));
+
+        String countSql = configuration.getMappedStatement(
+                "com.guizhou.survey.auth.mapper.ExamUserMapper.countWithRoleScoped")
+                .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+        assertThat(countSql).contains(
+                "CAST(u.city AS BINARY)", "CAST(u.county AS BINARY)",
+                "CAST(u.school_name AS BINARY)");
+
+        params.put("offset", 0L);
+        params.put("limit", 20);
+        params.put("reverse", false);
+        params.put("anchorUserId", null);
+        String pageSql = configuration.getMappedStatement(
+                "com.guizhou.survey.auth.mapper.ExamUserMapper.selectPageIdsWithRoleScoped")
+                .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+        assertThat(pageSql).contains(
+                "CAST(u.city AS BINARY)", "CAST(u.school_name AS BINARY)",
+                "ORDER BY u.id DESC");
     }
 
     private String boundSql(String statement, ExamUserPageDTO dto) {

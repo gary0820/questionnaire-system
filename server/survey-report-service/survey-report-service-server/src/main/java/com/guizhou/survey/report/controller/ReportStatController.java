@@ -3,6 +3,8 @@ package com.guizhou.survey.report.controller;
 import com.alibaba.csp.sentinel.annotation.SentinelResource;
 import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.common.feign.SentinelFallbacks;
 import com.guizhou.survey.report.service.ReportStatService;
 import com.guizhou.survey.report.vo.OverviewVO;
@@ -38,6 +40,7 @@ import java.util.List;
 @RestController
 @RequiredArgsConstructor
 @Tag(name = "报表统计", description = "后台首页总览")
+@RequirePermission(PermissionCodes.REPORT_VIEW)
 public class ReportStatController {
 
     private final ReportStatService reportStatService;

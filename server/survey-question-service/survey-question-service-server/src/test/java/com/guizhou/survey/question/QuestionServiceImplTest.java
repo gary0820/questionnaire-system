@@ -69,7 +69,8 @@ class QuestionServiceImplTest {
         questionnaire.setStatus(1);
         service = new QuestionServiceImpl(mapper, rules, questionnaires, lifecycle,
                 new QuestionDefinitionValidator(mock(Validator.class), json), new QuestionMapping(json), maintenance);
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
     }
 
     @AfterEach
@@ -79,7 +80,7 @@ class QuestionServiceImplTest {
 
     @Test
     void rejectsViewerBeforeAnyWriteDependencies() {
-        UserContext.set(LoginUser.builder().role(Roles.VIEWER).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
         assertThrows(BizException.class, () -> service.delete(1));
         verifyNoInteractions(mapper, rules, lifecycle, maintenance);
     }

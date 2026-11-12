@@ -52,7 +52,7 @@ NACOS_PASSWORD=<你的密码> NACOS_ADDR=<生产地址> ./publish.sh prod
 | `survey-common.yaml` | 5 个服务 | Jackson、日志级别、`loadbalancer`、Sentinel 地址、Feign 连接超时、Redis 地址 |
 | `survey-service.yaml` | auth / question / exam / report | Tomcat 线程池、Redis 连接池、MyBatis 公共项、`survey.inner.tokens`（按调用方的内部凭据表） |
 | `survey-gateway-service.yaml` | 网关 | 路由、HTTP 客户端超时、Sentinel `scg.order`、Redis 库号、JWT 验签公钥 |
-| `survey-auth-service-server.yaml` | auth | 独占数据源（`survey_auth` 库）、`type-aliases-package`、Hikari 池、Feign 读超时、JWT 签发私钥 |
+| `survey-auth-service-server.yaml` | auth | 独占数据源（`survey_auth` 库）、`type-aliases-package`、Hikari 池、Feign 读超时、JWT 签发私钥、账号分配凭据 AES-256 密钥 |
 | `survey-question-service-server.yaml` | question | 独占数据源（`survey_question` 库）、`type-aliases-package`、Hikari 池 |
 | `survey-exam-service-server.yaml` | exam | 独占数据源（`survey_exam` 库）+ 同上、Feign 读超时 |
 | `survey-report-service-server.yaml` | report | 只有 Feign 读超时（不连库、不连 Redis） |
@@ -71,6 +71,9 @@ Nacos 里不落生产明文。想让改密码不用重启，把它换成实际�
 
 `dev/` 里的值是本地默认值（`127.0.0.1` 的库、`root/zhanshen0019`、`change-me` 结尾的密钥），
 不是任何真实环境的凭据。`prod/` 里不出现明文。
+
+账号批量分配的初始密码使用 AES-256-GCM 加密保存。密钥必须是 32 字节随机值的 Base64，
+生产环境通过 `SURVEY_ALLOCATION_KEY` 注入；轮换密钥会使轮换前生成且尚未过期的凭据不可下载。
 
 导入**没有加 `optional:`**：Nacos 连不上或 Data ID 不存在时服务直接启动失败。
 这是刻意的 —— 静默降级成"没有数据源还活着"比启动失败更难排查。

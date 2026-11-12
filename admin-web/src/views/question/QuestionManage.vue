@@ -2,7 +2,9 @@
   <div class="q-manage">
     <page-header title="题目管理">
       <template #actions>
-        <el-button size="small" type="primary" icon="el-icon-plus" :disabled="busy || !currentId || !!loadError" @click="openCreate">新增题目</el-button>
+        <el-button v-permission="'survey:question:add'" size="small" type="primary" icon="el-icon-plus" :disabled="busy || !currentId || !!loadError" @click="openCreate">新增题目</el-button>
+        <el-button v-permission="'survey:rule:view'" size="small" icon="el-icon-share"
+          :disabled="!currentId" @click="$router.push('/rule?questionnaireId=' + currentId)">跳转规则</el-button>
         <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="reload">刷新</el-button>
       </template>
     </page-header>
@@ -13,7 +15,7 @@
     <div class="q-manage__body">
       <aside class="q-manage__aside"><side-nav :items="questionnaireNav" :active="String(currentId || '')" title="问卷" @select="selectQuestionnaire" /></aside>
       <div v-if="currentId" class="q-manage__main">
-        <section-card :title="currentQuestionnaire.name || '加载中'" desc="题目按设定顺序排列，同卷序号不得重复。">
+        <section-card :title="currentQuestionnaire.name || '加载中'">
           <template #extra><el-tag size="small" :type="currentQuestionnaire.status === 1 ? 'success' : 'info'">{{ statusLabel }}</el-tag></template>
           <pro-table :data="filteredQuestions" :loading="loading" :total="filteredQuestions.length" :show-pager="false"
                      :page-size="filteredQuestions.length || 1" row-key="id">
@@ -31,8 +33,8 @@
             <el-table-column label="必答" width="65"><template #default="{ row }">{{ row.isRequired === 1 ? '是' : '否' }}</template></el-table-column>
             <el-table-column label="操作" width="140">
               <template #default="{ row }">
-                <el-button type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>
-                <confirm-button text="删除" :disabled="busy" message="将不可恢复地物理删除该题及以它为源/目的规则；已发布问卷会回草稿。历史答案不删除，但可能无法回显原题。" @confirm="removeQuestion(row)" />
+                <el-button v-permission="'survey:question:edit'" type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>
+                <confirm-button v-permission="'survey:question:remove'" text="删除" :disabled="busy" message="将不可恢复地物理删除该题及以它为源/目的规则；已发布问卷会回草稿。历史答案不删除，但可能无法回显原题。" @confirm="removeQuestion(row)" />
               </template>
             </el-table-column>
           </pro-table>

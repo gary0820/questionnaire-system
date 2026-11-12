@@ -37,13 +37,13 @@ public class QuestionnaireServiceImpl implements QuestionnaireService {
 
     @Override
     public List<QuestionnaireVO> list() {
-        QuestionPermissions.requireAdmin();
+        QuestionPermissions.requireView();
         return questionnaireMapper.selectListWithCounts();
     }
 
     @Override
     public Integer create(QuestionnaireCreateRequestDTO request) {
-        QuestionPermissions.requireAdmin();
+        QuestionPermissions.requireQuestionnaireAdd();
         Questionnaire questionnaire = new Questionnaire();
         questionnaire.setName(request.getName().trim());
         questionnaire.setAllowMultiple(request.getAllowMultiple());
@@ -56,7 +56,7 @@ public class QuestionnaireServiceImpl implements QuestionnaireService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void update(Integer id, QuestionnaireUpdateRequestDTO request) {
-        QuestionPermissions.requireAdmin();
+        QuestionPermissions.requireQuestionnaireEdit();
         Questionnaire current = lifecycle.lock(id);
         Integer requestedStatus = request.getStatus();
         if (QuestionnaireStatus.PUBLISHED.getCode().equals(requestedStatus)
@@ -79,7 +79,7 @@ public class QuestionnaireServiceImpl implements QuestionnaireService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void delete(Integer id) {
-        QuestionPermissions.requireAdmin();
+        QuestionPermissions.requireQuestionnaireRemove();
         lifecycle.lock(id);
         List<Integer> ids = questionMapper.selectList(new LambdaQueryWrapper<Question>()
                 .select(Question::getId).eq(Question::getQuestionnaireId, id))

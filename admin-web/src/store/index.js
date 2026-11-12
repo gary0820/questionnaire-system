@@ -17,7 +17,7 @@ export default new Vuex.Store({
     isLoggedIn: state => !!state.user,
     displayName: state =>
       state.user ? (state.user.realName || state.user.username) : '',
-    isAdmin: state => !!state.user && state.user.role === 'admin',
+    isAdmin: state => !!state.user && !!state.user.superAdmin,
     hasPermission: state => permission => hasPermission(state.user, permission),
 
     /**
@@ -33,8 +33,7 @@ export default new Vuex.Store({
       if (!u) {
         return '未登录'
       }
-      const labels = { admin: '管理员', viewer: '只读' }
-      return (labels[u.role] || u.role || '身份未知') + (u.orgName ? ' · ' + u.orgName : '')
+      return (u.roleName || u.roleKey || '身份未知') + (u.orgName ? ' · ' + u.orgName : '')
     },
 
     /**
@@ -42,11 +41,7 @@ export default new Vuex.Store({
      *
      * 用法：store.getters.canAccess(route.meta)
      *
-     * meta.roles 里放角色名（admin / viewer）。
-     * 2026-10-19 之前它还可以放「数据范围」（province / city / county / school），
-     * 那套东西已经删了，现在只认角色。
-     *
-     * 不写 meta.roles = 所有登录者都能进（比如首页）。
+     * 业务路由的 meta.permission 来自后端菜单，超级管理员使用通配权限。
      */
     canAccess: state => meta => {
       return canAccess(state.user, meta)

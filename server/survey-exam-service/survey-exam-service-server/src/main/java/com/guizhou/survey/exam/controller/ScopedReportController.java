@@ -4,6 +4,8 @@ import com.guizhou.survey.auth.api.client.AuthOrgClient;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.common.api.*;
 import com.guizhou.survey.common.auth.AdminPermissions;
+import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.exam.api.vo.*;
 import com.guizhou.survey.exam.mapper.AnswerReportMapper;
 import jakarta.validation.constraints.Positive;
@@ -23,6 +25,7 @@ public class ScopedReportController {
     private final AnswerReportMapper mapper;
 
     @GetMapping("/inner/answers/scoped-summary")
+    @RequirePermission(PermissionCodes.REPORT_VIEW)
     public Result<ScopedSummaryVO> summary(@RequestParam("questionnaireId") @Positive Integer questionnaireId,
             @RequestParam(value = "from", required = false) String from,
             @RequestParam(value = "to", required = false) String to,

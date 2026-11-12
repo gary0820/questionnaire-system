@@ -2,7 +2,7 @@
   <div class="rule-manage">
     <page-header title="跳转规则管理">
       <template #actions>
-        <el-button size="small" type="primary" icon="el-icon-plus" :disabled="busy || questions.length < 2 || !!loadError" @click="openCreate">新增规则</el-button>
+        <el-button v-permission="'survey:rule:add'" size="small" type="primary" icon="el-icon-plus" :disabled="busy || questions.length < 2 || !!loadError" @click="openCreate">新增规则</el-button>
         <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="reload">刷新</el-button>
       </template>
     </page-header>
@@ -13,18 +13,32 @@
     <div class="rule-manage__body">
       <aside class="rule-manage__aside"><side-nav :items="questionnaireNav" :active="String(currentId || '')" title="问卷" @select="selectQuestionnaire" /></aside>
       <div v-if="currentId" class="rule-manage__main">
-        <section-card :title="currentQuestionnaire.name || '加载中'" :desc="'当前状态：' + statusLabel + '；只使用当前卷题目。'">
+        <section-card :title="currentQuestionnaire.name || '加载中'">
           <pro-table :data="rules" :loading="loading" :total="rules.length" :show-pager="false" :page-size="rules.length || 1" row-key="id">
-            <el-table-column label="源题" min-width="200"><template #default="{ row }">{{ questionLabel(row.sourceQuestionId) }}</template></el-table-column>
-            <el-table-column label="触发值" min-width="130"><template #default="{ row }">{{ row.triggerValue || '任意有效作答' }}</template></el-table-column>
-            <el-table-column label="目标题" min-width="200"><template #default="{ row }">{{ questionLabel(row.targetQuestionId) }}</template></el-table-column>
-            <el-table-column label="动作" width="90"><template #default="{ row }">{{ actionLabel(row.action) }}</template></el-table-column>
+            <el-table-column label="源题" min-width="210">
+              <template #default="{ row }">{{ questionOrderLabel(row.sourceQuestionId) }}</template>
+            </el-table-column>
+            <el-table-column label="条件" min-width="180">
+              <template #default="{ row }">{{ conditionLabel(row) }}</template>
+            </el-table-column>
+            <el-table-column label="目标题" min-width="210">
+              <template #default="{ row }">{{ questionOrderLabel(row.targetQuestionId) }}</template>
+            </el-table-column>
+            <el-table-column label="动作" width="90">
+              <template #default="{ row }">{{ actionLabel(row.action) }}</template>
+            </el-table-column>
             <el-table-column label="操作" width="140">
               <template #default="{ row }">
-                <el-button type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>
-                <confirm-button text="删除" :disabled="busy" message="将物理删除此规则；已发布问卷回草稿，重新发布后才对新作答生效。确定删除？" @confirm="remove(row)" />
+                <el-button v-permission="'survey:rule:edit'" type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>
+                <confirm-button v-permission="'survey:rule:remove'" text="删除" :disabled="busy" message="将物理删除此规则；已发布问卷回草稿，重新发布后才对新作答生效。确定删除？" @confirm="remove(row)" />
               </template>
             </el-table-column>
+            <template #empty>
+              <empty-state text="当前问卷还没有跳转规则">
+                <el-button v-permission="'survey:rule:add'" size="small" type="primary"
+                  :disabled="questions.length < 2" @click="openCreate">新增第一条规则</el-button>
+              </empty-state>
+            </template>
           </pro-table>
         </section-card>
       </div>
@@ -64,12 +78,13 @@ import SectionCard from '@/components/base/SectionCard.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import FormDialog from '@/components/base/FormDialog.vue'
 import ConfirmButton from '@/components/base/ConfirmButton.vue'
+import EmptyState from '@/components/base/EmptyState.vue'
 import { listQuestionnaires, listQuestions, listRules, createRule, updateRule, deleteRule } from '@/api/question'
 import { ruleRequest } from '@/utils/questionContract.mjs'
 
 export default {
   name: 'RuleManageView',
-  components: { PageHeader, SideNav, SectionCard, ProTable, FormDialog, ConfirmButton },
+  components: { PageHeader, SideNav, SectionCard, ProTable, FormDialog, ConfirmButton, EmptyState },
   data () {
     return {
       questionnaires: [], currentId: null, questions: [], rules: [],
@@ -81,7 +96,6 @@ export default {
     busy () { return this.loading || this.saving },
     questionnaireNav () { return this.questionnaires.map(item => ({ key: String(item.id), label: item.name, disabled: this.busy })) },
     currentQuestionnaire () { return this.questionnaires.find(item => item.id === this.currentId) || {} },
-    statusLabel () { return ['草稿', '已发布', '已归档'][this.currentQuestionnaire.status] || '—' },
     sourceQuestion () { return this.questions.find(item => item.id === this.form.sourceQuestionId) },
     choiceSource () { return !!this.sourceQuestion && [1, 2, 3, 6].includes(this.sourceQuestion.qType) },
     sourceOptions () { return this.choiceSource ? this.sourceQuestion.options : [] },
@@ -108,6 +122,20 @@ export default {
     questionLabel (id) {
       const question = this.questions.find(item => item.id === id)
       return question ? (question.qNo || '#' + question.orderNo) + ' · ' + question.title : '题目 #' + id
+    },
+    questionOrderLabel (id) {
+      const question = this.questions.find(item => item.id === id)
+      if (!question) return '第 ? 题'
+      return '第 ' + question.orderNo + ' 题 · ' + (question.qNo || question.title)
+    },
+    conditionLabel (row) {
+      const source = this.questions.find(item => item.id === row.sourceQuestionId)
+      if (!source || !row.triggerValue) return '有效作答'
+      const labels = String(row.triggerValue).split(',').map(key => {
+        const option = (source.options || []).find(item => item.key === key)
+        return option ? option.label : key
+      })
+      return '选择 ' + labels.join(' / ')
     },
     async reload () {
       const version = ++this.loadVersion

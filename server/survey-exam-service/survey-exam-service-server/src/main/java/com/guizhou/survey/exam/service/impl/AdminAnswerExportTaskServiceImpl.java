@@ -5,6 +5,8 @@ import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
+import com.guizhou.survey.common.auth.PermissionChecker;
+import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO;
@@ -159,7 +161,7 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
 
     private LoginUser requireAdmin() {
         LoginUser user = UserContext.require();
-        if (!Roles.ADMIN.equals(user.getRole())) {
+        if (!PermissionChecker.has(user, PermissionCodes.ANSWER_EXPORT)) {
             throw new BizException(ResultCode.FORBIDDEN, "仅管理员可导出答卷数据");
         }
         return user;

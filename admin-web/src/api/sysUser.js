@@ -20,8 +20,10 @@ export function listSysUsers () {
 /**
  * 新增后台账号。密码入库前 BCrypt 加密。
  *
- * @param {{username:string,password:string,realName?:string,role:'admin'|'viewer'}} data
- * @returns {Promise<number>} 新账号 id
+ * 服务端生成10位随机账号，初始密码统一为 Aa123456。
+ *
+ * @param {{realName?:string,roleId:number|string,orgId?:number|string}} data
+ * @returns {Promise<{id:string,username:string,initialPassword:string}>} 新账号及初始凭据
  */
 export function createSysUser (data) {
   return request.post('/user/admin', data)
@@ -47,8 +49,13 @@ export function resetSysUserPassword (id, password) {
   return request.put(`/user/admin/${id}/password`, { password })
 }
 
+export function batchDeleteSysUsers (ids) {
+  return request.post('/user/admin/batch-delete', { ids })
+}
+
 export const listOrgs = () => request.get('/org/tree')
-export const createOrg = data => request.post('/org', data)
+export const syncSchoolOrganizations = () => request.post('/org/sync-examinees', null, { timeout: 120000 })
 export const previewAllocation = data => request.post('/user/admin/allocation/preview', data)
 export const allocateAccounts = data => request.post('/user/admin/allocation', data, { timeout: 120000 })
 export const allocationHistory = () => request.get('/user/admin/allocation')
+export const schoolAccountExportUrl = '/user/admin/school-export'

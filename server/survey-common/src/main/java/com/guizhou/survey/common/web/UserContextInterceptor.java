@@ -6,12 +6,15 @@ import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.AuthHeaders;
 import com.guizhou.survey.common.auth.AdminPermissions;
 import com.guizhou.survey.common.auth.LoginUser;
+import com.guizhou.survey.common.auth.PermissionChecker;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.common.auth.UserContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.method.HandlerMethod;
 
 import java.io.IOException;
 import java.util.Base64;
@@ -54,6 +57,16 @@ public class UserContextInterceptor implements HandlerInterceptor {
                     && !AdminPermissions.allowsRequest(user, request.getMethod(), request.getRequestURI())) {
                 UserContext.clear();
                 throw new BizException(ResultCode.FORBIDDEN, "未授权访问此功能");
+            }
+            if (handler instanceof HandlerMethod handlerMethod) {
+                RequirePermission required = handlerMethod.getMethodAnnotation(RequirePermission.class);
+                if (required == null) {
+                    required = handlerMethod.getBeanType().getAnnotation(RequirePermission.class);
+                }
+                if (required != null && !PermissionChecker.has(user, required.value())) {
+                    UserContext.clear();
+                    throw new BizException(ResultCode.FORBIDDEN, "未授权访问此功能");
+                }
             }
         } catch (IOException | IllegalArgumentException e) {
             // 头被篡改成非法内容 —— 当未登录处理，不要放着一个半截身份往下走

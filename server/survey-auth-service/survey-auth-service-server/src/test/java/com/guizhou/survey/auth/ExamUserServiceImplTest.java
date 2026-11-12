@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
+import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
@@ -12,8 +13,11 @@ import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
+import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.entity.ExamRole;
+import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
 import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
@@ -29,12 +33,17 @@ import com.guizhou.survey.auth.support.UserBriefCache;
 import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.auth.service.impl.ExamUserServiceImpl;
+import com.guizhou.survey.auth.service.OrgScopeService;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.auth.JwtUtils;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
+import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.question.api.client.QuestionClient;
+import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
+import jakarta.validation.Validator;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -49,6 +58,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -57,6 +67,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -97,6 +108,10 @@ class ExamUserServiceImplTest {
     @Mock
     private UserBriefCache userBriefCache;
     @Mock
+    private OrgScopeService orgScopeService;
+    @Mock
+    private Validator validator;
+    @Mock
     private RegionCountsCache userRegionCountsCache;
     @Mock
     private ValueOperations<String, String> valueOperations;
@@ -118,7 +133,9 @@ class ExamUserServiceImplTest {
     /** 写方法要过 AdminOnly 那道闸，默认以 admin 登录 */
     @BeforeEach
     void loginAsAdmin() {
-        UserContext.set(LoginUser.builder().userId(1L).username("admin").role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().userId(1L).username("admin").role(Roles.ADMIN)
+                .dataScope(1).superAdmin(true)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
     }
 
     @AfterEach
@@ -127,13 +144,95 @@ class ExamUserServiceImplTest {
     }
 
     @Test
+    void myQuestionnaires_onlyReturnsPublishedQuestionnaires() {
+        UserContext.set(LoginUser.builder().userId(7L).role(Roles.EXAMINEE).build());
+        ExamUser person = new ExamUser();
+        person.setId(7L); person.setRoleId(1);
+        when(examUserMapper.selectById(7L)).thenReturn(person);
+        ExamRole role = new ExamRole();
+        role.setId(1); role.setCode("student_primary"); role.setName("小学学生"); role.setStatus(1);
+        when(examRoleMapper.selectById(1)).thenReturn(role);
+        ExamRoleQuestionnaire published = new ExamRoleQuestionnaire();
+        published.setRoleId(1); published.setQuestionnaireId(1);
+        ExamRoleQuestionnaire draft = new ExamRoleQuestionnaire();
+        draft.setRoleId(1); draft.setQuestionnaireId(14);
+        when(examRoleQuestionnaireMapper.selectList(any())).thenReturn(List.of(draft, published));
+        when(questionClient.names(any())).thenReturn(Result.ok(List.of(
+                brief(1, "小学学生问卷", 1, 10), brief(14, "草稿", 0, 99))));
+
+        List<ExamRoleQuestionnaireVO.Item> rows = service.listMyQuestionnaires();
+
+        assertEquals(1, rows.size());
+        assertEquals(1, rows.get(0).getQuestionnaireId());
+        assertEquals("小学学生问卷", rows.get(0).getQuestionnaireName());
+        assertEquals(1, rows.get(0).getStatus());
+    }
+
+    @Test
+    void myQuestionnaires_failClosedWhenQuestionServiceUnavailable() {
+        UserContext.set(LoginUser.builder().userId(7L).role(Roles.EXAMINEE).build());
+        ExamUser person = new ExamUser();
+        person.setId(7L); person.setRoleId(1);
+        when(examUserMapper.selectById(7L)).thenReturn(person);
+        ExamRole role = new ExamRole();
+        role.setId(1); role.setCode("student_primary"); role.setName("小学学生"); role.setStatus(1);
+        when(examRoleMapper.selectById(1)).thenReturn(role);
+        ExamRoleQuestionnaire mapping = new ExamRoleQuestionnaire();
+        mapping.setRoleId(1); mapping.setQuestionnaireId(1);
+        when(examRoleQuestionnaireMapper.selectList(any())).thenReturn(List.of(mapping));
+        when(questionClient.names(any())).thenThrow(new IllegalStateException("question unavailable"));
+
+        BizException ex = assertThrows(BizException.class, () -> service.listMyQuestionnaires());
+        assertEquals(ResultCode.SERVICE_UNAVAILABLE.getCode(), ex.getCode());
+    }
+
+    @Test
+    void selectQuestionnaire_rejectsDraftEvenWhenRoleMappingExists() {
+        UserContext.set(LoginUser.builder().userId(7L).role(Roles.EXAMINEE).build());
+        ExamUser person = new ExamUser();
+        person.setId(7L); person.setRoleId(1);
+        when(examUserMapper.selectById(7L)).thenReturn(person);
+        ExamRole role = new ExamRole();
+        role.setId(1); role.setCode("student_primary"); role.setName("小学学生"); role.setStatus(1);
+        when(examRoleMapper.selectById(1)).thenReturn(role);
+        when(examRoleQuestionnaireMapper.selectCount(any())).thenReturn(1L);
+        when(questionClient.names(any())).thenReturn(Result.ok(List.of(
+                brief(14, "草稿", 0, 99))));
+
+        assertThrows(BizException.class, () -> service.selectQuestionnaire("token", 14));
+        verify(redis, never()).opsForValue();
+    }
+
+    private QuestionnaireBriefDTO brief(Integer id, String name, Integer status, Integer sortNo) {
+        QuestionnaireBriefDTO dto = new QuestionnaireBriefDTO();
+        dto.setId(id); dto.setName(name); dto.setStatus(status); dto.setSortNo(sortNo);
+        return dto;
+    }
+
+    private void loginAsSchoolAdmin(String permission) {
+        UserContext.set(LoginUser.builder()
+                .userId(2L)
+                .username("school_admin")
+                .role(Roles.ADMIN)
+                .orgId(10L)
+                .dataScope(3)
+                .superAdmin(false)
+                .permissions(List.of(permission))
+                .build());
+    }
+
+    private SchoolScopeVO schoolScope() {
+        return new SchoolScopeVO(10L, "贵阳市", "云岩区", "测试小学", null);
+    }
+
+    @Test
     void resetPassword_rejectsViewer() {
         // 只读账号不能改别人的密码：网关只校验"登录了没"，这道闸是唯一防线
-        UserContext.set(LoginUser.builder().userId(2L).role(Roles.VIEWER).build());
+        UserContext.set(LoginUser.builder().userId(2L).role(Roles.ADMIN).build());
 
         BizException ex = assertThrows(BizException.class, () -> service.resetPassword(7L, "newpass123"));
 
-        assertTrue(ex.getMessage().contains("只读账号"));
+        assertTrue(ex.getMessage().contains("未授权"));
         verify(examUserMapper, never()).update(any(), any());
     }
 
@@ -151,6 +250,91 @@ class ExamUserServiceImplTest {
 
         verify(examUserMapper).selectPageIdsWithRole(
                 any(), eq(0L), eq(200), eq(false), any(), any());
+    }
+
+    @Test
+    void page_appliesSchoolScopeForSchoolAdmin() {
+        loginAsSchoolAdmin(com.guizhou.survey.common.auth.PermissionCodes.ROSTER_VIEW);
+        SchoolScopeVO scope = schoolScope();
+        when(orgScopeService.schoolsForScope()).thenReturn(List.of(scope));
+        when(examUserMapper.countWithRoleScoped(any(), any(), anyList())).thenReturn(0L);
+
+        service.page(new ExamUserPageDTO());
+
+        verify(examUserMapper).countWithRoleScoped(any(), any(),
+                argThat(list -> list.size() == 1 && "测试小学".equals(list.get(0).getSchool())));
+        verify(examUserMapper, never()).countWithRole(any(), any());
+    }
+
+    @Test
+    void page_keepsAllScopeForNormalAdminThatIsNotSuperAdmin() {
+        UserContext.set(LoginUser.builder()
+                .userId(3L)
+                .username("normal_admin")
+                .role(Roles.ADMIN)
+                .dataScope(1)
+                .superAdmin(false)
+                .permissions(List.of(com.guizhou.survey.common.auth.PermissionCodes.ROSTER_VIEW))
+                .build());
+        when(examUserMapper.countWithRole(any(), any())).thenReturn(0L);
+
+        service.page(new ExamUserPageDTO());
+
+        verify(examUserMapper).countWithRole(any(), any());
+        verify(examUserMapper, never()).countWithRoleScoped(any(), any(), anyList());
+        verify(orgScopeService, never()).schoolsForScope();
+    }
+
+    @Test
+    void writeOperationsRejectOtherSchoolForSchoolAdmin() {
+        loginAsSchoolAdmin(com.guizhou.survey.common.auth.PermissionCodes.ROSTER_RESET);
+        when(orgScopeService.schoolsForScope()).thenReturn(List.of(schoolScope()));
+        ExamUser other = new ExamUser();
+        other.setId(9L);
+        other.setCity("贵阳市");
+        other.setCounty("南明区");
+        other.setSchoolName("其他小学");
+        when(examUserMapper.selectById(9L)).thenReturn(other);
+
+        assertThrows(BizException.class, () -> service.resetPassword(9L, "newpass123"));
+        verify(examUserMapper, never()).update(any(), any());
+    }
+
+    @Test
+    void globalSnapshotSyncRejectsSchoolAdmin() {
+        loginAsSchoolAdmin(com.guizhou.survey.common.auth.PermissionCodes.ROSTER_SYNC);
+
+        assertThrows(BizException.class, () -> service.syncLoginSnapshot(null, 100, false));
+        verify(examUserMapper, never()).selectList(any());
+    }
+
+    @Test
+    void importCannotTakeOverAccountFromAnotherSchool() {
+        loginAsSchoolAdmin(com.guizhou.survey.common.auth.PermissionCodes.ROSTER_IMPORT);
+        when(orgScopeService.schoolsForScope()).thenReturn(List.of(schoolScope()));
+        ExamRole role = role(3, "teacher_primary");
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role));
+        ExamUser existing = new ExamUser();
+        existing.setId(9L);
+        existing.setUsername("existing");
+        existing.setCity("贵阳市");
+        existing.setCounty("南明区");
+        existing.setSchoolName("其他小学");
+        when(examUserMapper.selectList(any())).thenReturn(List.of(existing));
+        ExamUserImportRowDTO row = new ExamUserImportRowDTO();
+        row.setLineNo(2);
+        row.setUsername("existing");
+        row.setRoleCode("teacher_primary");
+        row.setCity("贵阳市");
+        row.setCounty("云岩区");
+        row.setSchoolName("测试小学");
+        when(validator.validate(row)).thenReturn(Set.of());
+
+        var result = service.importUsers(List.of(row), false);
+
+        assertEquals(1, result.getFailed());
+        assertTrue(result.getErrors().get(0).getReason().contains("不属于授权学校"));
+        verify(examUserMapper, never()).updateById(any(ExamUser.class));
     }
 
     @Test
@@ -244,7 +428,7 @@ class ExamUserServiceImplTest {
         BizException ex = assertThrows(BizException.class, () -> service.resetPassword(999L, "newpass123"));
 
         assertTrue(ex.getMessage().contains("账号不存在"));
-        verify(examUserMapper).update(isNull(), any());
+        verify(examUserMapper, never()).update(any(), any());
         verify(sessionRevoker, never()).revokeExamineeSessions(any());
     }
 

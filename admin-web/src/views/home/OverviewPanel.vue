@@ -2,7 +2,11 @@
   <div v-loading="loading" class="dashboard">
     <!-- 问卷切换 + 刷新 -->
     <div class="panel-toolbar">
-      <el-select v-model="questionnaireId" size="small" class="dashboard__select" placeholder="选择问卷">
+      <span v-if="questionnaires.length === 1" class="dashboard__single-questionnaire">
+        {{ questionnaires[0].name }}
+      </span>
+      <el-select v-else v-model="questionnaireId" size="small" class="dashboard__select"
+        placeholder="选择问卷" :disabled="!questionnaires.length">
         <el-option
           v-for="item in questionnaires"
           :key="item.id"
@@ -19,14 +23,14 @@
     </div>
 
     <!-- 指标卡 -->
-    <div class="dashboard__stats">
+    <div v-if="questionnaires.length" class="dashboard__stats">
       <stat-card label="应填人数" :value="overview.total" unit="人" desc="该卷挂的角色下的启用账号" icon="el-icon-user" />
       <stat-card label="已提交" :value="overview.submitted" unit="份" desc="按人去重，一人多交只算一次" tone="success" icon="el-icon-document-checked" />
       <stat-card label="完成率" :value="overview.rate + '%'" desc="已提交 / 应填" tone="warning" icon="el-icon-pie-chart" />
       <stat-card label="多次提交" :value="overview.repeat" unit="人" desc="提交次数 ≥2 的人，取最新一次" tone="info" icon="el-icon-refresh-left" />
     </div>
 
-    <el-row :gutter="16">
+    <el-row v-if="questionnaires.length" :gutter="16">
       <el-col :span="8">
         <chart-panel title="整体完成率" desc="含未提交部分">
           <progress-ring :submitted="overview.submitted" :total="overview.total" :height="272" />
@@ -40,11 +44,11 @@
       </el-col>
     </el-row>
 
-    <chart-panel title="提交趋势" desc="按小时聚合，垂直陡升通常是统一组织填报">
+    <chart-panel v-if="questionnaires.length" title="提交趋势" desc="按小时聚合，垂直陡升通常是统一组织填报">
       <trend-line-chart :points="trend" :height="260" />
     </chart-panel>
 
-    <section-card title="辖区明细" desc="只展示已授权范围；管理员按市州展开，只读账号展示辖区学校">
+    <section-card v-if="questionnaires.length" title="辖区明细">
       <pro-table
         :data="regions"
         :total="regions.length"
@@ -76,6 +80,10 @@
         </el-table-column>
       </pro-table>
     </section-card>
+
+    <section-card v-if="questionnairesLoaded && !questionnaires.length" title="暂无可查看问卷">
+      <empty-state text="当前授权机构内没有已发布问卷及应填人员，请确认机构范围、答卷身份和问卷发布状态。" />
+    </section-card>
   </div>
 </template>
 
@@ -102,17 +110,17 @@ import ChartPanel from '@/components/chart/ChartPanel.vue'
 import ProgressRing from '@/components/chart/ProgressRing.vue'
 import RegionCompareChart from '@/components/chart/RegionCompareChart.vue'
 import TrendLineChart from '@/components/chart/TrendLineChart.vue'
-import { listQuestionnaires } from '@/api/question'
 import { getReportOverview, getReportRegion, getReportTrend } from '@/api/report'
 import { protectedDownload } from '@/utils/protectedDownload'
 import request from '@/utils/request'
 import { withReportRowKeys } from '@/utils/reportRows.mjs'
+import EmptyState from '@/components/base/EmptyState.vue'
 
 export default {
   name: 'OverviewPanel',
 
   components: {
-    SectionCard, ProTable,
+    SectionCard, ProTable, EmptyState,
     StatCard, ChartPanel, ProgressRing, RegionCompareChart, TrendLineChart
   },
 
@@ -122,6 +130,7 @@ export default {
       exporting: false,
       questionnaireId: null,
       questionnaires: [],
+      questionnairesLoaded: false,
 
       overview: { total: 0, submitted: 0, rate: 0, repeat: 0 },
       regions: [],
@@ -154,16 +163,23 @@ export default {
       } catch (error) { this.$message.error(error.message) } finally { this.exporting = false }
     },
     async loadQuestionnaires () {
+      this.questionnairesLoaded = false
       try {
-        const list = this.$store.getters.isAdmin ? await listQuestionnaires() : await request.get('/org/questionnaires')
-        // 只列已发布的：草稿卷没人能答，选中它只会看到一整屏 0
-        this.questionnaires = (list || []).filter((q) => q && q.status === 1)
+        const list = await request.get('/org/questionnaires')
+        this.questionnaires = (list || [])
+          .filter((q) => q && q.status === 1)
+          .sort((a, b) => (a.sortNo || 0) - (b.sortNo || 0))
       } catch (e) {
         this.questionnaires = []
+      } finally {
+        this.questionnairesLoaded = true
       }
       if (this.questionnaires.length) {
-        // 赋值会触发 watch → load，不用再手动调一次
-        this.questionnaireId = this.questionnaires[0].id
+        const stillVisible = this.questionnaires.some(item => item.id === this.questionnaireId)
+        if (!stillVisible) this.questionnaireId = this.questionnaires[0].id
+        else this.load()
+      } else {
+        this.questionnaireId = null
       }
     },
 
@@ -217,6 +233,19 @@ export default {
 
 .dashboard__select {
   width: 200px;
+}
+
+.dashboard__single-questionnaire {
+  min-width: 200px;
+  height: 32px;
+  line-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #dfe6ef;
+  border-radius: 4px;
+  background: #fff;
+  color: #303133;
+  font-size: 13px;
+  box-sizing: border-box;
 }
 
 .dashboard__hint {

@@ -2,6 +2,8 @@ package com.guizhou.survey.auth.service;
 
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
+import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
+import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
 
 import java.util.List;
@@ -34,10 +36,10 @@ public interface SysUserService {
      *
      * <p>登录名唯一性只能应用层挡 —— 库里的 {@code uk_username} 是规划，实际只有主键。
      *
-     * @param dto 登录名 / 初始密码 / 姓名 / 角色
-     * @return 新账号的 id
+     * @param dto 姓名 / 角色 / 机构；登录名和初始密码由服务端生成
+     * @return 新账号及一次性初始登录信息
      */
-    Long create(SysUserCreateRequestDTO dto);
+    SysUserCreateResultVO create(SysUserCreateRequestDTO dto);
 
     /**
      * 编辑后台账号：只改姓名与角色。角色变化时会吊销旧会话，强制按新权限重新登录。
@@ -67,4 +69,19 @@ public interface SysUserService {
      * @param rawPassword 新密码明文（长度由 DTO 的 Bean Validation 卡住）
      */
     void resetPassword(Long id, String rawPassword);
+
+    /**
+     * 批量删除后台账号。
+     *
+     * @param ids 待删除账号 ID
+     * @return 实际删除数量
+     */
+    int batchDelete(List<Long> ids);
+
+    /**
+     * 学校账号导出数据，不包含任何超级管理员账号。
+     *
+     * @return 学校后台账号列表
+     */
+    List<SchoolAccountExportRowVO> listSchoolAccountsForExport();
 }

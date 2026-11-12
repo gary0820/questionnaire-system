@@ -53,23 +53,22 @@ export default {
 }
 
 .q-scale__group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
   width: 100%;
+  font-size: 0;
+  margin: 0 -4px;
 }
 
 /* 等宽分段按钮：项数少时也不至于挤成一小撮 */
 .q-scale__item {
-  flex: 1 1 0;
+  display: inline-block;
+  vertical-align: top;
+  box-sizing: border-box;
+  width: calc(33.333% - 8px);
   min-width: 96px;
-  margin-right: 0;
-  margin-left: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  margin: 0 4px 8px;
   height: auto;
   padding: 10px 8px;
+  white-space: normal;
 }
 
 /* 量表不需要小圆点，靠边框和文字颜色表达选中 */
@@ -102,7 +101,7 @@ export default {
 /* 手机上两项一行，避免文字被压成竖排 */
 @media (max-width: 640px) {
   .q-scale__item {
-    flex: 1 1 40%;
+    width: calc(50% - 8px);
   }
 }
 </style>

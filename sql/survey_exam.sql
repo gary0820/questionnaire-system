@@ -59,5 +59,6 @@ CREATE TABLE answer (
   KEY idx_questionnaire_count (questionnaire_id),
   KEY idx_questionnaire_user (questionnaire_id, user_id),
   KEY idx_questionnaire_time (questionnaire_id, create_time),
+  KEY idx_questionnaire_user_time (questionnaire_id, user_id, create_time, id),
   KEY idx_user_questionnaire_time (user_id, questionnaire_id, create_time, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='答题数据（一人一卷可多次提交，每次提交一行，整卷答案以 JSON 存储）';

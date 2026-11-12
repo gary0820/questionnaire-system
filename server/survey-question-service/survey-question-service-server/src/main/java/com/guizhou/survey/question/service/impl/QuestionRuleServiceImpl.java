@@ -43,7 +43,7 @@ public class QuestionRuleServiceImpl implements QuestionRuleService {
 
     @Override
     public List<QuestionRuleVO> list(Integer questionnaireId) {
-        QuestionPermissions.requireManager();
+        QuestionPermissions.requireRuleView();
         if (questionnaireMapper.selectById(questionnaireId) == null) {
             throw new BizException(ResultCode.NOT_FOUND, "问卷不存在");
         }
@@ -53,7 +53,7 @@ public class QuestionRuleServiceImpl implements QuestionRuleService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public Integer create(QuestionRuleSaveRequestDTO request) {
-        QuestionPermissions.requireAdmin();
+        QuestionPermissions.requireRuleAdd();
         Question source = requireSource(request.getSourceQuestionId());
         Questionnaire questionnaire = lifecycle.lock(source.getQuestionnaireId());
         QuestionRule rule = fromRequest(request);
@@ -66,7 +66,7 @@ public class QuestionRuleServiceImpl implements QuestionRuleService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public void update(Integer id, QuestionRuleSaveRequestDTO request) {
-        QuestionPermissions.requireAdmin();
+        QuestionPermissions.requireRuleEdit();
         QuestionRule previous = requireRule(id);
         Question source = requireSource(previous.getSourceQuestionId());
         Questionnaire questionnaire = lifecycle.lock(source.getQuestionnaireId());
@@ -85,7 +85,7 @@ public class QuestionRuleServiceImpl implements QuestionRuleService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public void delete(Integer id) {
-        QuestionPermissions.requireAdmin();
+        QuestionPermissions.requireRuleRemove();
         QuestionRule rule = requireRule(id);
         Question source = requireSource(rule.getSourceQuestionId());
         Questionnaire questionnaire = lifecycle.lock(source.getQuestionnaireId());

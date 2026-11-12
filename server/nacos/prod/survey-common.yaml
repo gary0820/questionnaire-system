@@ -15,8 +15,8 @@ spring:
     redis:
       host: ${REDIS_HOST}
       port: ${REDIS_PORT:6379}
-      # Redis 6+ ACL 用户名；阿里云实例默认账号即实例 ID，留空 = default 用户（只校验密码）
-      username: ${REDIS_USERNAME:}
+      # Redis 6+ ACL 用户名；阿里云实例默认账号即实例 ID
+      username: ${REDIS_USERNAME:r-2vc7clsv3yij4btljd}
       password: ${REDIS_PASSWORD}
       # 集群版只有 db0
       database: 0

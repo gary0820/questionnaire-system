@@ -21,6 +21,8 @@
         <p class="hero-sub">{{ heroSub }}</p>
       </div>
 
+      <browser-warning></browser-warning>
+
       <!-- 页面自己的内容（卡片、表单等）从这里注入 -->
       <slot></slot>
     </div>
@@ -28,6 +30,8 @@
 </template>
 
 <script>
+import BrowserWarning from '@/components/BrowserWarning.vue'
+
 /**
  * 考生端的统一页面外壳：渐变背景 + 漂浮光斑 + 毛玻璃顶栏 + hero 区。
  *
@@ -39,6 +43,8 @@
  */
 export default {
   name: 'ExamLayout',
+
+  components: { BrowserWarning },
 
   props: {
     /** hero 区的 Element 图标类名，如 el-icon-edit-outline */
@@ -209,6 +215,29 @@ export default {
   margin: 0;
   font-size: 14px;
   color: #7d8ba1;
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    height: auto;
+    min-height: 60px;
+    padding: 8px 12px;
+  }
+  .brand {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.35;
+  }
+  .right {
+    flex: none;
+    margin-left: 8px;
+  }
+  .identity {
+    display: none;
+  }
+  .logout {
+    white-space: nowrap;
+  }
 }
 
 /* 页面注入的卡片共用这一套材质；具体内容样式归各页面。

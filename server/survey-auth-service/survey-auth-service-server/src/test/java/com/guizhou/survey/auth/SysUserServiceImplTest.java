@@ -5,13 +5,18 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
 import com.guizhou.survey.auth.entity.SysUser;
+import com.guizhou.survey.auth.entity.SysRole;
+import com.guizhou.survey.auth.entity.SysOrg;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.support.SessionRevoker;
+import com.guizhou.survey.auth.support.AdminAccountCredentialService;
 import com.guizhou.survey.auth.service.impl.SysUserServiceImpl;
+import com.guizhou.survey.auth.service.RbacService;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
+import com.guizhou.survey.common.auth.PermissionCodes;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -53,7 +58,11 @@ class SysUserServiceImplTest {
     @Mock
     private com.guizhou.survey.auth.service.OrgScopeService orgScopeService;
     @Mock
-    private com.guizhou.survey.auth.mapper.SysOrgMapper orgMapper;
+    private com.guizhou.survey.auth.service.OrgCatalogService orgCatalog;
+    @Mock
+    private RbacService rbacService;
+    @Mock
+    private AdminAccountCredentialService credentialService;
     @Spy
     private com.guizhou.survey.auth.support.InitialPasswordPolicy initialPasswordPolicy =
             new com.guizhou.survey.auth.support.InitialPasswordPolicy();
@@ -69,7 +78,10 @@ class SysUserServiceImplTest {
 
     @BeforeEach
     void loginAsAdmin() {
-        UserContext.set(LoginUser.builder().userId(1L).username("admin").role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().userId(1L).username("admin").role(Roles.ADMIN)
+                .superAdmin(true).permissions(java.util.List.of(PermissionCodes.ALL)).build());
+        org.mockito.Mockito.lenient().when(rbacService.requireEnabledRole(any()))
+                .thenAnswer(call -> role((Long) call.getArgument(0), 4));
     }
 
     @AfterEach
@@ -79,48 +91,54 @@ class SysUserServiceImplTest {
 
     private static SysUserCreateRequestDTO createDto() {
         SysUserCreateRequestDTO dto = new SysUserCreateRequestDTO();
-        dto.setUsername("viewer01");
-        dto.setPassword("plain123");
         dto.setRealName("李督导");
-        dto.setRole(Roles.VIEWER);
+        dto.setRoleId(2L);
+        dto.setOrgId(10L);
         return dto;
     }
 
     @Test
     void create_rejectsNonAdmin() {
         // viewer 若能建账号，等于可以给自己造一个 admin —— 提权不需要任何漏洞利用
-        UserContext.set(LoginUser.builder().userId(2L).role(Roles.VIEWER).build());
+        UserContext.set(LoginUser.builder().userId(2L).role(Roles.ADMIN).build());
 
         BizException ex = assertThrows(BizException.class, () -> service.create(createDto()));
 
-        assertTrue(ex.getMessage().contains("只读账号"));
+        assertTrue(ex.getMessage().contains("未授权"));
         verify(sysUserMapper, never()).insert(any(SysUser.class));
     }
 
     @Test
-    void create_rejectsDuplicateUsername() {
-        when(sysUserMapper.selectCount(any())).thenReturn(1L);
+    void create_rejectsSuperAdminRole() {
+        SysRole superAdmin = role(1L, 1);
+        superAdmin.setSuperAdmin(1);
+        when(rbacService.requireEnabledRole(2L)).thenReturn(superAdmin);
 
         BizException ex = assertThrows(BizException.class, () -> service.create(createDto()));
 
-        assertTrue(ex.getMessage().contains("登录名已存在"));
+        assertTrue(ex.getMessage().contains("不能通过账号新增创建超级管理员"));
         verify(sysUserMapper, never()).insert(any(SysUser.class));
     }
 
     @Test
-    void create_encryptsPasswordBeforeInsert() {
+    void create_usesGeneratedUsernameAndDefaultPassword() {
         // sys_user 的密码列是 BCrypt 密文，与 exam_user 的懒加密不同，必须入库前加密
         when(sysUserMapper.selectCount(any())).thenReturn(0L);
-        when(passwordEncoder.encode("plain123")).thenReturn("$2a$10$fakehashfakehashfakehashfakehashfakehashfakehashfak");
+        when(credentialService.generateUnique()).thenReturn(
+                new AdminAccountCredentialService.GeneratedCredential("ab12cd34ef", "Aa123456"));
+        when(passwordEncoder.encode("Aa123456")).thenReturn(
+                "$2a$10$fakehashfakehashfakehashfakehashfakehashfakehashfak");
 
         service.create(createDto());
 
         ArgumentCaptor<SysUser> captor = ArgumentCaptor.forClass(SysUser.class);
         verify(sysUserMapper).insert(captor.capture());
         SysUser saved = captor.getValue();
-        assertNotEquals("plain123", saved.getPassword());
+        assertEquals("ab12cd34ef", saved.getUsername());
+        assertNotEquals("Aa123456", saved.getPassword());
         assertTrue(saved.getPassword().startsWith("$2a$"));
-        assertEquals(Roles.VIEWER, saved.getRole());
+        assertEquals(Roles.ADMIN, saved.getRole());
+        assertEquals(2L, saved.getRoleId());
         // 新账号默认启用
         assertEquals(1, saved.getStatus());
         assertEquals(0, saved.getMustChangePassword());
@@ -159,11 +177,14 @@ class SysUserServiceImplTest {
         SysUser existing = new SysUser();
         existing.setId(2L);
         existing.setRole(Roles.ADMIN);
+        existing.setRoleId(2L);
         when(sysUserMapper.selectById(2L)).thenReturn(existing);
         when(sysUserMapper.update(isNull(), any())).thenReturn(1);
         SysUserUpdateRequestDTO dto = new SysUserUpdateRequestDTO();
         dto.setRealName("只读账号");
-        dto.setRole(Roles.VIEWER);
+        dto.setRoleId(3L);
+        dto.setOrgId(10L);
+        when(rbacService.requireEnabledRole(3L)).thenReturn(role(3L, 4));
 
         service.update(2L, dto);
 
@@ -184,9 +205,9 @@ class SysUserServiceImplTest {
     void createRejectsOccupiedOrgBeforeWriting() {
         SysUserCreateRequestDTO dto = createDto();
         dto.setOrgId(10L);
-        when(sysUserMapper.selectCount(any())).thenReturn(0L, 1L);
+        when(sysUserMapper.selectCount(any())).thenReturn(1L);
         BizException ex = assertThrows(BizException.class, () -> service.create(dto));
-        assertTrue(ex.getMessage().contains("该机构已分配账号"));
+        assertTrue(ex.getMessage().contains("该机构已分配相同角色账号"));
         verify(sysUserMapper, never()).insert(any(SysUser.class));
     }
 
@@ -195,7 +216,7 @@ class SysUserServiceImplTest {
         stubViewer(10L);
         when(sysUserMapper.selectCount(any())).thenReturn(1L);
         BizException ex = assertThrows(BizException.class, () -> service.update(2L, viewerUpdate(20L)));
-        assertTrue(ex.getMessage().contains("该机构已分配账号"));
+        assertTrue(ex.getMessage().contains("该机构已分配相同角色账号"));
         verify(sysUserMapper, never()).update(isNull(), any());
         verify(sessionRevoker, never()).revokeAdminSessions(any());
     }
@@ -205,7 +226,7 @@ class SysUserServiceImplTest {
         stubViewer(10L);
         when(sysUserMapper.update(isNull(), any())).thenThrow(new DuplicateKeyException("uk_sys_user_org_id"));
         BizException ex = assertThrows(BizException.class, () -> service.update(2L, viewerUpdate(20L)));
-        assertTrue(ex.getMessage().contains("该机构已分配账号"));
+        assertTrue(ex.getMessage().contains("该机构已分配相同角色账号"));
         verify(sessionRevoker, never()).revokeAdminSessions(any());
     }
 
@@ -232,10 +253,80 @@ class SysUserServiceImplTest {
         verify(sessionRevoker).revokeAdminSessions(2L);
     }
 
+    @Test
+    void batchDeleteRejectsCurrentAndSuperAdminAccounts() {
+        BizException current = assertThrows(BizException.class,
+                () -> service.batchDelete(java.util.List.of(1L)));
+        assertTrue(current.getMessage().contains("当前登录账号"));
+
+        SysUser superAdmin = new SysUser();
+        superAdmin.setId(2L);
+        superAdmin.setRoleId(1L);
+        when(sysUserMapper.selectList(any())).thenReturn(java.util.List.of(superAdmin));
+        SysRole role = role(1L, 1);
+        role.setSuperAdmin(1);
+        when(rbacService.findRole(1L)).thenReturn(role);
+
+        BizException protectedAccount = assertThrows(BizException.class,
+                () -> service.batchDelete(java.util.List.of(2L)));
+        assertTrue(protectedAccount.getMessage().contains("超级管理员"));
+        verify(sysUserMapper, never()).deleteBatchIds(any());
+    }
+
+    @Test
+    void batchDeleteRemovesRegularAccountsAndRevokesSessions() {
+        SysUser user = new SysUser();
+        user.setId(2L);
+        user.setRoleId(2L);
+        when(sysUserMapper.selectList(any())).thenReturn(java.util.List.of(user));
+        when(rbacService.findRole(2L)).thenReturn(role(2L, 3));
+        when(sysUserMapper.deleteBatchIds(any())).thenReturn(1);
+
+        assertEquals(1, service.batchDelete(java.util.List.of(2L)));
+
+        verify(sysUserMapper).deleteBatchIds(any());
+        verify(sessionRevoker).revokeAdminSessions(2L);
+    }
+
+    @Test
+    void schoolAccountExportExcludesSuperAdministrator() {
+        SysOrg province = organization(1L, null, "province", "贵州省");
+        SysOrg city = organization(2L, 1L, "city", "贵阳市");
+        SysOrg county = organization(3L, 2L, "county", "云岩区");
+        SysOrg school = organization(4L, 3L, "school", "学校A");
+        when(orgCatalog.listAll()).thenReturn(java.util.List.of(province, city, county, school));
+        SysUser schoolUser = new SysUser();
+        schoolUser.setId(2L);
+        schoolUser.setOrgId(4L);
+        schoolUser.setRoleId(3L);
+        schoolUser.setUsername("ab12cd34ef");
+        schoolUser.setStatus(1);
+        SysUser admin = new SysUser();
+        admin.setId(1L);
+        admin.setRoleId(1L);
+        admin.setOrgId(4L);
+        admin.setUsername("admin");
+        when(sysUserMapper.selectList(any())).thenReturn(java.util.List.of(schoolUser, admin));
+        SysRole schoolRole = role(3L, 3);
+        schoolRole.setRoleKey("school_admin");
+        schoolRole.setRoleName("学校管理员");
+        when(rbacService.findRole(3L)).thenReturn(schoolRole);
+        SysRole superRole = role(1L, 1);
+        superRole.setSuperAdmin(1);
+        when(rbacService.findRole(1L)).thenReturn(superRole);
+
+        var rows = service.listSchoolAccountsForExport();
+
+        assertEquals(1, rows.size());
+        assertEquals("ab12cd34ef", rows.getFirst().getUsername());
+        assertEquals(AdminAccountCredentialService.DEFAULT_PASSWORD, rows.getFirst().getDefaultPassword());
+    }
+
     private void stubViewer(Long orgId) {
         SysUser existing = new SysUser();
         existing.setId(2L);
-        existing.setRole(Roles.VIEWER);
+        existing.setRole(Roles.ADMIN);
+        existing.setRoleId(2L);
         existing.setOrgId(orgId);
         when(sysUserMapper.selectById(2L)).thenReturn(existing);
     }
@@ -243,8 +334,31 @@ class SysUserServiceImplTest {
     private SysUserUpdateRequestDTO viewerUpdate(Long orgId) {
         SysUserUpdateRequestDTO dto = new SysUserUpdateRequestDTO();
         dto.setRealName("只读账号");
-        dto.setRole(Roles.VIEWER);
+        dto.setRoleId(2L);
         dto.setOrgId(orgId);
         return dto;
+    }
+
+    private SysRole role(Long id, int dataScope) {
+        SysRole role = new SysRole();
+        role.setId(id);
+        role.setRoleKey("role_" + id);
+        role.setRoleName("角色" + id);
+        role.setDataScope(dataScope);
+        role.setStatus(1);
+        role.setSuperAdmin(0);
+        return role;
+    }
+
+    private SysOrg organization(Long id, Long parentId, String type, String name) {
+        SysOrg org = new SysOrg();
+        org.setId(id);
+        org.setParentId(parentId);
+        org.setType(type);
+        org.setName(name);
+        org.setCode(type + ":" + id);
+        org.setStatus(1);
+        org.setSortNo(0);
+        return org;
     }
 }

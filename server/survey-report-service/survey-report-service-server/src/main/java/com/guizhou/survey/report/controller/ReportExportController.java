@@ -1,6 +1,8 @@
 package com.guizhou.survey.report.controller;
 
 import com.guizhou.survey.common.auth.AdminPermissions;
+import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.common.util.CsvUtils;
 import com.guizhou.survey.report.service.ReportStatService;
 import jakarta.validation.constraints.Positive;
@@ -17,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 public class ReportExportController {
     private final ReportStatService service;
     @GetMapping("/api/report/export")
+    @RequirePermission(PermissionCodes.REPORT_EXPORT)
     public ResponseEntity<byte[]> export(@RequestParam("questionnaireId") @Positive Integer questionnaireId) {
         AdminPermissions.require(AdminPermissions.REPORT_EXPORT);
         StringBuilder csv = new StringBuilder("\uFEFF机构ID,市州,区县,学校,机构,应填人数,已提交人数,完成率\r\n");

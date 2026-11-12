@@ -21,12 +21,10 @@
         background-color="#2b3a4a"
         text-color="#c3ccd8"
         active-text-color="#ffffff"
+        :default-openeds="openedGroups"
         router
       >
-        <el-menu-item v-for="m in menus" :key="m.path" :index="m.path">
-          <i :class="m.icon"></i>
-          <span slot="title">{{ m.title }}</span>
-        </el-menu-item>
+        <sidebar-menu-item v-for="m in menus" :key="m.id" :item="m" />
       </el-menu>
     </el-aside>
 
@@ -77,8 +75,13 @@
 </template>
 
 <script>
+import SidebarMenuItem from './SidebarMenuItem.vue'
+import { buildSidebarMenus } from '@/utils/menuRoutes.mjs'
+
 export default {
   name: 'LayoutView',
+
+  components: { SidebarMenuItem },
 
   data() {
     return {
@@ -89,32 +92,14 @@ export default {
 
   computed: {
     /**
-     * 从路由表生成菜单 —— 只维护一份数据。
-     *
-     * 为什么不另写一个 menu 数组：菜单和路由写两份，加页面时必然有人只改一边，
-     * 结果是「菜单点进去 404」或「页面能访问但菜单上看不见」。
-     * 让菜单直接长在路由表上，物理上不可能不同步。
-     *
-     * 约定：子路由的 meta.title 有值才进菜单；meta.hidden 为 true 的（比如详情页）不进；
-     * meta.roles 不包含当前身份的不进（viewer 看不到「问卷管理」等制作类菜单）。
+     * 菜单来自后端角色授权；前端不维护第二份角色到菜单的映射。
      */
     menus() {
-      const root = this.$router.options.routes.find(r => r.path === '/' && r.children)
-      if (!root) {
-        return []
-      }
-      const prefix = root.path === '/' ? '' : root.path
-      return root.children
-        .filter(c => c.meta && c.meta.title && !c.meta.hidden)
-        // 这里和路由守卫用的是同一个判断（store.getters.canAccess），
-        // 所以永远不会出现「菜单里有、点进去被踢」的错位。
-        .filter(c => this.$store.getters.canAccess(c.meta))
-        .map(c => ({
-          // 子路由 path 为空串表示「父路径本身」，拼出来就是 '/'
-          path: prefix + '/' + (c.path || ''),
-          title: c.meta.title,
-          icon: c.meta.icon || 'el-icon-menu'
-        }))
+      return buildSidebarMenus(this.$store.state.user ? this.$store.state.user.menus : [])
+    },
+
+    openedGroups() {
+      return this.menus.filter(item => item.children && item.children.length).map(item => item.index)
     },
 
     // 顶栏显示的名字与身份描述都来自 store 的 getter，组件里不重复算
@@ -197,6 +182,10 @@ export default {
   background: #35485c !important;
 }
 
+.aside >>> .el-submenu__title:hover {
+  background: #35485c !important;
+}
+
 .aside >>> .el-menu-item.is-active {
   background: #c0392b !important;
 }
@@ -250,5 +239,44 @@ export default {
   background: #f0f2f5;
   padding: 20px;
   overflow-y: auto;
+}
+
+@media (max-width: 700px) {
+  .aside {
+    width: 64px !important;
+  }
+  .logo {
+    justify-content: center;
+    padding: 0;
+  }
+  .logo-text,
+  .aside >>> .el-menu-item span,
+  .aside >>> .el-submenu__title span {
+    display: none;
+  }
+  .aside >>> .el-menu-item {
+    padding: 0 20px !important;
+  }
+  .aside >>> .el-submenu__title {
+    padding: 0 20px !important;
+  }
+  .header {
+    padding: 0 10px;
+  }
+  .header-left .el-breadcrumb,
+  .scope-tag {
+    display: none;
+  }
+  .collapse-btn {
+    margin-right: 8px;
+  }
+  .user {
+    max-width: 150px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .main {
+    padding: 12px;
+  }
 }
 </style>

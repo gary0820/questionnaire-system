@@ -21,6 +21,8 @@ import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.AuthHeaders;
+import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.common.feign.SentinelFallbacks;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Hidden;
@@ -196,6 +198,7 @@ public class ExamUserController {
             description = "按市/区县/角色筛选 + 账号姓名前缀搜索；五个条件全是可选的，不传 = 不限")
     @SentinelResource(value = "userPage", blockHandler = "blockPage")
     @GetMapping("/api/user/page")
+    @RequirePermission(PermissionCodes.ROSTER_VIEW)
     public Result<ExamUserPageVO> page(ExamUserPageDTO dto) {
         return Result.ok(examUserService.page(dto));
     }
@@ -205,6 +208,7 @@ public class ExamUserController {
                     + "密码留空默认 123456，明文入库、首次登录后自动升级 BCrypt")
     @SentinelResource(value = "userCreate", blockHandler = "blockCreate")
     @PostMapping("/api/user")
+    @RequirePermission(PermissionCodes.ROSTER_ADD)
     public Result<Long> create(@Valid @RequestBody ExamUserSaveDTO dto) {
         return Result.ok(examUserService.create(dto));
     }
@@ -219,6 +223,7 @@ public class ExamUserController {
                     + "密码与状态不在此接口（分别走重置密码、启停接口）")
     @SentinelResource(value = "userUpdate", blockHandler = "blockUpdate")
     @PutMapping("/api/user/{id}")
+    @RequirePermission(PermissionCodes.ROSTER_EDIT)
     public Result<Void> update(@PathVariable("id") Long id, @Valid @RequestBody ExamUserSaveDTO dto) {
         examUserService.update(id, dto);
         return Result.ok();
@@ -231,6 +236,7 @@ public class ExamUserController {
             description = "status=1 启用 / 0 停用。停用后不能登录，已提交答卷保留（软删，不做物理删除）")
     @SentinelResource(value = "userUpdateStatus", blockHandler = "blockUpdateStatus")
     @PutMapping("/api/user/{id}/status")
+    @RequirePermission(PermissionCodes.ROSTER_STATUS)
     public Result<Void> updateStatus(@PathVariable("id") Long id,
                                      @RequestParam("status") Integer status) {
         examUserService.updateStatus(id, status);
@@ -248,6 +254,7 @@ public class ExamUserController {
             description = "管理员直接设新密码，不需要旧密码；明文入库，该账号首次登录成功后自动升级为 BCrypt")
     @SentinelResource(value = "userResetPassword", blockHandler = "blockResetPassword")
     @PutMapping("/api/user/{id}/password")
+    @RequirePermission(PermissionCodes.ROSTER_RESET)
     public Result<Void> resetPassword(@PathVariable("id") Long id,
                                       @Valid @RequestBody ExamUserPasswordRequestDTO dto) {
         examUserService.resetPassword(id, dto.getPassword());
@@ -267,6 +274,7 @@ public class ExamUserController {
                     + "skipExisting=true 时已存在账号直接跳过，仅断点续传重试用")
     @SentinelResource(value = "userImport", blockHandler = "blockImport")
     @PostMapping("/api/user/import")
+    @RequirePermission(PermissionCodes.ROSTER_IMPORT)
     public Result<ExamUserImportResultVO> importUsers(
             @RequestBody List<ExamUserImportRowDTO> rows,
             @RequestParam(value = "skipExisting", required = false, defaultValue = "false") boolean skipExisting) {
@@ -285,6 +293,7 @@ public class ExamUserController {
             description = "按批推进：第一批 reset=true 清空重建，之后带上一批返回的 nextAfterId 继续，直到 done=true")
     @SentinelResource(value = "userSyncLoginSnapshot", blockHandler = "blockSyncLoginSnapshot")
     @PostMapping("/api/user/sync-login-snapshot")
+    @RequirePermission(PermissionCodes.ROSTER_SYNC)
     public Result<LoginSyncBatchVO> syncLoginSnapshot(
             @RequestParam(value = "afterId", required = false) Long afterId,
             @RequestParam(value = "limit", required = false) Integer limit,

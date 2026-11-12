@@ -54,7 +54,8 @@ class ExamRoleServiceImplTest {
 
     @BeforeEach
     void loginAsAdmin() {
-        UserContext.set(LoginUser.builder().userId(1L).role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().userId(1L).role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
     }
 
     @AfterEach
@@ -126,12 +127,12 @@ class ExamRoleServiceImplTest {
 
     @Test
     void create_rejectsViewer() {
-        UserContext.set(LoginUser.builder().userId(2L).role(Roles.VIEWER).build());
+        UserContext.set(LoginUser.builder().userId(2L).role(Roles.ADMIN).build());
 
         BizException ex = assertThrows(BizException.class,
                 () -> service.create(dto("student_primary", "小学学生", 10, 1)));
 
-        assertTrue(ex.getMessage().contains("只读账号"));
+        assertTrue(ex.getMessage().contains("未授权"));
         verify(examRoleMapper, never()).insert(any(ExamRole.class));
     }
 }

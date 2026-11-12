@@ -42,6 +42,8 @@ public class SysUser {
 
     /** admin / viewer */
     private String role;
+    /** 动态角色；权限与数据范围的唯一来源。 */
+    private Long roleId;
 
     /** 1 启用 / 0 停用 */
     private Integer status;

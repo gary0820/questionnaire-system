@@ -3,7 +3,6 @@
     <div slot="header" class="section-card__head">
       <div class="section-card__titles">
         <span class="section-card__title">{{ title }}</span>
-        <span v-if="desc" class="section-card__desc">{{ desc }}</span>
       </div>
       <div v-if="$slots.extra" class="section-card__extra">
         <slot name="extra"></slot>
@@ -26,8 +25,7 @@ export default {
   name: 'SectionCard',
 
   props: {
-    title: { type: String, required: true },
-    desc: { type: String, default: '' }
+    title: { type: String, required: true }
   }
 }
 </script>
@@ -56,14 +54,6 @@ export default {
   font-size: 15px;
   font-weight: 600;
   color: #303133;
-}
-
-.section-card__desc {
-  font-size: 12px;
-  color: #909399;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .section-card__extra {

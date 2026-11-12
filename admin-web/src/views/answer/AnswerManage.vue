@@ -42,6 +42,7 @@
         <div class="query-page__toolbar">
           <span class="query-page__count">共 {{ total }} 条记录</span>
           <el-button
+            v-permission="'survey:answer:export'"
             size="small"
             icon="el-icon-download"
             :loading="exporting"
@@ -71,7 +72,7 @@
       </el-table-column>
       <el-table-column label="操作" width="100" align="center">
         <template #default="{ row }">
-          <el-button type="text" size="mini" @click="openDetail(row)">查看答卷</el-button>
+          <el-button v-permission="'survey:answer:detail'" type="text" size="mini" @click="openDetail(row)">查看答卷</el-button>
         </template>
       </el-table-column>
     </pro-table>

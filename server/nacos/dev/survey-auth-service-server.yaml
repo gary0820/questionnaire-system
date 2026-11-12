@@ -47,6 +47,11 @@ survey:
   inner:
     caller: auth
 
+  account-allocation:
+    # AES-256-GCM 初始凭据密钥，32 字节随机值的 Base64。
+    # 轮换后，旧批次凭据将无法下载；需要立即生成新凭据时先更新此值并重启 auth。
+    key: ${SURVEY_ALLOCATION_KEY:c7ugc0TU4csk9YkfNyuE6WGqtac5Xb+96zq2xukFAOw=}
+
   jwt:
     # RS256 签发私钥：PEM 文本的 base64 单行，auth 独占，网关只配对应公钥。
     # 生成命令见 survey-gateway-service.yaml 的注释（同一次 openssl genpkey 产出）。

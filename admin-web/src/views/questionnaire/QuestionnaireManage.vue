@@ -2,7 +2,7 @@
   <div class="qn-manage">
     <page-header title="问卷管理">
       <template #actions>
-        <el-button size="small" type="primary" icon="el-icon-plus" :disabled="busy" @click="openCreate">新增问卷</el-button>
+        <el-button v-permission="'survey:questionnaire:add'" size="small" type="primary" icon="el-icon-plus" :disabled="busy" @click="openCreate">新增问卷</el-button>
         <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="loadData">刷新</el-button>
       </template>
     </page-header>
@@ -14,7 +14,7 @@
       <el-table-column prop="id" label="ID" width="70" />
       <el-table-column prop="name" label="问卷名称" min-width="220" show-overflow-tooltip />
       <el-table-column prop="qnCount" label="题目数" width="90" align="center">
-        <template #default="{ row }"><router-link :to="'/question?questionnaireId=' + row.id">{{ row.qnCount }}</router-link></template>
+        <template #default="{ row }"><router-link v-permission="'survey:question:view'" :to="'/question?questionnaireId=' + row.id">{{ row.qnCount }}</router-link></template>
       </el-table-column>
       <el-table-column label="提交次数" width="110" align="center">
         <template #default="{ row }">{{ row.allowMultiple === 1 ? '允许多次' : '仅一次' }}</template>
@@ -28,10 +28,10 @@
       </el-table-column>
       <el-table-column label="操作" width="250" align="center">
         <template #default="{ row }">
-          <el-button type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>
-          <el-button type="text" size="mini" :disabled="busy" :loading="busyId === row.id && busyAction === 'publish'" @click="publish(row)">{{ row.status === 1 ? '重新发布' : '发布' }}</el-button>
-          <router-link :to="'/rule?questionnaireId=' + row.id" class="qn-manage__link">规则</router-link>
-          <confirm-button text="删除" :disabled="busy" :loading="busyId === row.id && busyAction === 'delete'"
+          <el-button v-permission="'survey:questionnaire:edit'" type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>
+          <el-button v-permission="'survey:questionnaire:publish'" type="text" size="mini" :disabled="busy" :loading="busyId === row.id && busyAction === 'publish'" @click="publish(row)">{{ row.status === 1 ? '重新发布' : '发布' }}</el-button>
+          <router-link v-permission="'survey:rule:view'" :to="'/rule?questionnaireId=' + row.id" class="qn-manage__link">规则</router-link>
+          <confirm-button v-permission="'survey:questionnaire:remove'" text="删除" :disabled="busy" :loading="busyId === row.id && busyAction === 'delete'"
                           message="将不可恢复地物理删除问卷、所有题目和关联规则；历史答案/角色映射不删除，但可能无法回显原题。确定删除？"
                           @confirm="remove(row)" />
         </template>

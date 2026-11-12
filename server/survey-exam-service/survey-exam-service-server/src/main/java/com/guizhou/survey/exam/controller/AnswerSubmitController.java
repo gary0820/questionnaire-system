@@ -1,15 +1,8 @@
 package com.guizhou.survey.exam.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
-import com.guizhou.survey.common.api.ResultCode;
-import com.guizhou.survey.common.auth.LoginUser;
-import com.guizhou.survey.common.auth.Roles;
-import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerSubmitRequestDTO;
-import com.guizhou.survey.exam.mq.AnswerSubmitMessage;
-import com.guizhou.survey.exam.mq.AnswerSubmitProducer;
+import com.guizhou.survey.exam.service.AnswerSubmitService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -29,8 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "交卷", description = "答卷者提交整卷答案，投递 MQ 异步落库")
 public class AnswerSubmitController {
 
-    private final AnswerSubmitProducer answerSubmitProducer;
-    private final ObjectMapper objectMapper;
+    private final AnswerSubmitService answerSubmitService;
 
     /**
      * 提交整卷答案。问卷取登录时选定的那套卷；接口立即返回，不保证落库完成。
@@ -42,16 +34,7 @@ public class AnswerSubmitController {
     @Operation(summary = "提交答卷",
             description = "仅答卷者且必须先选卷；提交即受理，答案经 MQ 异步落库")
     public Result<Void> submit(@Valid @RequestBody AnswerSubmitRequestDTO request) {
-        LoginUser user = UserContext.require();
-        if (!Roles.EXAMINEE.equals(user.getRole())) {
-            throw new BizException(ResultCode.FORBIDDEN, "仅答卷账号可以提交答卷");
-        }
-        if (user.getQuestionnaireId() == null) {
-            throw new BizException(ResultCode.BIZ_ERROR, "请先选择问卷");
-        }
-        AnswerSubmitMessage message = new AnswerSubmitMessage(user.getUserId(), user.getQuestionnaireId(),
-                objectMapper.valueToTree(request.getAnswers()).toString());
-        answerSubmitProducer.send(message);
+        answerSubmitService.submit(request);
         return Result.ok();
     }
 }

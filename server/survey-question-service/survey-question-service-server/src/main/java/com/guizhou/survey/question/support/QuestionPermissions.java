@@ -3,6 +3,8 @@ package com.guizhou.survey.question.support;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.LoginUser;
+import com.guizhou.survey.common.auth.PermissionChecker;
+import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 
@@ -13,17 +15,55 @@ public final class QuestionPermissions {
 
     /** 读取管理数据只允许后台身份。 */
     public static void requireManager() {
-        String role = UserContext.require().getRole();
-        if (!Roles.ADMIN.equals(role) && !Roles.VIEWER.equals(role)) {
-            throw new BizException(ResultCode.FORBIDDEN, "仅后台账号可查询题库");
-        }
+        PermissionChecker.require(PermissionCodes.QUESTION_VIEW);
     }
 
-    /** 管理员专属操作：题库写入及全量问卷列表。 */
-    public static void requireAdmin() {
-        if (!Roles.ADMIN.equals(UserContext.require().getRole())) {
-            throw new BizException(ResultCode.FORBIDDEN, "仅管理员可执行此操作");
-        }
+    public static void requireQuestionAdd() {
+        PermissionChecker.require(PermissionCodes.QUESTION_ADD);
+    }
+
+    public static void requireQuestionEdit() {
+        PermissionChecker.require(PermissionCodes.QUESTION_EDIT);
+    }
+
+    public static void requireQuestionRemove() {
+        PermissionChecker.require(PermissionCodes.QUESTION_REMOVE);
+    }
+
+    public static void requireRuleAdd() {
+        PermissionChecker.require(PermissionCodes.RULE_ADD);
+    }
+
+    public static void requireRuleView() {
+        PermissionChecker.require(PermissionCodes.RULE_VIEW);
+    }
+
+    public static void requireRuleEdit() {
+        PermissionChecker.require(PermissionCodes.RULE_EDIT);
+    }
+
+    public static void requireRuleRemove() {
+        PermissionChecker.require(PermissionCodes.RULE_REMOVE);
+    }
+
+    public static void requireView() {
+        PermissionChecker.require(PermissionCodes.QUESTIONNAIRE_VIEW);
+    }
+
+    public static void requireQuestionnaireAdd() {
+        PermissionChecker.require(PermissionCodes.QUESTIONNAIRE_ADD);
+    }
+
+    public static void requireQuestionnaireEdit() {
+        PermissionChecker.require(PermissionCodes.QUESTIONNAIRE_EDIT);
+    }
+
+    public static void requireQuestionnaireRemove() {
+        PermissionChecker.require(PermissionCodes.QUESTIONNAIRE_REMOVE);
+    }
+
+    public static void requirePublish() {
+        PermissionChecker.require(PermissionCodes.QUESTIONNAIRE_PUBLISH);
     }
 
     /** 学生取题以可信会话中auth校验并写入的选卷结果为准，不能只相信查询参数。 */

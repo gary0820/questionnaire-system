@@ -64,7 +64,8 @@ class AdminAnswerServiceImplTest {
                         new SyncTaskExecutor()),
                 realtimeAnswerCountService, profileAnswerCountService,
                 questionClient, new ObjectMapper());
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
     }
 
     @AfterEach

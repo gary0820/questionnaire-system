@@ -69,7 +69,7 @@ public class QuestionnairePaperServiceImpl implements QuestionnairePaperService 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void publish(Integer id) {
-        QuestionPermissions.requireAdmin();
+        QuestionPermissions.requirePublish();
         Questionnaire questionnaire = lifecycle.lock(id);
         QuestionnairePaperDTO paper = materialize(questionnaire);
         validator.validatePaper(paper);

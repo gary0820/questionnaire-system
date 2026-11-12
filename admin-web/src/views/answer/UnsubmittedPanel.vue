@@ -37,6 +37,7 @@
         <div class="unsubmitted__toolbar">
           <span class="unsubmitted__count">{{ totalText }}</span>
           <el-button
+            v-permission="'survey:answer:export'"
             size="small"
             icon="el-icon-download"
             :loading="exporting"

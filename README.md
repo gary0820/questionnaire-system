@@ -38,6 +38,13 @@
 ⚠️ `vue` 与 `vue-template-compiler` **必须同版本**，依赖里用的是精确版本号（不带 `^`），
 否则会被解析到 Vue 2.7 导致编译报错。
 
+**浏览器兼容边界**
+
+- `exam-web` 面向学校机房，构建目标包含 IE10 / Chrome 49，使用 modern + legacy 双产物；legacy 包必须是 ES5。
+- 学生端样式禁止 CSS Grid、`flex-wrap` 和 flex `gap`，多行布局用 inline-block / inline-flex，间距用子项 margin。
+- `npm run build` 前后会自动检查旧浏览器红线、ES5 legacy 产物、`nomodule` 入口和 IE10 CSS 前缀。
+- `admin-web` 只面向教育局内网现代浏览器，不采用 IE10 级兼容方案。
+
 ---
 
 ## 目录结构
@@ -113,6 +120,15 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_exam.sql
 
 > ⚠️ 重复跑 `survey_auth.sql` 不会把已升级成 BCrypt 的密码覆盖回明文（WHERE NOT EXISTS 只补不更新）。
 
+角色管理、菜单管理和角色菜单授权的完整数据快照在
+`sql/data/survey_auth_rbac_full.sql`。迁移后如需把当前完整 RBAC 数据同步到另一个库：
+
+```bash
+mysql -uroot -p survey_auth < sql/data/survey_auth_rbac_full.sql
+```
+
+该文件保存当前全部角色、56 个菜单节点和角色菜单关系，不删除额外创建的业务数据。
+
 ### 2. 启动 Redis
 
 ```bash
@@ -124,7 +140,19 @@ redis-cli ping     # 期望返回 PONG
 > ❗ **Redis 没起，答卷端登录会返回 500**（`Connection refused 127.0.0.1:6379`）。
 > 这是最常被误判成"代码有 bug"的情况，先查这里。
 
-### 3. 启动 Nacos
+### 3. 初始化 RabbitMQ vhost
+
+`exam` 服务默认连接 vhost `survey`。容器首次创建或数据卷被清空后，需要补建：
+
+```bash
+sh docker/init-rabbitmq-vhost.sh
+```
+
+脚本会创建 `survey` vhost，并给 Nacos 配置中的 `admin` 用户授予配置、写、读权限。
+验证：`survey.answer.submit.queue` 应显示 2 个消费者。若日志出现
+`vhost survey not found`，说明这一步尚未执行。
+
+### 4. 启动 Nacos
 
 ```bash
 # standalone 模式，单机开发够用
@@ -147,7 +175,7 @@ sh <nacos目录>/bin/startup.sh -m standalone
 
 > ❗ **Nacos 没起，网关起不来**（拿不到服务列表），前端请求会一直 503。
 
-### 4. 启动后端（五个进程，顺序无所谓，全起来才通）
+### 5. 启动后端（五个进程，顺序无所谓，全起来才通）
 
 ```bash
 cd server && mvn clean install -DskipTests
@@ -347,7 +375,7 @@ NACOS_PASSWORD=xxx java -jar survey-gateway-service.jar                 # prod�
 > 📌 Nacos 模板在 [server/nacos/](server/nacos/README.md)，dev / prod 各一套，用 `publish.sh` 发布。
 
 
-### 5. 启动前端
+### 6. 启动前端
 
 ```bash
 cd exam-web    && npm install && npm run serve    # http://localhost:8090

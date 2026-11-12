@@ -2,7 +2,6 @@ package com.guizhou.survey.auth.api.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -23,8 +22,7 @@ public class SysUserUpdateRequestDTO {
     @Schema(description = "姓名", example = "李督导")
     private String realName;
 
-    @NotBlank(message = "角色不能为空")
-    @Pattern(regexp = "^(admin|viewer)$", message = "角色只能是 admin（全权）或 viewer（只读）")
-    @Schema(description = "admin 全权 / viewer 只读", example = "viewer")
-    private String role;
+    @jakarta.validation.constraints.NotNull(message = "角色不能为空")
+    @Schema(description = "动态角色ID", example = "2")
+    private Long roleId;
 }

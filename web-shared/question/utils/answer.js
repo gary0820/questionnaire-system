@@ -99,7 +99,7 @@ export function toPayload (questions, answers) {
     const raw = getAnswer(map, q.id)
     if (!isAnswered(q.qType, raw)) return
     payload.push({
-      questionId: q.id,
+      questionId: /^\d+$/.test(String(q.id)) ? Number(q.id) : q.id,
       value: normalizeValue(q.qType, raw)
     })
   })

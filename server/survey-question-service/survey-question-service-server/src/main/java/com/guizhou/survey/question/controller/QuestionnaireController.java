@@ -1,6 +1,8 @@
 package com.guizhou.survey.question.controller;
 
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.question.api.dto.QuestionnaireCreateRequestDTO;
 import com.guizhou.survey.question.api.dto.QuestionnaireUpdateRequestDTO;
 import com.guizhou.survey.question.api.vo.QuestionnaireVO;
@@ -33,6 +35,7 @@ public class QuestionnaireController {
 
     /** 管理员读取全部状态的问卷，按sortNo、id排序，不分页。 */
     @GetMapping("/list")
+    @RequirePermission(PermissionCodes.QUESTIONNAIRE_VIEW)
     @Operation(summary = "全部问卷列表", description = "仅admin；含草稿、已发布和归档，按sortNo、id排序，不分页")
     public Result<List<QuestionnaireVO>> list() {
         return Result.ok(questionnaireService.list());
@@ -40,6 +43,7 @@ public class QuestionnaireController {
 
     /** 创建草稿。 */
     @PostMapping
+    @RequirePermission(PermissionCodes.QUESTIONNAIRE_ADD)
     @Operation(summary = "新建草稿问卷", description = "仅admin")
     public Result<Integer> create(@Valid @RequestBody QuestionnaireCreateRequestDTO request) {
         return Result.ok(questionnaireService.create(request));
@@ -47,6 +51,7 @@ public class QuestionnaireController {
 
     /** 修改表单，不能绕过发布校验。 */
     @PutMapping("/{id}")
+    @RequirePermission(PermissionCodes.QUESTIONNAIRE_EDIT)
     @Operation(summary = "编辑问卷", description = "仅admin；内容修改后回草稿")
     public Result<Void> update(@PathVariable("id") @Positive Integer id,
                                @Valid @RequestBody QuestionnaireUpdateRequestDTO request) {
@@ -56,6 +61,7 @@ public class QuestionnaireController {
 
     /** 只删除本服务的数据，不跨服务删答案。 */
     @DeleteMapping("/{id}")
+    @RequirePermission(PermissionCodes.QUESTIONNAIRE_REMOVE)
     @Operation(summary = "物理删除问卷及题目规则", description = "仅admin；不可恢复")
     public Result<Void> delete(@PathVariable("id") @Positive Integer id) {
         questionnaireService.delete(id);
@@ -64,6 +70,7 @@ public class QuestionnaireController {
 
     /** 发布并通过提交后事件刷新快照。 */
     @PostMapping("/{id}/publish")
+    @RequirePermission(PermissionCodes.QUESTIONNAIRE_PUBLISH)
     @Operation(summary = "校验并发布问卷", description = "仅admin")
     public Result<Void> publish(@PathVariable("id") @Positive Integer id) {
         paperService.publish(id);

@@ -68,7 +68,8 @@ export default {
     async load () {
       this.loading = true
       try {
-        this.list = await fetchMyQuestionnaires() || []
+        this.list = (await fetchMyQuestionnaires() || [])
+          .filter(item => item && item.status === 1)
         // 只有一个可选项时直接选中：多数身份只挂一套卷，
         // 让用户点一次没有信息量的选择，不如替他省掉。
         if (this.list.length === 1) {
@@ -85,11 +86,10 @@ export default {
      * 问卷的显示名。
      *
      * auth 的 /exam/my-questionnaires 已接 question 的批量换名接口，
-     * 正常情况返回中文名（questionnaireName）。question 服务不可用时该字段为 null，
-     * 降级显示「问卷 #id」—— 和后端的降级口径一致：宁可显示 id，也不整页打不开。
+     * 后端只下发已发布问卷；question 服务不可用时接口失败关闭，不会混入草稿或归档。
      */
     itemTitle (item) {
-      return item.questionnaireName || ('问卷 #' + item.questionnaireId)
+      return item.questionnaireName || '未命名问卷'
     },
 
     async start () {

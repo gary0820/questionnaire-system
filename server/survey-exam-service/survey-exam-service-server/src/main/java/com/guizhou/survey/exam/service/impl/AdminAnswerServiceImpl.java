@@ -8,6 +8,8 @@ import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
+import com.guizhou.survey.common.auth.PermissionChecker;
+import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
@@ -274,7 +276,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
     /** 网关允许答卷者进入 /api/exam/**，管理端查询必须在访问数据库前再次校验角色。 */
     private void requireAdmin(String message) {
         LoginUser user = UserContext.require();
-        if (!Roles.ADMIN.equals(user.getRole())) {
+        if (!PermissionChecker.has(user, PermissionCodes.ANSWER_VIEW)) {
             throw new BizException(ResultCode.FORBIDDEN, message);
         }
     }

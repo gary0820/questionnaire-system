@@ -18,3 +18,7 @@ test('首次改密前没有业务权限', () => {
   assert.equal(hasPermission(pending, 'survey:report:view'), false)
   assert.equal(canAccess(pending, { permission: 'survey:report:view' }), false)
 })
+test('超级管理员通配权限来自后端清单', () => {
+  assert.equal(hasPermission({ permissions: ['*:*:*'] }, 'system:menu:remove'), true)
+  assert.equal(hasPermission({}, 'system:menu:remove'), false)
+})

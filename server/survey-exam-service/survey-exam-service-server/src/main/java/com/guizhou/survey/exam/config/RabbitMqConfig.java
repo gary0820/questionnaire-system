@@ -34,19 +34,19 @@ import java.util.concurrent.ThreadPoolExecutor;
 public class RabbitMqConfig {
 
     /** 提交交换机：Producer 投递的唯一入口 */
-    public static final String SUBMIT_EXCHANGE = "exam.answer.submit.exchange";
-    public static final String SUBMIT_ROUTING_KEY = "exam.answer.submit";
-    public static final String SUBMIT_QUEUE = "exam.answer.submit.queue";
+    public static final String SUBMIT_EXCHANGE = "survey.answer.submit.exchange";
+    public static final String SUBMIT_ROUTING_KEY = "survey.answer.submit";
+    public static final String SUBMIT_QUEUE = "survey.answer.submit.queue";
 
     /** 重试交换机/队列：投递队列的死信路由到这里，靠 TTL 做延迟重试 */
-    public static final String RETRY_EXCHANGE = "exam.answer.retry.exchange";
-    public static final String RETRY_ROUTING_KEY = "exam.answer.retry";
-    public static final String RETRY_QUEUE = "exam.answer.retry.queue";
+    public static final String RETRY_EXCHANGE = "survey.answer.retry.exchange";
+    public static final String RETRY_ROUTING_KEY = "survey.answer.retry";
+    public static final String RETRY_QUEUE = "survey.answer.retry.queue";
 
     /** 死信交换机/队列：重试耗尽后的最终归宿 */
-    public static final String DEAD_EXCHANGE = "exam.answer.dead.exchange";
-    public static final String DEAD_ROUTING_KEY = "exam.answer.dead";
-    public static final String DEAD_QUEUE = "exam.answer.dead.queue";
+    public static final String DEAD_EXCHANGE = "survey.answer.dead.exchange";
+    public static final String DEAD_ROUTING_KEY = "survey.answer.dead";
+    public static final String DEAD_QUEUE = "survey.answer.dead.queue";
 
     /** 重试队列延迟（毫秒）：每次失败退避这么久再投回投递队列 */
     public static final long RETRY_DELAY_MILLIS = 10_000L;

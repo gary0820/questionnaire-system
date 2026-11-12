@@ -12,6 +12,7 @@ import com.guizhou.survey.report.vo.OverviewVO;
 import com.guizhou.survey.report.vo.RegionStatVO;
 import com.guizhou.survey.report.vo.TrendPointVO;
 import com.guizhou.survey.common.auth.AdminPermissions;
+import com.guizhou.survey.common.auth.DataScope;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.client.ScopedReportClient;
@@ -55,7 +56,7 @@ public class ReportStatServiceImpl implements ReportStatService {
     @Override
     public OverviewVO overview(Integer questionnaireId) {
         AdminPermissions.require(AdminPermissions.REPORT_VIEW);
-        if (Roles.VIEWER.equals(UserContext.require().getRole())) {
+        if (isScoped()) {
             var scoped = scopedReportClient.summary(questionnaireId, null, null, "hour").orThrow();
             OverviewVO result = new OverviewVO();
             result.setTotal(Math.toIntExact(scoped.getTotal()));
@@ -82,7 +83,7 @@ public class ReportStatServiceImpl implements ReportStatService {
     @Override
     public List<RegionStatVO> region(Integer questionnaireId) {
         AdminPermissions.require(AdminPermissions.REPORT_VIEW);
-        if (Roles.VIEWER.equals(UserContext.require().getRole())) {
+        if (isScoped()) {
             return scopedReportClient.summary(questionnaireId, null, null, "hour").orThrow().getSchools().stream()
                     .map(row -> RegionStatVO.forSchool(row.getOrgId(), row.getCity(), row.getCounty(), row.getSchool(),
                             Math.toIntExact(row.getSubmitted()), Math.toIntExact(row.getTotal()))).toList();
@@ -139,7 +140,7 @@ public class ReportStatServiceImpl implements ReportStatService {
     public List<TrendPointVO> trend(Integer questionnaireId, String from, String to, String bucket) {
         AdminPermissions.require(AdminPermissions.REPORT_VIEW);
         String unit = (bucket == null || bucket.isBlank()) ? "hour" : bucket;
-        if (Roles.VIEWER.equals(UserContext.require().getRole())) {
+        if (isScoped()) {
             return scopedReportClient.summary(questionnaireId, from, to, unit).orThrow().getTrend().stream()
                     .map(point -> new TrendPointVO(point.getBucket(), point.getCount())).toList();
         }
@@ -175,5 +176,11 @@ public class ReportStatServiceImpl implements ReportStatService {
 
     private int intOf(Long value) {
         return value == null ? 0 : value.intValue();
+    }
+
+    private boolean isScoped() {
+        var user = UserContext.require();
+        return !Boolean.TRUE.equals(user.getSuperAdmin())
+                && DataScope.fromCode(user.getDataScope()) != DataScope.ALL;
     }
 }

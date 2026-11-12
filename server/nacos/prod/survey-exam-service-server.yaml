@@ -40,6 +40,7 @@ spring:
   rabbitmq:
     host: ${RABBITMQ_HOST:rabbitmq}
     port: ${RABBITMQ_PORT:5672}
+    virtual-host: ${RABBITMQ_VIRTUAL_HOST:survey}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD}
     # 发布确认：ack/nack 由 broker 落盘后异步回调，Producer 据此判投递成败，失败转 Redis 暂存补投

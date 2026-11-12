@@ -6,10 +6,9 @@ import request from '@/utils/request'
  * 后端按「当前登录者所属角色挂了哪些卷」实时算出来（exam_role_questionnaire JOIN exam_role），
  * 不是前端写死的常量 —— 后台给角色挂一套卷，这里刷新一下就会多一个选项。
  *
- * 返回结构：[{ roleId: 1, roleCode: 'student_primary', roleName: '小学学生', questionnaireId: 1, questionnaireName: '小学教师问卷' }]
+ * 返回结构：[{ roleId, roleCode, roleName, questionnaireId, questionnaireName, status: 1 }]
  *
- * questionnaireName 由 auth 后端调 question 的换名接口实时拼好；
- * question 服务不可用时为 null，页面降级显示「问卷 #id」。
+ * 后端只返回 status=1 的已发布问卷；问卷服务不可用时失败关闭。
  */
 export function fetchMyQuestionnaires () {
   return request.get('/exam/my-questionnaires')
@@ -28,6 +27,11 @@ export function selectQuestionnaire (questionnaireId) {
 /** 学生读取会话中已选的已发布整卷；返回 { questionnaire, questions, rules }。 */
 export function fetchQuestionPaper (questionnaireId) {
   return request.get('/question/paper', { params: { questionnaireId } })
+}
+
+/** 正式交卷；每次成功请求都由后端新增一条答卷记录。 */
+export function submitAnswers (answers) {
+  return request.post('/exam/answer/submit', { answers })
 }
 
 /**

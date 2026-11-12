@@ -63,7 +63,7 @@ export const OTHER_PREFIX = 'other:'
 /**
  * 跳转规则的动作（question_rule.action）
  *   1 显示 / 2 隐藏 / 3 必答 / 4 免答
- * 前端只用到 HIDE 与 SHOW（决定某题是否出现），必答/免答由后端算完随题下发。
+ * 前端规则引擎同时计算显隐和有效必答，后端交卷时重新计算并做最终校验。
  */
 export const RULE_ACTION = {
   SHOW: 1,

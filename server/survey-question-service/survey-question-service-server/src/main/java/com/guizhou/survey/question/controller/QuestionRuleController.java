@@ -1,6 +1,8 @@
 package com.guizhou.survey.question.controller;
 
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.question.api.dto.QuestionRuleSaveRequestDTO;
 import com.guizhou.survey.question.api.vo.QuestionRuleVO;
 import com.guizhou.survey.question.service.QuestionRuleService;
@@ -24,6 +26,7 @@ import java.util.List;
 /** 规则管理入口；公网转发需由网关负责人补充。@author question @since 2026-10-31 */
 @RestController
 @RequestMapping("/api/rule")
+@RequirePermission(PermissionCodes.RULE_VIEW)
 @RequiredArgsConstructor
 @Tag(name = "跳转规则管理")
 public class QuestionRuleController {
@@ -38,6 +41,7 @@ public class QuestionRuleController {
 
     /** 新增同卷、正向规则。 */
     @PostMapping
+    @RequirePermission(PermissionCodes.RULE_ADD)
     @Operation(summary = "创建规则", description = "仅admin")
     public Result<Integer> create(@Valid @RequestBody QuestionRuleSaveRequestDTO request) {
         return Result.ok(ruleService.create(request));
@@ -45,6 +49,7 @@ public class QuestionRuleController {
 
     /** 编辑规则并校验整组引用。 */
     @PutMapping("/{id}")
+    @RequirePermission(PermissionCodes.RULE_EDIT)
     @Operation(summary = "编辑规则", description = "仅admin")
     public Result<Void> update(@PathVariable("id") @Positive Integer id,
                                @Valid @RequestBody QuestionRuleSaveRequestDTO request) {
@@ -54,6 +59,7 @@ public class QuestionRuleController {
 
     /** 删除规则。 */
     @DeleteMapping("/{id}")
+    @RequirePermission(PermissionCodes.RULE_REMOVE)
     @Operation(summary = "删除规则", description = "仅admin")
     public Result<Void> delete(@PathVariable("id") @Positive Integer id) {
         ruleService.delete(id);

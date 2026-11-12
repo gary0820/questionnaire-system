@@ -77,7 +77,8 @@ class QuestionRuleServiceImplTest {
         request.setAction(1);
         service = new QuestionRuleServiceImpl(mapper, questions, questionnaires, lifecycle, new QuestionMapping(json),
                 new QuestionDefinitionValidator(mock(Validator.class), json));
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
     }
 
     @AfterEach
@@ -87,7 +88,7 @@ class QuestionRuleServiceImplTest {
 
     @Test
     void viewerCannotDeleteRules() {
-        UserContext.set(LoginUser.builder().role(Roles.VIEWER).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
         assertThrows(BizException.class, () -> service.delete(1));
         verifyNoInteractions(mapper, questions, lifecycle);
     }

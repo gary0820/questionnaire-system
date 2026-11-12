@@ -1,6 +1,8 @@
 package com.guizhou.survey.question.controller;
 
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.question.api.dto.QuestionSaveRequestDTO;
 import com.guizhou.survey.question.api.vo.QuestionVO;
 import com.guizhou.survey.question.service.QuestionService;
@@ -24,6 +26,7 @@ import java.util.List;
 /** 六题型共用的管理端入口。@author question @since 2026-10-31 */
 @RestController
 @RequestMapping("/api/question")
+@RequirePermission(PermissionCodes.QUESTION_VIEW)
 @RequiredArgsConstructor
 @Tag(name = "题目管理")
 public class QuestionController {
@@ -38,6 +41,7 @@ public class QuestionController {
 
     /** 创建题目及嵌套JSON配置。 */
     @PostMapping
+    @RequirePermission(PermissionCodes.QUESTION_ADD)
     @Operation(summary = "创建题目", description = "仅admin；六题型共用")
     public Result<Integer> create(@Valid @RequestBody QuestionSaveRequestDTO request) {
         return Result.ok(questionService.create(request));
@@ -45,6 +49,7 @@ public class QuestionController {
 
     /** 修改题目，不允许改所属卷。 */
     @PutMapping("/{id}")
+    @RequirePermission(PermissionCodes.QUESTION_EDIT)
     @Operation(summary = "编辑题目", description = "仅admin；完整表单，null清空可空配置")
     public Result<Void> update(@PathVariable("id") @Positive Integer id,
                                @Valid @RequestBody QuestionSaveRequestDTO request) {
@@ -54,6 +59,7 @@ public class QuestionController {
 
     /** 删除题目和相关规则。 */
     @DeleteMapping("/{id}")
+    @RequirePermission(PermissionCodes.QUESTION_REMOVE)
     @Operation(summary = "物理删除题目", description = "仅admin；同时清理源/目规则")
     public Result<Void> delete(@PathVariable("id") @Positive Integer id) {
         questionService.delete(id);

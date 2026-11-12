@@ -60,7 +60,8 @@ class ExamRoleQuestionnaireServiceImplTest {
 
     @BeforeEach
     void loginAsAdmin() {
-        UserContext.set(LoginUser.builder().userId(1L).role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().userId(1L).role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
     }
 
     /** 角色 1 存在：三条会真正写库的用例各自声明，避免严格模式下出现未使用的 stub */
@@ -140,11 +141,11 @@ class ExamRoleQuestionnaireServiceImplTest {
 
     @Test
     void save_rejectsViewer() {
-        UserContext.set(LoginUser.builder().userId(2L).role(Roles.VIEWER).build());
+        UserContext.set(LoginUser.builder().userId(2L).role(Roles.ADMIN).build());
 
         BizException ex = assertThrows(BizException.class, () -> service.save(1, List.of(1)));
 
-        assertTrue(ex.getMessage().contains("只读账号"));
+        assertTrue(ex.getMessage().contains("未授权"));
         verify(examRoleQuestionnaireMapper, never()).delete(any());
         verify(regionCountCache, never()).evictAll();
     }

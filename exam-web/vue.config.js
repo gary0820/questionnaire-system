@@ -7,6 +7,13 @@ module.exports = {
   publicPath: process.env.NODE_ENV === 'production' ? '/questionnaire/' : '/',
   productionSourceMap: false,
 
+  /**
+   * axios 1.x 的浏览器构建仍包含 const、箭头函数和解构等现代语法。
+   * 默认 node_modules 不过 Babel，旧浏览器会在加载 vendor 时直接语法报错。
+   * 只转译 axios，避免把整个依赖树拖进 Babel。
+   */
+  transpileDependencies: ['axios'],
+
   // 关闭保存时 lint（当前工程未装 ESLint，保持安静）
   lintOnSave: false,
 
@@ -44,11 +51,11 @@ module.exports = {
     config.resolve.alias.set('@shared', resolve('../web-shared'))
 
     /**
-     * web-shared 在 src 之外，默认不过 babel。
-     * 不过 babel 的后果：语法保持原样进入打包结果，
-     * 机房那些没更新的浏览器（老 Chrome / 国产内核）可能直接白屏。
+     * web-shared 在 node_modules 之外，Vue CLI 的 JS 规则会正常交给 Babel。
+     * 不要给该规则追加 include：webpack 的 include 与 exclude 同时存在时，
+     * 文件必须同时满足两者；只写 include=web-shared 会把 src 下普通 .js 排除，
+     * 导致 legacy 包残留 const / 箭头函数，旧浏览器直接白屏。
      */
-    config.module.rule('js').include.add(resolve('../web-shared'))
 
     // 过滤 vue-style-loader 的已知噪音警告，原因见 admin-web 同名配置
     // （vue-loader 15 + vue-style-loader 4 + webpack 5 的固有声纹，无害）。

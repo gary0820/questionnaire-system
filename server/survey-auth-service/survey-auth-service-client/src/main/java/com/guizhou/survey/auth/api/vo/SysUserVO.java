@@ -40,6 +40,10 @@ public class SysUserVO {
 
     @Schema(description = "admin 全权 / viewer 只读")
     private String role;
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long roleId;
+    private String roleKey;
+    private String roleName;
 
     @Schema(description = "1 启用 / 0 停用")
     private Integer status;

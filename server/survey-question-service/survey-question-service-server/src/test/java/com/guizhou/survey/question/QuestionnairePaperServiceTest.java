@@ -186,7 +186,8 @@ class QuestionnairePaperServiceTest {
 
     @Test
     void publishNeverWritesSnapshotBeforeCommitAndDoesNotSkipValidation() throws Exception {
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
         stubDefinitions();
         service.publish(1001);
         verify(cache).evict(1001);
@@ -197,7 +198,8 @@ class QuestionnairePaperServiceTest {
 
     @Test
     void redisInvalidationFailurePreventsPublishingOldSnapshot() throws Exception {
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
         stubDefinitions();
         doThrow(new IllegalStateException("redis unavailable")).when(cache).evict(1001);
         assertThrows(IllegalStateException.class, () -> service.publish(1001));
@@ -239,7 +241,8 @@ class QuestionnairePaperServiceTest {
 
     @Test
     void emptyPaperCannotPublish() {
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
         when(mapper.selectForUpdate(1001)).thenReturn(questionnaire);
         when(questions.selectList(any())).thenReturn(List.of());
         when(rules.selectByQuestionnaireId(1001)).thenReturn(List.of());

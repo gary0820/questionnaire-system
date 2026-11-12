@@ -95,12 +95,16 @@ export default {
 }
 
 .navigator__grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
+  font-size: 0;
+  margin: 0 -3px;
 }
 
 .nav-item {
+  display: inline-block;
+  vertical-align: top;
+  width: calc(20% - 6px);
+  margin: 0 3px 6px;
+  box-sizing: border-box;
   height: 30px;
   min-width: 0;
   padding: 0 2px;
@@ -133,12 +137,15 @@ export default {
 }
 
 .navigator__legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+  display: block;
   margin-top: 12px;
   font-size: 12px;
   color: #909399;
+}
+
+.navigator__legend > span {
+  display: inline-block;
+  margin: 0 12px 4px 0;
 }
 
 .dot {

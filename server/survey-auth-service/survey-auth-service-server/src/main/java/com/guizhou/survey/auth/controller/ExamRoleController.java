@@ -6,6 +6,8 @@ import com.guizhou.survey.auth.api.dto.ExamRoleSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamRoleVO;
 import com.guizhou.survey.auth.service.ExamRoleService;
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.common.feign.SentinelFallbacks;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -58,6 +60,7 @@ public class ExamRoleController {
                     + "角色管理页全要，名单页角色下拉只要 status=1")
     @SentinelResource(value = "roleList", blockHandler = "blockList")
     @GetMapping("/api/role/list")
+    @RequirePermission(PermissionCodes.ANSWER_ROLE_VIEW)
     public Result<List<ExamRoleVO>> list() {
         return Result.ok(examRoleService.list());
     }
@@ -74,6 +77,7 @@ public class ExamRoleController {
                     + "新增学生角色时编码须为 student_primary / student_junior，否则年级校验认不出学段")
     @SentinelResource(value = "roleCreate", blockHandler = "blockCreate")
     @PostMapping("/api/role")
+    @RequirePermission(PermissionCodes.ANSWER_ROLE_ADD)
     public Result<Integer> create(@Valid @RequestBody ExamRoleSaveDTO dto) {
         return Result.ok(examRoleService.create(dto));
     }
@@ -89,6 +93,7 @@ public class ExamRoleController {
                     + "sortNo / status 传 null 表示不改")
     @SentinelResource(value = "roleUpdate", blockHandler = "blockUpdate")
     @PutMapping("/api/role/{id}")
+    @RequirePermission(PermissionCodes.ANSWER_ROLE_EDIT)
     public Result<Void> update(@PathVariable("id") Integer id,
                                @Valid @RequestBody ExamRoleSaveDTO dto) {
         examRoleService.update(id, dto);

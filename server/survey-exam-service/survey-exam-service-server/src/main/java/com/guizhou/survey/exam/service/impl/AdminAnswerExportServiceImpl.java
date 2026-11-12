@@ -6,6 +6,8 @@ import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
+import com.guizhou.survey.common.auth.PermissionChecker;
+import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
@@ -443,9 +445,8 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                                         query.getUserId(), questionnaireId,
                                         trim(query.getRealName()), trim(query.getSchoolName()),
                                         trim(query.getCity()), trim(query.getCounty()), cutoff)
-                                : answerMapper.selectCount(submittedFilter(query)
-                                        .eq(Answer::getQuestionnaireId, questionnaireId)
-                                        .le(Answer::getCreateTime, cutoff))),
+                                : answerMapper.countLatestByQuestionnaire(
+                                        query.getUserId(), questionnaireId, cutoff)),
                         answerWorkbookExecutor))
                 .toList();
         Map<Integer, Long> totals = new LinkedHashMap<>();
@@ -609,7 +610,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
 
     private void requireAdmin() {
         LoginUser user = UserContext.require();
-        if (!Roles.ADMIN.equals(user.getRole())) {
+        if (!PermissionChecker.has(user, PermissionCodes.ANSWER_EXPORT)) {
             throw new BizException(ResultCode.FORBIDDEN, "仅管理员可导出答卷数据");
         }
     }

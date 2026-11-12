@@ -2,9 +2,9 @@
   <div class="roster">
     <page-header title="名单管理">
       <template #actions>
-        <el-button size="small" icon="el-icon-upload2" @click="importOpen = true">批量导入</el-button>
-        <el-button size="small" icon="el-icon-refresh" :loading="syncing" @click="syncToRedis">同步到 Redis</el-button>
-        <el-button size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增</el-button>
+        <el-button v-permission="'survey:roster:import'" size="small" icon="el-icon-upload2" @click="importOpen = true">批量导入</el-button>
+        <el-button v-permission="'survey:roster:sync'" size="small" icon="el-icon-refresh" :loading="syncing" @click="syncToRedis">同步到 Redis</el-button>
+        <el-button v-permission="'survey:roster:add'" size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增</el-button>
       </template>
     </page-header>
 
@@ -47,6 +47,7 @@
           </span>
           <div class="roster__bar-actions">
             <confirm-button
+              v-permission="'survey:roster:status'"
               text="批量停用"
               type="warning"
               :disabled="!selectedRows.length"
@@ -75,9 +76,10 @@
       <el-table-column prop="createTime" label="创建时间" width="165" />
       <el-table-column label="操作" width="215" align="center">
         <template #default="{ row }">
-          <el-button type="text" size="mini" @click="openEdit(row)">编辑</el-button>
-          <el-button type="text" size="mini" @click="resetPassword(row)">重置密码</el-button>
+          <el-button v-permission="'survey:roster:edit'" type="text" size="mini" @click="openEdit(row)">编辑</el-button>
+          <el-button v-permission="'survey:roster:reset'" type="text" size="mini" @click="resetPassword(row)">重置密码</el-button>
           <confirm-button
+            v-permission="'survey:roster:status'"
             :text="row.status === 1 ? '停用' : '启用'"
             :message="row.status === 1
               ? '停用后该账号无法登录，已提交答卷保留。'

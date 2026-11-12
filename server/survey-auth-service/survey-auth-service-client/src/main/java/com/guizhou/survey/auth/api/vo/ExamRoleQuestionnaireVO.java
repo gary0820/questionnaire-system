@@ -32,7 +32,6 @@ public class ExamRoleQuestionnaireVO {
      */
     @Data
     @NoArgsConstructor
-    @AllArgsConstructor
     @Schema(description = "角色可答的一套问卷")
     public static class Item {
 
@@ -68,5 +67,18 @@ public class ExamRoleQuestionnaireVO {
          */
         @Schema(description = "问卷中文名（question 服务实时换名；不可用时为 null，前端用 id 兜底显示）", example = "小学教师问卷")
         private String questionnaireName;
+
+        /** 仅已发布问卷会出现在用户端，值为 1。 */
+        private Integer status;
+
+        public Item(Integer roleId, Integer questionnaireId, String roleCode,
+                    String roleName, String questionnaireName) {
+            this.roleId = roleId;
+            this.questionnaireId = questionnaireId;
+            this.roleCode = roleCode;
+            this.roleName = roleName;
+            this.questionnaireName = questionnaireName;
+            this.status = 1;
+        }
     }
 }

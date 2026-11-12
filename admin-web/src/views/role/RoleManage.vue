@@ -2,7 +2,7 @@
   <div class="role-manage">
     <page-header title="角色管理">
       <template #actions>
-        <el-button size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增角色</el-button>
+        <el-button v-permission="'survey:role:add'" size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增角色</el-button>
       </template>
     </page-header>
 
@@ -19,9 +19,9 @@
 
       <!-- 右：当前角色的信息与问卷分配 -->
       <div class="role-manage__main">
-        <section-card :title="currentRole.name || '—'" :desc="roleDesc">
+        <section-card :title="currentRole.name || '—'">
           <template #extra>
-            <el-button type="text" size="mini" @click="openEdit">编辑角色</el-button>
+            <el-button v-permission="'survey:role:edit'" type="text" size="mini" @click="openEdit">编辑角色</el-button>
           </template>
 
           <!-- 角色自身字段 -->
@@ -50,7 +50,7 @@
               <span class="role-manage__assign-title">可答问卷</span>
               <span class="role-manage__assign-tip">勾选后立即写库（示例里是本地保存）；漏挂问卷，登录页就看不到这套卷。</span>
             </div>
-            <el-checkbox-group v-model="checkedQnIds" class="role-manage__checkboxes" @change="saveAssign">
+            <el-checkbox-group v-permission="'survey:role:assign'" v-model="checkedQnIds" class="role-manage__checkboxes" @change="saveAssign">
               <el-checkbox
                 v-for="qn in questionnaires"
                 :key="qn.id"
@@ -185,10 +185,6 @@ export default {
 
     currentRole () {
       return this.roles.find(item => item.id === this.currentId) || {}
-    },
-
-    roleDesc () {
-      return '编码 ' + (this.currentRole.code || '—') + ' · 勾选的问卷组成该角色登录后可见的列表'
     },
 
     /** 当前角色挂的问卷 id（双向绑定到勾选框，保存时整包 PUT） */

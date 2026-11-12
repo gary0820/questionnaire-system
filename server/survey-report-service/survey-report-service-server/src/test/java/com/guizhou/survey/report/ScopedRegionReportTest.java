@@ -31,7 +31,11 @@ class ScopedRegionReportTest {
     void setup() {
         scoped = mock(ScopedReportClient.class);
         service = new ReportStatServiceImpl(mock(AnswerDataProvider.class), mock(AuthUserClient.class), scoped);
-        UserContext.set(LoginUser.builder().userId(1L).role(Roles.VIEWER).orgId(10L).build());
+        UserContext.set(LoginUser.builder().userId(1L).role(Roles.ADMIN).orgId(10L)
+                .dataScope(4).superAdmin(false)
+                .permissions(java.util.List.of(
+                        com.guizhou.survey.common.auth.PermissionCodes.REPORT_VIEW,
+                        com.guizhou.survey.common.auth.PermissionCodes.REPORT_EXPORT)).build());
     }
 
     @AfterEach

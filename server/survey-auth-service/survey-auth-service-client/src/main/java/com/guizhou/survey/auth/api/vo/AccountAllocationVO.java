@@ -17,6 +17,7 @@ public class AccountAllocationVO {
     private Integer skipped;
     private LocalDateTime expiresAt;
     private Boolean credentialsAvailable;
+    private String roleName;
     private List<Item> items;
 
     @Data
@@ -26,6 +27,7 @@ public class AccountAllocationVO {
         @JsonSerialize(using = ToStringSerializer.class)
         private Long orgId;
         private String orgName;
+        private String roleName;
         private String username;
         private String outcome;
     }

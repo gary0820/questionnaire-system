@@ -5,6 +5,8 @@ import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.service.ExamRoleQuestionnaireService;
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.common.feign.SentinelFallbacks;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -48,6 +50,7 @@ public class ExamRoleQuestionnaireController {
                     + "问卷名需前端从 question 服务取）。角色不存在时返回业务错误")
     @SentinelResource(value = "roleQuestionnaireList", blockHandler = "blockList")
     @GetMapping("/api/role/{roleId}/questionnaires")
+    @RequirePermission(PermissionCodes.ANSWER_ROLE_VIEW)
     public Result<List<ExamRoleQuestionnaireVO.Item>> list(@PathVariable("roleId") Integer roleId) {
         return Result.ok(examRoleQuestionnaireService.listByRole(roleId));
     }
@@ -64,6 +67,7 @@ public class ExamRoleQuestionnaireController {
                     + "一次事务内删旧 + 插新，失败整批回滚")
     @SentinelResource(value = "roleQuestionnaireSave", blockHandler = "blockSave")
     @PutMapping("/api/role/{roleId}/questionnaires")
+    @RequirePermission(PermissionCodes.ANSWER_ROLE_ASSIGN)
     public Result<Void> save(@PathVariable("roleId") Integer roleId,
                              @RequestBody(required = false) List<Integer> questionnaireIds) {
         examRoleQuestionnaireService.save(roleId, questionnaireIds);

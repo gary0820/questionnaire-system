@@ -2,7 +2,6 @@
   <div class="page-header">
     <div class="page-header__main">
       <h2 class="page-header__title">{{ title }}</h2>
-      <p v-if="desc" class="page-header__desc">{{ desc }}</p>
     </div>
 
     <div v-if="$slots.actions" class="page-header__actions">
@@ -13,7 +12,7 @@
 
 <script>
 /**
- * 页头：标题 + 说明 + 右侧操作区
+ * 页头：标题 + 右侧操作区
  *
  * 后台 8 个页面每个都要这一块。不抽出来的话，
  * 标题字号、说明颜色、按钮与标题的间距会各写一个版本，
@@ -23,8 +22,7 @@ export default {
   name: 'PageHeader',
 
   props: {
-    title: { type: String, required: true },
-    desc: { type: String, default: '' }
+    title: { type: String, required: true }
   }
 }
 </script>
@@ -48,13 +46,6 @@ export default {
   font-weight: 600;
   color: #303133;
   line-height: 1.4;
-}
-
-.page-header__desc {
-  margin: 6px 0 0;
-  font-size: 13px;
-  color: #909399;
-  line-height: 1.6;
 }
 
 .page-header__actions {

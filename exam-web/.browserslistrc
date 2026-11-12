@@ -1,3 +1,7 @@
-> 1%
-last 2 versions
-not dead
+ie >= 10
+chrome >= 49
+firefox >= 52
+edge >= 15
+safari >= 10
+ios >= 10
+android >= 5

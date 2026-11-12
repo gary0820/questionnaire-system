@@ -1,6 +1,8 @@
 package com.guizhou.survey.exam.controller;
 
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO;
@@ -42,6 +44,7 @@ import java.nio.charset.StandardCharsets;
 @RequestMapping("/answer")
 @RequiredArgsConstructor
 @Tag(name = "答题记录管理", description = "已提交答题记录分页查询，仅管理员")
+@RequirePermission(PermissionCodes.ANSWER_VIEW)
 public class AdminAnswerController {
 
     private final AdminAnswerService adminAnswerService;
@@ -78,12 +81,14 @@ public class AdminAnswerController {
     }
 
     @GetMapping("/{id}")
+    @RequirePermission(PermissionCodes.ANSWER_DETAIL)
     @Operation(summary = "查看答卷详情", description = "仅 admin；返回答卷者信息、问卷结构、作答内容")
     public Result<AnswerDetailVO> getDetail(@PathVariable("id") Long id) {
         return Result.ok(adminAnswerService.getDetail(id));
     }
 
     @PostMapping("/export/tasks")
+    @RequirePermission(PermissionCodes.ANSWER_EXPORT)
     @Operation(summary = "创建已答卷异步导出任务",
             description = "仅 admin；后台生成 ZIP，轮询任务接口获取进度和下载票据")
     public Result<AnswerExportTaskVO> createSubmittedExportTask(
@@ -92,6 +97,7 @@ public class AdminAnswerController {
     }
 
     @PostMapping("/unsubmitted/export/tasks")
+    @RequirePermission(PermissionCodes.ANSWER_EXPORT)
     @Operation(summary = "创建未答卷人员异步导出任务",
             description = "仅 admin；按当前问卷、地区、姓名、学校条件后台生成 ZIP")
     public Result<AnswerExportTaskVO> createUnsubmittedExportTask(
@@ -100,6 +106,7 @@ public class AdminAnswerController {
     }
 
     @GetMapping("/export/tasks/{taskId}")
+    @RequirePermission(PermissionCodes.ANSWER_EXPORT)
     @Operation(summary = "查询异步导出任务", description = "仅任务创建者或管理员本人可查询")
     public Result<AnswerExportTaskVO> getExportTask(@PathVariable String taskId) {
         return Result.ok(exportTaskService.get(taskId));

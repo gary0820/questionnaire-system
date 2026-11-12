@@ -4,6 +4,7 @@
     <div class="bg-blob blob-b"></div>
 
     <div class="login-card">
+      <browser-warning></browser-warning>
       <div class="brand-icon"><i class="el-icon-edit-outline"></i></div>
       <div class="title">贵州省义务教育质量监测</div>
       <div class="subtitle">问卷填答</div>
@@ -52,11 +53,12 @@ const LOGIN_RETRY_BASE_MS = 1000
 const LOGIN_RETRY_MAX_MS = 15000
 
 import GradientButton from '@/components/GradientButton.vue'
+import BrowserWarning from '@/components/BrowserWarning.vue'
 
 export default {
   name: 'ExamLogin',
 
-  components: { GradientButton },
+  components: { BrowserWarning, GradientButton },
 
   data () {
     return {

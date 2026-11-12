@@ -39,7 +39,8 @@ class AdminAnswerExportTaskServiceImplTest {
                 new ObjectMapper());
         ReflectionTestUtils.setField(service, "exportExecutor", exportExecutor);
         UserContext.set(LoginUser.builder()
-                .userId(1L).username("admin").role(Roles.ADMIN).build());
+                .userId(1L).username("admin").role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
     }
 
     @AfterEach

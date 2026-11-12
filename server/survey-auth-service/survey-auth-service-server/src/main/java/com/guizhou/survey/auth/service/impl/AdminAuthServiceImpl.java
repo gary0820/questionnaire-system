@@ -6,14 +6,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.dto.AdminLoginRequestDTO;
 import com.guizhou.survey.auth.api.vo.AdminProfileVO;
 import com.guizhou.survey.auth.api.vo.LoginVO;
+import com.guizhou.survey.auth.entity.SysRole;
 import com.guizhou.survey.auth.entity.SysUser;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.service.AdminAuthService;
 import com.guizhou.survey.auth.service.OrgScopeService;
+import com.guizhou.survey.auth.service.RbacService;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.auth.support.InitialPasswordPolicy;
-import com.guizhou.survey.common.auth.AdminPermissions;
 import com.guizhou.survey.common.auth.Roles;
+import com.guizhou.survey.common.auth.DataScope;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.JwtUtils;
@@ -57,6 +59,7 @@ public class AdminAuthServiceImpl implements AdminAuthService {
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
     private final OrgScopeService orgScopeService;
+    private final RbacService rbacService;
     private final SessionRevoker sessionRevoker;
     private final InitialPasswordPolicy initialPasswordPolicy;
 
@@ -78,8 +81,10 @@ public class AdminAuthServiceImpl implements AdminAuthService {
             throw new BizException(ResultCode.FORBIDDEN, "该账号已停用，请联系管理员");
         }
 
-        String orgName = Roles.VIEWER.equals(user.getRole())
-                ? orgScopeService.requireActive(user.getOrgId()).getName() : "系统管理（全局）";
+        SysRole role = rbacService.requireEnabledRole(user.getRoleId());
+        DataScope dataScope = DataScope.fromCode(role.getDataScope());
+        String orgName = dataScope == DataScope.ALL
+                ? "系统管理（全局）" : orgScopeService.requireActive(user.getOrgId()).getName();
         String version = redis.opsForValue().get(RedisKeys.adminVersion(user.getId()));
         boolean mustChange = initialPasswordPolicy.requiresChange(user.getMustChangePassword());
 
@@ -87,8 +92,14 @@ public class AdminAuthServiceImpl implements AdminAuthService {
                 .userId(user.getId())
                 .username(user.getUsername())
                 .realName(user.getRealName())
-                .role(user.getRole())
+                .role(Roles.ADMIN)
                 .orgId(user.getOrgId())
+                .roleId(role.getId())
+                .roleKey(role.getRoleKey())
+                .roleName(role.getRoleName())
+                .dataScope(role.getDataScope())
+                .superAdmin(Integer.valueOf(1).equals(role.getSuperAdmin()))
+                .permissions(rbacService.permissions(role))
                 .mustChangePassword(mustChange)
                 .sessionVersion(version == null ? 0L : Long.valueOf(version))
                 .build();
@@ -118,7 +129,10 @@ public class AdminAuthServiceImpl implements AdminAuthService {
                 .realName(user.getRealName())
                 .role(user.getRole())
                 .orgId(user.getOrgId()).orgName(orgName).mustChangePassword(mustChange)
-                .permissions(mustChange ? java.util.List.of() : AdminPermissions.forRole(user.getRole()))
+                .roleId(role.getId()).roleKey(role.getRoleKey()).roleName(role.getRoleName())
+                .dataScope(role.getDataScope()).superAdmin(Integer.valueOf(1).equals(role.getSuperAdmin()))
+                .permissions(mustChange ? java.util.List.of() : rbacService.permissions(role))
+                .menus(mustChange ? java.util.List.of() : rbacService.menuTreeForRole(role))
                 .build();
     }
 
@@ -126,16 +140,22 @@ public class AdminAuthServiceImpl implements AdminAuthService {
     public AdminProfileVO profile() {
         LoginUser user = UserContext.require();
         orgScopeService.requireCurrent();
-        String orgName = Roles.VIEWER.equals(user.getRole())
-                ? orgScopeService.requireActive(user.getOrgId()).getName() : "系统管理（全局）";
+        SysRole role = rbacService.requireEnabledRole(user.getRoleId());
+        DataScope dataScope = DataScope.fromCode(role.getDataScope());
+        String orgName = dataScope == DataScope.ALL
+                ? "系统管理（全局）" : orgScopeService.requireActive(user.getOrgId()).getName();
         return AdminProfileVO.builder()
                 .userId(user.getUserId())
                 .username(user.getUsername())
                 .realName(user.getRealName())
-                .role(user.getRole())
+                .role(Roles.ADMIN)
                 .orgId(user.getOrgId()).orgName(orgName).mustChangePassword(user.getMustChangePassword())
+                .roleId(role.getId()).roleKey(role.getRoleKey()).roleName(role.getRoleName())
+                .dataScope(role.getDataScope()).superAdmin(Integer.valueOf(1).equals(role.getSuperAdmin()))
                 .permissions(Boolean.TRUE.equals(user.getMustChangePassword())
-                        ? java.util.List.of() : AdminPermissions.forRole(user.getRole()))
+                        ? java.util.List.of() : rbacService.permissions(role))
+                .menus(Boolean.TRUE.equals(user.getMustChangePassword())
+                        ? java.util.List.of() : rbacService.menuTreeForRole(role))
                 .build();
     }
 

@@ -7,19 +7,26 @@
   <select id="selectScopedTrend" resultMap="trendPointMap">
     SELECT
     <choose>
-      <when test="bucket == 'day'">DATE_FORMAT(a.create_time, '%Y-%m-%d')</when>
-      <otherwise>DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00')</otherwise>
+      <when test="bucket == 'day'">DATE_FORMAT(latest.latest_time, '%Y-%m-%d')</when>
+      <otherwise>DATE_FORMAT(latest.latest_time, '%Y-%m-%d %H:00')</otherwise>
     </choose> AS bucket, COUNT(*) AS submit_count
-    FROM answer AS a WHERE a.questionnaire_id = #{questionnaireId}
-    <choose>
-      <when test="userIds != null and userIds.size() > 0">
-        AND a.user_id IN
-        <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
-      </when>
-      <otherwise>AND 1 = 0</otherwise>
-    </choose>
-    <if test="from != null">AND a.create_time &gt;= #{from}</if>
-    <if test="to != null">AND a.create_time &lt;= #{to}</if>
+    FROM (
+      SELECT a.user_id, MAX(a.create_time) AS latest_time
+      FROM answer AS a
+      WHERE a.questionnaire_id = #{questionnaireId}
+      <choose>
+        <when test="userIds != null and userIds.size() > 0">
+          AND a.user_id IN
+          <foreach collection="userIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </when>
+        <otherwise>AND 1 = 0</otherwise>
+      </choose>
+      GROUP BY a.user_id
+    ) AS latest
+    <where>
+      <if test="from != null">AND latest.latest_time &gt;= #{from}</if>
+      <if test="to != null">AND latest.latest_time &lt;= #{to}</if>
+    </where>
     GROUP BY bucket ORDER BY bucket
   </select>
 
@@ -40,7 +47,7 @@
 
   <select id="selectParticipants" resultMap="participantAggregateMap">
     SELECT
-      COALESCE(SUM(t.submit_count), 0) AS submitted_rows,
+      COUNT(*) AS submitted_rows,
       COUNT(*) AS submitted_people,
       COALESCE(SUM(CASE WHEN t.submit_count >= 2 THEN 1 ELSE 0 END), 0) AS repeat_people,
       MIN(t.first_submit_time) AS first_submit_time,
@@ -69,10 +76,15 @@
   <select id="selectQuestionnaireTimeSummary" resultMap="participantAggregateMap">
     SELECT
       COUNT(*) AS submitted_rows,
-      MIN(a.create_time) AS first_submit_time,
-      MAX(a.create_time) AS last_submit_time
-    FROM answer AS a
-    WHERE a.questionnaire_id = #{questionnaireId}
+      COUNT(*) AS submitted_people,
+      MIN(latest.latest_time) AS first_submit_time,
+      MAX(latest.latest_time) AS last_submit_time
+    FROM (
+      SELECT a.user_id, MAX(a.create_time) AS latest_time
+      FROM answer AS a
+      WHERE a.questionnaire_id = #{questionnaireId}
+      GROUP BY a.user_id
+    ) AS latest
   </select>
 
   <select id="selectSubmittedPeople" resultType="long">
@@ -110,33 +122,37 @@
 
   <select id="selectTrendByHour" resultMap="trendPointMap">
     SELECT
-      DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00') AS bucket,
+      DATE_FORMAT(latest.latest_time, '%Y-%m-%d %H:00') AS bucket,
       COUNT(*) AS submit_count
-    FROM answer AS a
-    WHERE a.questionnaire_id = #{questionnaireId}
-    <if test="from != null">
-      AND a.create_time &gt;= #{from}
-    </if>
-    <if test="to != null">
-      AND a.create_time &lt;= #{to}
-    </if>
-    GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00')
-    ORDER BY MIN(a.create_time)
+    FROM (
+      SELECT a.user_id, MAX(a.create_time) AS latest_time
+      FROM answer AS a
+      WHERE a.questionnaire_id = #{questionnaireId}
+      GROUP BY a.user_id
+    ) AS latest
+    <where>
+      <if test="from != null">AND latest.latest_time &gt;= #{from}</if>
+      <if test="to != null">AND latest.latest_time &lt;= #{to}</if>
+    </where>
+    GROUP BY DATE_FORMAT(latest.latest_time, '%Y-%m-%d %H:00')
+    ORDER BY MIN(latest.latest_time)
   </select>
 
   <select id="selectTrendByDay" resultMap="trendPointMap">
     SELECT
-      DATE_FORMAT(a.create_time, '%Y-%m-%d') AS bucket,
+      DATE_FORMAT(latest.latest_time, '%Y-%m-%d') AS bucket,
       COUNT(*) AS submit_count
-    FROM answer AS a
-    WHERE a.questionnaire_id = #{questionnaireId}
-    <if test="from != null">
-      AND a.create_time &gt;= #{from}
-    </if>
-    <if test="to != null">
-      AND a.create_time &lt;= #{to}
-    </if>
-    GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d')
-    ORDER BY MIN(a.create_time)
+    FROM (
+      SELECT a.user_id, MAX(a.create_time) AS latest_time
+      FROM answer AS a
+      WHERE a.questionnaire_id = #{questionnaireId}
+      GROUP BY a.user_id
+    ) AS latest
+    <where>
+      <if test="from != null">AND latest.latest_time &gt;= #{from}</if>
+      <if test="to != null">AND latest.latest_time &lt;= #{to}</if>
+    </where>
+    GROUP BY DATE_FORMAT(latest.latest_time, '%Y-%m-%d')
+    ORDER BY MIN(latest.latest_time)
   </select>
 </mapper>

@@ -45,8 +45,9 @@
       </el-table-column>
       <el-table-column label="操作" min-width="150" fixed="right">
         <template #default="{ row }">
-          <el-button size="mini" type="text" @click="redeliver(row)">重新投递</el-button>
+          <el-button v-permission="'survey:spool:retry'" size="mini" type="text" @click="redeliver(row)">重新投递</el-button>
           <el-button
+            v-permission="'survey:spool:dead'"
             v-if="row.status !== 'dead'"
             size="mini"
             type="text"

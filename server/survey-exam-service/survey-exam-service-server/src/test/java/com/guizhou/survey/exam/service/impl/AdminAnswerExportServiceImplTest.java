@@ -74,7 +74,8 @@ class AdminAnswerExportServiceImplTest {
                 profileAnswerCountService, questionClient,
                 new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer(),
                 new SyncTaskExecutor(), new SyncTaskExecutor());
-        UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
     }
 
     @AfterEach
@@ -84,7 +85,7 @@ class AdminAnswerExportServiceImplTest {
 
     @Test
     void exportsSubmittedRecordsAsZipEntry() throws Exception {
-        when(answerMapper.selectCount(any())).thenReturn(1L);
+        when(answerMapper.countLatestByQuestionnaire(nullable(Long.class), anyInt(), any())).thenReturn(1L);
         SubmittedExportRow row = submittedRow(1L, 10L, 1, "student", "张伟");
         when(answerMapper.selectExportAnswersAfter(
                 nullable(Long.class), any(),
@@ -115,7 +116,7 @@ class AdminAnswerExportServiceImplTest {
                 .mapToObj(index -> submittedRow(
                         index, 10_000L + index, 1, "student" + index, "姓名" + index))
                 .toList();
-        when(answerMapper.selectCount(any())).thenReturn(150L);
+        when(answerMapper.countLatestByQuestionnaire(nullable(Long.class), anyInt(), any())).thenReturn(150L);
         when(answerMapper.selectExportAnswersAfter(
                 nullable(Long.class), any(),
                 nullable(LocalDateTime.class), nullable(LocalDateTime.class),
@@ -164,7 +165,7 @@ class AdminAnswerExportServiceImplTest {
         Answer student = answer(1L, 10L);
         Answer teacher = answer(2L, 20L);
         teacher.setQuestionnaireId(5);
-        when(answerMapper.selectCount(any())).thenReturn(1L);
+        when(answerMapper.countLatestByQuestionnaire(nullable(Long.class), anyInt(), any())).thenReturn(1L);
         when(answerMapper.selectList(any())).thenReturn(List.of(student, teacher));
         java.util.Set<Integer> served = java.util.concurrent.ConcurrentHashMap.newKeySet();
         when(answerMapper.selectExportAnswersAfter(

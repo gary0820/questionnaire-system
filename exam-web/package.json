@@ -5,8 +5,12 @@
   "description": "Guizhou survey · exam client",
   "scripts": {
     "serve": "vue-cli-service serve",
-    "build": "vue-cli-service build",
-    "test:question": "node --test test/question-paper.test.cjs"
+    "prebuild": "node scripts/audit-legacy-compat.cjs",
+    "build": "vue-cli-service build --modern",
+    "postbuild": "node scripts/check-legacy-dist.cjs",
+    "test": "node --test test/*.test.cjs",
+    "test:question": "node --test test/question-paper.test.cjs",
+    "audit:legacy": "node scripts/audit-legacy-compat.cjs"
   },
   "dependencies": {
     "axios": "^1.10.0",
@@ -21,6 +25,7 @@
     "@vue/cli-plugin-router": "~5.0.8",
     "@vue/cli-plugin-vuex": "~5.0.8",
     "@vue/cli-service": "~5.0.8",
+    "acorn": "8.19.0",
     "vue-template-compiler": "2.6.14"
   },
   "overrides": {

@@ -14,6 +14,8 @@
       :height="height"
       :max-height="maxHeight"
       :size="tableSize"
+      :tree-props="treeProps"
+      :default-expand-all="defaultExpandAll"
       element-loading-text="加载中…"
       @selection-change="onSelectionChange"
       @sort-change="onSortChange"
@@ -23,6 +25,7 @@
         type="selection"
         width="46"
         align="center"
+        :selectable="selectable"
         :reserve-selection="!!rowKey"
       />
       <el-table-column
@@ -93,6 +96,7 @@ export default {
     pagerLayout: { type: String, default: 'total, sizes, prev, pager, next, jumper' },
 
     selection: { type: Boolean, default: false },
+    selectable: { type: Function, default: null },
     index: { type: Boolean, default: true },
     rowKey: { type: [String, Function], default: '' },
     border: { type: Boolean, default: true },
@@ -101,7 +105,9 @@ export default {
     maxHeight: { type: [Number, String], default: null },
     emptyText: { type: String, default: '暂无数据' },
     /** 表格尺寸：medium / small / mini */
-    tableSize: { type: String, default: 'small' }
+    tableSize: { type: String, default: 'small' },
+    treeProps: { type: Object, default: () => ({ children: 'children', hasChildren: 'hasChildren' }) },
+    defaultExpandAll: { type: Boolean, default: false }
   },
 
   methods: {

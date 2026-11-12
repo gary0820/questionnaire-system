@@ -30,7 +30,7 @@
 | id | Integer | `questionnaire.id` |
 | name | String | 非空，最长 120 字符 |
 | status | Integer | 0 草稿、1 已发布、2 已归档 |
-| allowMultiple | Integer | 0 只允许一次提交、1 允许多次；执行限制属于 exam |
+| allowMultiple | Integer | 兼容字段；当前交卷链路允许重复提交，每次合法提交追加一条记录 |
 | sortNo | Integer | 问卷排序号 |
 | questions | Array<Question> | 题目数组 |
 | rules | Array<Rule> | 跳转规则数组 |
@@ -160,6 +160,6 @@
 1. 现有共享组件支持上述六种值形态和 `other:` 前缀。API 的 matrixCfg 在前端归一后变成组件内部 matrix，这不是两个 API 字段。
 2. `normalizeQuestion()` 将 id 转字符串，后续提交边界需将 questionId 转为数字，不能依赖 Jackson 的隐式类型转换。
 3. exam 目前没有整卷题库 DTO、读取链路和完整业务校验。应依赖 question-client 的整卷契约，不复制 question Entity；暂不改写现有 AnswerItemDTO 的 Object value。
-4. 已有规则常量和文档不等于跳转引擎已经完成；动作 3/4 随作答动态计算，不能由服务端首次下发题库时静态算完。
+4. 答卷端规则引擎已实现四种动作；exam 交卷时重新计算规则、隐藏题和有效必答，详见 [跳转规则与正式交卷](跳转规则与正式交卷.md)。
 5. 数据库 JSON 列内部新写入内容也统一使用 isOther 等驼峰字段；数据库列名本身继续使用 snake_case，无需改表结构。
 6. 删除按本目录 [开发约定与规范补充.md](开发约定与规范补充.md) 中已确认的物理删除例外执行；题目 ID 不复用，不将历史 answer 中的旧 ID 改指向新题。

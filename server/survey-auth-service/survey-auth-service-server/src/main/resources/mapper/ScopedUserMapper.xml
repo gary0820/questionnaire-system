@@ -9,6 +9,13 @@
       AND CAST(u.county AS BINARY) &lt;=&gt; CAST(#{scope.county} AS BINARY)
       AND CAST(u.school_name AS BINARY) = CAST(#{scope.school} AS BINARY)
   </select>
+  <select id="allQuestionnaireIds" resultType="int">
+    SELECT DISTINCT m.questionnaire_id
+    FROM exam_user AS u
+    JOIN exam_role_questionnaire AS m ON m.role_id = u.role_id
+    WHERE u.status = 1
+    ORDER BY m.questionnaire_id
+  </select>
   <sql id="eligibleSchool">
     FROM exam_user AS u
     JOIN exam_role_questionnaire AS m ON m.role_id = u.role_id AND m.questionnaire_id = #{questionnaireId}
@@ -27,5 +34,18 @@
     SELECT u.id <include refid="eligibleSchool"/>
     AND u.id &gt; #{afterId}
     ORDER BY u.id LIMIT 1000
+  </select>
+  <select id="listOrganizationRows" timeout="10"
+          resultType="com.guizhou.survey.auth.mapper.model.ExamineeOrgRow">
+    SELECT
+      u.city AS city,
+      u.county AS county,
+      u.school_name AS school_name
+    FROM exam_user AS u
+    WHERE u.city IS NOT NULL AND u.city &lt;&gt; ''
+      AND u.county IS NOT NULL AND u.county &lt;&gt; ''
+      AND u.school_name IS NOT NULL AND u.school_name &lt;&gt; ''
+    GROUP BY u.city, u.county, u.school_name
+    ORDER BY city, county, school_name
   </select>
 </mapper>

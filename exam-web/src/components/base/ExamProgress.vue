@@ -41,7 +41,6 @@ export default {
 .exam-progress {
   display: flex;
   align-items: center;
-  gap: 10px;
   min-width: 0;
 }
 
@@ -63,6 +62,7 @@ export default {
 
 .exam-progress__text {
   flex: none;
+  margin-left: 10px;
   font-size: 13px;
   color: #606266;
   font-variant-numeric: tabular-nums;

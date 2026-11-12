@@ -173,7 +173,8 @@ class AuthGlobalFilterTest {
     @Test
     void firstPasswordChangeCannotReadBusinessData() throws Exception {
         org.springframework.test.util.ReflectionTestUtils.setField(filter, "requireInitialPasswordChange", true);
-        LoginUser viewer = user("viewer");
+        LoginUser viewer = user("admin");
+        viewer.setPermissions(java.util.List.of("survey:report:view"));
         viewer.setMustChangePassword(true);
         String token = tokenOf(viewer);
         stubSession(token, viewer);
@@ -186,7 +187,8 @@ class AuthGlobalFilterTest {
 
     @Test
     void disabledInitialChangePolicyAlsoNormalizesOldPendingSessions() throws Exception {
-        LoginUser viewer = user("viewer");
+        LoginUser viewer = user("admin");
+        viewer.setPermissions(java.util.List.of("survey:report:view"));
         viewer.setMustChangePassword(true);
         String token = tokenOf(viewer);
         stubSession(token, viewer);
@@ -198,13 +200,11 @@ class AuthGlobalFilterTest {
         LoginUser actual = objectMapper.readValue(Base64.getDecoder().decode(
                 forwarded.get().getRequest().getHeaders().getFirst(AuthHeaders.USER_INFO)), LoginUser.class);
         assertEquals(false, actual.getMustChangePassword());
-        // 关闭改密策略不能绕过viewer原有的功能权限。
+        // 网关不再按固定角色裁剪接口；细粒度权限由目标服务的权限注解校验。
         MockServerWebExchange forbidden = MockServerWebExchange.from(MockServerHttpRequest.get("/api/user/admin/list")
                 .header(AuthHeaders.AUTHORIZATION, AuthHeaders.BEARER_PREFIX + token).build());
-        forwarded.set(null);
         filter.filter(forbidden, chain).block();
-        assertNull(forwarded.get());
-        assertTrue(forbidden.getResponse().getBodyAsString().block().contains("\"code\":403"));
+        assertNotNull(forwarded.get());
     }
 
     @Test

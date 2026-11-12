@@ -27,40 +27,59 @@
     </div>
 
     <div v-else class="paper">
+      <el-card v-if="submitted" shadow="never" class="submit-success">
+        <i class="el-icon-success submit-success__icon"></i>
+        <h3>问卷提交成功</h3>
+        <p>本次答案已受理。你可以再次填写，也可以返回选择其他问卷。</p>
+        <div class="submit-success__actions">
+          <el-button type="primary" @click="retryAnswering">再次填写</el-button>
+          <el-button @click="changeQuestionnaire">返回选择问卷</el-button>
+        </div>
+      </el-card>
+
+      <template v-else>
       <el-card shadow="never" class="paper-header">
         <div slot="header" class="paper-heading">
           <span class="card-title">{{ paper.questionnaire.name }}</span>
           <el-button type="text" @click="changeQuestionnaire">换一套问卷</el-button>
         </div>
         <p class="paper-summary">
-          共 {{ paper.questions.length }} 题 · {{ paper.rules.length }} 条规则 ·
-          {{ paper.questionnaire.allowMultiple ? '允许多次提交' : '仅允许提交一次' }}
+          当前显示 {{ visibleQuestions.length }} 题 · {{ paper.rules.length }} 条跳转规则 · 允许多次提交
         </p>
-        <el-alert title="当前仅接入取题与展示：可试填，答案仅保存在当前页面，刷新或离开后丢失；暂不执行跳转规则，也不提交答案。"
-                  type="warning" :closable="false" show-icon />
+        <el-alert v-if="submitError" :title="submitError" type="error" :closable="false" show-icon />
       </el-card>
       <el-empty v-if="!paper.questions.length" description="该问卷暂无题目，请联系管理员" />
       <div v-else class="paper-content">
-        <question-list :questions="paper.questions" :answers="answers" @answer="onAnswer" />
+        <question-list :questions="visibleQuestions" :answers="answers" :errors="errors" @answer="onAnswer" />
         <aside class="paper-nav">
-          <question-navigator :questions="paper.questions" :answers="answers" :current-id="currentId" @jump="jumpToQuestion" />
+          <question-navigator :questions="visibleQuestions" :answers="answers" :current-id="currentId" @jump="jumpToQuestion" />
         </aside>
       </div>
+      <div v-if="visibleQuestions.length" class="paper-actions">
+        <span>提交后仍可再次填写，答卷管理会保留每次提交记录。</span>
+        <gradient-button :loading="submitting" @click="openSubmit">提交问卷</gradient-button>
+      </div>
+      </template>
     </div>
+
+    <submit-confirm-dialog :visible.sync="submitDialogVisible" :missing="validationErrorList"
+      :loading="submitting" @confirm="confirmSubmit" />
   </exam-layout>
 </template>
 
 <script>
-import { fetchQuestionPaper } from '@/api/exam'
+import { fetchQuestionPaper, submitAnswers } from '@/api/exam'
 import QuestionList from '@/components/exam/QuestionList.vue'
 import QuestionNavigator from '@/components/exam/QuestionNavigator.vue'
+import SubmitConfirmDialog from '@/components/exam/SubmitConfirmDialog.vue'
 import ExamLayout from '@/components/ExamLayout.vue'
 import GradientButton from '@/components/GradientButton.vue'
+import { clearDraft, evaluateRules, initAnswers, toPayload, validateAll } from '@shared/question'
 
 export default {
   name: 'ExamHomeView',
 
-  components: { ExamLayout, GradientButton, QuestionList, QuestionNavigator },
+  components: { ExamLayout, GradientButton, QuestionList, QuestionNavigator, SubmitConfirmDialog },
 
   data () {
     return {
@@ -68,7 +87,14 @@ export default {
       loadError: '',
       paper: null,
       answers: {},
-      currentId: null
+      ruleState: { states: {}, questions: [] },
+      currentId: null,
+      errors: {},
+      validationErrors: [],
+      submitDialogVisible: false,
+      submitting: false,
+      submitted: false,
+      submitError: ''
     }
   },
 
@@ -85,6 +111,14 @@ export default {
 
     roleText () {
       return this.$store.getters.roleText
+    },
+
+    visibleQuestions () {
+      return this.ruleState.questions || []
+    },
+
+    validationErrorList () {
+      return this.validationErrors
     },
 
     /**
@@ -122,8 +156,14 @@ export default {
           throw new Error('题目数据格式异常，请重试或联系管理员')
         }
         this.paper = paper
-        this.answers = {}
+        this.answers = initAnswers(paper.questions)
+        this.ruleState = { states: {}, questions: paper.questions }
         this.currentId = null
+        this.errors = {}
+        this.validationErrors = []
+        this.submitted = false
+        this.submitError = ''
+        this.recalculateRules()
       } catch (e) {
         this.loadError = e.message || '加载题目失败，请重试'
       } finally {
@@ -132,8 +172,70 @@ export default {
     },
 
     onAnswer ({ id, value }) {
-      this.$set(this.answers, id, value)
+      this.answers = { ...this.answers, [id]: value }
       this.currentId = id
+      this.errors = {}
+      this.validationErrors = []
+      this.recalculateRules()
+    },
+
+    recalculateRules () {
+      if (!this.paper) return
+      const evaluation = evaluateRules(this.paper.questions, this.paper.rules, this.answers)
+      this.answers = evaluation.answers
+      this.ruleState = evaluation
+      const currentVisible = evaluation.questions.some(q => String(q.id) === String(this.currentId))
+      if (this.currentId && !currentVisible) this.currentId = null
+    },
+
+    validate () {
+      this.recalculateRules()
+      const result = validateAll(this.visibleQuestions, this.answers)
+      this.errors = {}
+      result.errors.forEach(error => {
+        this.$set(this.errors, String(error.id), error.msg)
+      })
+      this.validationErrors = result.errors
+      return result
+    },
+
+    openSubmit () {
+      if (this.submitting) return
+      const result = this.validate()
+      this.submitDialogVisible = true
+      if (!result.ok) {
+        const first = result.errors[0]
+        if (first) this.jumpToQuestion(String(first.id))
+      }
+    },
+
+    async confirmSubmit () {
+      if (this.submitting) return
+      const result = this.validate()
+      if (!result.ok) return
+      this.submitting = true
+      this.submitError = ''
+      try {
+        await submitAnswers(toPayload(this.visibleQuestions, this.answers))
+        this.submitDialogVisible = false
+        this.submitted = true
+        if (this.paper) clearDraft(this.paper.questionnaire.id)
+      } catch (error) {
+        this.submitError = error.message || '交卷失败，请稍后重试'
+      } finally {
+        this.submitting = false
+      }
+    },
+
+    retryAnswering () {
+      this.submitted = false
+      this.answers = initAnswers(this.paper.questions)
+      this.ruleState = { states: {}, questions: this.paper.questions }
+      this.errors = {}
+      this.validationErrors = []
+      this.currentId = null
+      this.submitError = ''
+      this.recalculateRules()
     },
 
     jumpToQuestion (id) {
@@ -162,14 +264,17 @@ export default {
   padding-bottom: 24px;
 }
 .info-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-bottom: 20px;
+  font-size: 0;
+  margin: 0 -6px 8px;
 }
 .info-cell {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  width: calc(50% - 12px);
+  margin: 0 6px 12px;
+  vertical-align: top;
+  box-sizing: border-box;
+  font-size: 14px;
   background: #f7f9fd;
   border: 1px solid #edf1f8;
   border-radius: 12px;
@@ -243,21 +348,71 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+}
+.paper-heading > span {
+  flex: 1;
+  min-width: 0;
+}
+.paper-heading ::v-deep .el-button {
+  margin-left: 16px;
 }
 .paper-summary {
   margin: 0 0 16px;
   color: #606266;
   font-size: 13px;
 }
+.paper-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 16px;
+  padding: 16px;
+  background: #fff;
+  border-radius: 8px;
+}
+.paper-actions > span {
+  flex: 1;
+  min-width: 0;
+  margin-right: 16px;
+  color: #909399;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.submit-success {
+  width: 100%;
+  max-width: 680px;
+  margin: 48px auto;
+  text-align: center;
+}
+.submit-success__icon {
+  color: #67c23a;
+  font-size: 52px;
+}
+.submit-success h3 {
+  margin: 14px 0 8px;
+  color: #303133;
+}
+.submit-success p {
+  color: #606266;
+  line-height: 1.7;
+}
+.submit-success__actions {
+  margin-top: 20px;
+  display: flex;
+  justify-content: center;
+}
+.submit-success__actions ::v-deep .el-button {
+  margin: 0 6px;
+}
 .paper-content {
   display: flex;
   align-items: flex-start;
-  gap: 16px;
 }
 .paper-content > .question-list {
   flex: 1;
   min-width: 0;
+  padding-right: 16px;
+  box-sizing: border-box;
 }
 .paper-nav {
   width: 220px;
@@ -275,9 +430,28 @@ export default {
   .paper-nav,
   .paper-content > .question-list {
     width: 100%;
+    padding-right: 0;
   }
   .paper-nav {
     position: static;
+  }
+  .paper-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .paper-actions > span {
+    margin: 0 0 12px;
+  }
+  .submit-success__actions {
+    flex-direction: column;
+  }
+  .submit-success__actions ::v-deep .el-button {
+    margin: 6px 0;
+  }
+}
+@media (max-width: 600px) {
+  .info-cell {
+    width: calc(100% - 12px);
   }
 }
 </style>

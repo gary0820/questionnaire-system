@@ -38,6 +38,7 @@ export * from './constants'
 export * from './utils/question'
 export * from './utils/answer'
 export * from './utils/validate'
+export * from './utils/rules'
 
 const components = {
   QuestionRenderer,

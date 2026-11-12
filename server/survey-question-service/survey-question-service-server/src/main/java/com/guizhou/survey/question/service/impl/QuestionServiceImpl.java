@@ -55,7 +55,7 @@ public class QuestionServiceImpl implements QuestionService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public Integer create(QuestionSaveRequestDTO request) {
-        QuestionPermissions.requireAdmin();
+        QuestionPermissions.requireQuestionAdd();
         Questionnaire questionnaire = lifecycle.lock(request.getQuestionnaireId());
         validator.validateQuestion(request);
         checkOrder(request, null);
@@ -68,7 +68,7 @@ public class QuestionServiceImpl implements QuestionService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public void update(Integer id, QuestionSaveRequestDTO request) {
-        QuestionPermissions.requireAdmin();
+        QuestionPermissions.requireQuestionEdit();
         Question previous = requireQuestion(id);
         Questionnaire questionnaire = lifecycle.lock(previous.getQuestionnaireId());
         previous = requireQuestion(id);
@@ -100,7 +100,7 @@ public class QuestionServiceImpl implements QuestionService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public void delete(Integer id) {
-        QuestionPermissions.requireAdmin();
+        QuestionPermissions.requireQuestionRemove();
         Question question = requireQuestion(id);
         Questionnaire questionnaire = lifecycle.lock(question.getQuestionnaireId());
         requireQuestion(id);

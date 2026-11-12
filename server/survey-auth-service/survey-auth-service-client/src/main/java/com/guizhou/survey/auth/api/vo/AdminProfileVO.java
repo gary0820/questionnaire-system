@@ -44,4 +44,11 @@ public class AdminProfileVO {
     private String orgName;
     private Boolean mustChangePassword;
     private java.util.List<String> permissions;
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long roleId;
+    private String roleKey;
+    private String roleName;
+    private Integer dataScope;
+    private Boolean superAdmin;
+    private java.util.List<AdminMenuVO> menus;
 }

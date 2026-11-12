@@ -9,8 +9,14 @@ import store from './store'
 Vue.use(ElementUI)
 Vue.config.productionTip = false
 
-new Vue({
+const app = new Vue({
   router,
   store,
   render: h => h(App)
 }).$mount('#app')
+
+if (window.__examBootReady) {
+  window.__examBootReady()
+}
+
+export default app

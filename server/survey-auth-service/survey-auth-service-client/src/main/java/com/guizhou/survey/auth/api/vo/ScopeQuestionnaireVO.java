@@ -10,4 +10,5 @@ public class ScopeQuestionnaireVO {
     private Integer id;
     private String name;
     private Integer status;
+    private Integer sortNo;
 }

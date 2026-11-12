@@ -2,6 +2,8 @@ package com.guizhou.survey.exam.controller;
 
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.api.ResultCode;
+import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.exam.api.dto.AnswerSpoolQueryDTO;
 import com.guizhou.survey.exam.api.vo.AnswerSpoolPageVO;
 import com.guizhou.survey.exam.service.AdminAnswerSpoolService;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/answer-spool")
 @RequiredArgsConstructor
 @Tag(name = "交卷补投管理", description = "交卷消息 Redis 暂存队列的监控与人工干预，仅管理员")
+@RequirePermission(PermissionCodes.SPOOL_VIEW)
 public class AdminAnswerSpoolController {
 
     private final AdminAnswerSpoolService spoolService;
@@ -37,6 +40,7 @@ public class AdminAnswerSpoolController {
     }
 
     @PostMapping("/{spoolId}/redeliver")
+    @RequirePermission(PermissionCodes.SPOOL_RETRY)
     @Operation(summary = "手动重新投递",
             description = "摘除条目后立即同步等 confirm 补投；失败时计数清零重新排队并返回业务错误码（人工干预视为新一轮）")
     public Result<Void> redeliver(
@@ -48,6 +52,7 @@ public class AdminAnswerSpoolController {
     }
 
     @PostMapping("/{spoolId}/dead")
+    @RequirePermission(PermissionCodes.SPOOL_DEAD)
     @Operation(summary = "手动转死信", description = "只对「待补投」队列生效；转死后不再自动补投，留待人工处理")
     public Result<Void> moveToDead(
             @Parameter(description = "条目 ID", example = "9f1c2a6b")

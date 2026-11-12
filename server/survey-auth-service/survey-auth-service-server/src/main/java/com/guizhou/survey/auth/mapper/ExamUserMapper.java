@@ -6,6 +6,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.entity.ExamUser;
 import org.apache.ibatis.annotations.Mapper;
@@ -51,6 +52,15 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
                                      @Param("usernameUpper") String usernameUpper,
                                      @Param("anchorUserId") Long anchorUserId);
 
+    /** 数据范围受限时的名单分页，只返回授权学校下的答卷者主键。 */
+    List<Long> selectPageIdsWithRoleScoped(@Param("dto") ExamUserPageDTO dto,
+                                            @Param("offset") long offset,
+                                            @Param("limit") int limit,
+                                            @Param("reverse") boolean reverse,
+                                            @Param("usernameUpper") String usernameUpper,
+                                            @Param("anchorUserId") Long anchorUserId,
+                                            @Param("schoolScopes") List<SchoolScopeVO> schoolScopes);
+
     /** 名单分页第二阶段：只按当页主键回表并关联角色字典。 */
     List<ExamUserPageVO.Item> selectPageByIdsWithRole(@Param("ids") List<Long> ids);
 
@@ -64,6 +74,11 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
      */
     long countWithRole(@Param("dto") ExamUserPageDTO dto,
                        @Param("usernameUpper") String usernameUpper);
+
+    /** 数据范围受限时的名单总数，过滤条件与分页查询完全一致。 */
+    long countWithRoleScoped(@Param("dto") ExamUserPageDTO dto,
+                             @Param("usernameUpper") String usernameUpper,
+                             @Param("schoolScopes") List<SchoolScopeVO> schoolScopes);
 
     /**
      * 按问卷筛「应签名单」的答卷者 id —— 只出主键，给 report 算未提交名单用。

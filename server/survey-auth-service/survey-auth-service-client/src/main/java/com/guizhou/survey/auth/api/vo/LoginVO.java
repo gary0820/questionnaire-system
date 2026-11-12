@@ -52,6 +52,13 @@ public class LoginVO {
     private String orgName;
     private Boolean mustChangePassword;
     private java.util.List<String> permissions;
+    @JsonSerialize(using = ToStringSerializer.class)
+    private Long roleId;
+    private String roleKey;
+    private String roleName;
+    private Integer dataScope;
+    private Boolean superAdmin;
+    private java.util.List<AdminMenuVO> menus;
 
     /** 仅答卷者：角色机器码，如 student_primary */
     @Schema(description = "仅答卷者：角色机器码，如 student_primary")

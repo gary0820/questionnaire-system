@@ -3,6 +3,7 @@
     :visible="visible"
     title="交卷确认"
     width="440px"
+    custom-class="submit-confirm-dialog"
     :close-on-click-modal="false"
     :show-close="!loading"
     append-to-body
@@ -23,22 +24,20 @@
         </span>
       </div>
 
-      <p class="confirm__note">未作答的题不会提交，也不会计入统计。</p>
+      <p class="confirm__note">请返回补充所有必答题后再提交。</p>
     </div>
 
     <p v-else class="confirm__lead">
       <i class="el-icon-success confirm__icon confirm__icon--ok"></i>
-      全部题目已作答，确认提交吗？
-    </p>
-
-    <p v-if="!allowMultiple" class="confirm__warn">
-      本问卷<b>只能提交一次</b>，提交后不能修改，请确认无误。
+      可见必答题均已完成，确认提交吗？
     </p>
 
     <div slot="footer">
-      <el-button :disabled="loading" @click="$emit('update:visible', false)">再检查一下</el-button>
-      <el-button type="primary" :loading="loading" @click="$emit('confirm')">
-        {{ missing.length ? '仍要提交' : '确认提交' }}
+      <el-button :disabled="loading" @click="$emit('update:visible', false)">
+        {{ missing.length ? '返回补答' : '再检查一下' }}
+      </el-button>
+      <el-button type="primary" :loading="loading" :disabled="missing.length > 0" @click="$emit('confirm')">
+        确认提交
       </el-button>
     </div>
   </el-dialog>
@@ -50,8 +49,7 @@
  *
  * 两件事必须说清楚，否则考生会反复来问：
  * 1. 还有几题没答（列出题号，别只说"有 5 题未答"）
- * 2. 能不能重交（allow_multiple=0 的卷子要显式警告 ——
- *    这是唯一一处能让考生在提交前意识到"交了就改不了"的机会）
+ * 2. 选答题允许留空，提交后也仍可再次填写
  *
  * 未答清单只显示前 8 个题号：全列出来在小屏上会把按钮挤出视口，
  * 反正总数已经写明了。
@@ -63,9 +61,7 @@ export default {
     visible: { type: Boolean, default: false },
     /** 未答题目：[{ id, index, qNo, title }] */
     missing: { type: Array, default: () => [] },
-    loading: { type: Boolean, default: false },
-    /** 是否允许同一人多次提交（questionnaire.allow_multiple） */
-    allowMultiple: { type: Boolean, default: true }
+    loading: { type: Boolean, default: false }
   },
 
   computed: {
@@ -100,13 +96,14 @@ export default {
 }
 
 .confirm__list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
+  font-size: 0;
+  margin: 0 -3px 10px;
 }
 
 .confirm__chip {
+  display: inline-block;
+  vertical-align: top;
+  margin: 0 3px 6px;
   padding: 1px 8px;
   border: 1px solid #f5dab1;
   background: #fdf6ec;
@@ -127,13 +124,9 @@ export default {
   margin: 0;
 }
 
-.confirm__warn {
-  margin: 14px 0 0;
-  padding: 8px 12px;
-  background: #fef0f0;
-  border-radius: 4px;
-  font-size: 13px;
-  color: #f56c6c;
-  line-height: 1.6;
+</style>
+<style>
+.submit-confirm-dialog {
+  max-width: calc(100vw - 32px);
 }
 </style>

@@ -4,10 +4,14 @@
       title="后台账号"
     >
       <template #actions>
-        <el-button v-permission="'system:org:manage'" size="small" @click="orgOpen = true">新增机构</el-button>
+        <el-button v-permission="'system:org:sync'" size="small" :loading="orgSyncing"
+          @click="syncSchoolOrganizations">同步学校信息</el-button>
+        <el-button v-permission="'system:user:remove'" size="small" type="danger" plain
+          :disabled="!selectedRows.length" @click="batchDelete">批量删除</el-button>
+        <el-button v-permission="'system:user:download'" size="small" @click="exportSchoolAccounts">导出学校账号</el-button>
         <el-button v-permission="'system:user:allocate'" size="small" @click="openAllocation">批量分配</el-button>
-        <el-button v-permission="'system:user:allocate'" size="small" @click="openHistory">分配记录</el-button>
-        <el-button v-permission="'system:user:manage'" size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增账号</el-button>
+        <el-button v-permission="'system:user:history'" size="small" @click="openHistory">分配记录</el-button>
+        <el-button v-permission="'system:user:add'" size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增账号</el-button>
       </template>
     </page-header>
 
@@ -18,23 +22,27 @@
       <el-input v-model="orgFilter" size="small" placeholder="搜索机构" clearable />
       <el-tree ref="orgTree" :data="orgTree" node-key="id" :props="{ label: 'name' }"
         :filter-node-method="(value, node) => !value || node.name.includes(value)"
-        highlight-current :default-expanded-keys="orgTree.map(n => n.id)"
+        highlight-current default-expand-all
         @node-click="node => selectedOrg = node.id" />
     </aside>
     <section class="account-table">
     <el-input v-model="accountFilter" size="small" placeholder="搜索登录名 / 姓名 / 所属机构" clearable style="max-width: 350px; margin-bottom: 12px" />
     <pro-table
+      ref="accountTable"
       :data="filteredRows"
       :loading="loading"
       :show-pager="false"
       row-key="id"
+      selection
+      :selectable="canSelectAccount"
+      @selection-change="selectedRows = $event"
     >
       <el-table-column prop="username" label="登录名" min-width="150" />
       <el-table-column prop="realName" label="姓名" width="130" />
       <el-table-column prop="orgName" label="所属机构" min-width="170" />
       <el-table-column label="角色" width="130">
         <template #default="{ row }">
-          <el-tag :type="roleTag(row.role)[1]" size="small">{{ roleTag(row.role)[0] }}</el-tag>
+          <el-tag :type="row.roleKey === 'super_admin' ? 'danger' : 'info'" size="small">{{ row.roleName || row.roleKey }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="90">
@@ -48,15 +56,18 @@
       </el-table-column>
       <el-table-column label="操作" width="215" align="center" fixed="right">
         <template #default="{ row }">
-          <el-button type="text" size="mini" @click="openEdit(row)">编辑</el-button>
-          <el-button type="text" size="mini" @click="resetPassword(row)">重置密码</el-button>
-          <confirm-button
-            :text="row.status === 1 ? '停用' : '启用'"
-            :message="row.status === 1
-              ? '停用后该账号立即掉线且无法再登录管理端，确定停用？'
-              : '启用后该账号可以重新登录管理端。'"
-            @confirm="toggleStatus(row)"
-          />
+          <template v-if="row.roleKey !== 'super_admin'">
+            <el-button v-permission="'system:user:edit'" type="text" size="mini" @click="openEdit(row)">编辑</el-button>
+            <el-button v-permission="'system:user:reset'" type="text" size="mini" @click="resetPassword(row)">重置密码</el-button>
+            <confirm-button
+              v-permission="'system:user:status'"
+              :text="row.status === 1 ? '停用' : '启用'"
+              :message="row.status === 1
+                ? '停用后该账号立即掉线且无法再登录管理端，确定停用？'
+                : '启用后该账号可以重新登录管理端。'"
+              @confirm="toggleStatus(row)"
+            />
+          </template>
         </template>
       </el-table-column>
     </pro-table>
@@ -72,58 +83,53 @@
       width="480px"
       @submit="save"
     >
-      <!-- el-form-item 必须写 prop：不写的话 rules 完全不生效（只剩一个红星） -->
-      <el-form-item label="登录名" prop="username">
-        <el-input
-          v-model="form.username"
-          :disabled="isEdit"
-          placeholder="小写字母开头，可含数字与下划线"
-        />
-      </el-form-item>
-      <el-form-item v-if="!isEdit" label="初始密码" prop="password">
-        <el-input v-model="form.password" show-password placeholder="6~32 位" />
-      </el-form-item>
+      <el-alert v-if="!isEdit" title="保存后自动生成10位字母数字账号，初始密码为 Aa123456。"
+        type="info" :closable="false" />
       <el-form-item label="姓名" prop="realName">
         <el-input v-model="form.realName" placeholder="可不填" />
       </el-form-item>
-      <el-form-item label="角色" prop="role">
-        <el-radio-group v-model="form.role">
-          <el-radio label="admin">管理员（全权）</el-radio>
-          <el-radio label="viewer">只读（能看不能改）</el-radio>
-        </el-radio-group>
+      <el-form-item label="后台角色" prop="roleId">
+        <el-select v-model="form.roleId" filterable placeholder="请选择角色" style="width: 100%" @change="form.orgId = null">
+          <el-option v-for="role in formRoles" :key="role.id" :value="role.id"
+            :label="role.roleName + '（' + dataScopeLabel(role.dataScope) + '）'" />
+        </el-select>
       </el-form-item>
-      <el-form-item v-if="form.role === 'viewer'" label="所属机构" prop="orgId">
-        <el-select v-model="form.orgId" filterable placeholder="请选择机构（可看本机构及下级）" style="width: 100%">
-          <el-option v-for="org in orgs" :key="org.id" :value="org.id" :label="org.name + ' [' + org.code + ']'"
+      <el-form-item v-if="orgRequired" label="所属机构" prop="orgId">
+        <el-select v-model="form.orgId" filterable placeholder="请选择所属机构" style="width: 100%">
+          <el-option v-for="org in orgOptions" :key="org.id" :value="org.id" :label="org.name + ' [' + org.code + ']'"
             :disabled="org.status !== 1" />
         </el-select>
       </el-form-item>
     </form-dialog>
 
-    <el-dialog title="新增参测机构" :visible.sync="orgOpen" width="500px">
-      <el-form label-width="90px" size="small">
-        <el-form-item label="机构类型"><el-select v-model="orgForm.type">
-          <el-option v-for="(label, value) in orgTypes" :key="value" :label="label" :value="value" />
-        </el-select></el-form-item>
-        <el-form-item v-if="orgForm.type !== 'province'" label="上级机构"><el-select v-model="orgForm.parentId" filterable>
-          <el-option v-for="org in orgs.filter(o => o.type !== 'school')" :key="org.id" :value="org.id" :label="org.name" />
-        </el-select></el-form-item>
-        <el-form-item label="机构编码"><el-input v-model="orgForm.code" maxlength="64" /></el-form-item>
-        <el-form-item label="规范名称"><el-input v-model="orgForm.name" maxlength="120" /></el-form-item>
-      </el-form>
-      <span slot="footer"><el-button @click="orgOpen = false">取消</el-button>
-        <el-button type="primary" :loading="orgSaving" @click="saveOrg">保存机构</el-button></span>
+    <el-dialog title="账号创建成功" :visible.sync="credentialOpen" width="480px" :close-on-click-modal="false">
+      <el-alert title="初始密码只在这里显示一次，请妥善记录。学校账号也可通过“导出学校账号”再次查看默认密码。"
+        type="warning" :closable="false" />
+      <el-descriptions :column="1" border class="credential-info">
+        <el-descriptions-item label="登录账号">{{ credentialInfo.username }}</el-descriptions-item>
+        <el-descriptions-item label="初始密码">{{ credentialInfo.initialPassword }}</el-descriptions-item>
+      </el-descriptions>
+      <span slot="footer">
+        <el-button type="primary" @click="credentialOpen = false">已记录</el-button>
+      </span>
     </el-dialog>
 
-    <el-dialog title="批量分配只读账号" :visible.sync="allocationOpen" width="720px" :close-on-click-modal="false">
-      <el-alert title="每批最多100个机构；已有账号只跳过，不重置。凭据CSV含敏感密码，请安全保存与发放；可在登录后主动修改密码。"
+    <el-dialog title="批量分配后台账号" :visible.sync="allocationOpen" width="720px" :close-on-click-modal="false">
+      <el-alert title="先选择后台角色。已有“学校+角色”账号只跳过，不重置。凭据CSV含敏感密码，请安全保存。"
         type="warning" :closable="false" />
-      <el-checkbox v-model="allocationDescendants" @change="allocationPreview = []">包含所选机构的下级机构</el-checkbox>
+      <el-select v-model="allocationRoleId" filterable placeholder="选择后台角色" style="width: 100%; margin: 12px 0"
+        @change="allocationRoleChanged">
+        <el-option v-for="role in allocationRoles" :key="role.id" :value="role.id"
+          :label="role.roleName + '（' + dataScopeLabel(role.dataScope) + '）'" />
+      </el-select>
       <el-tree ref="allocationTree" :data="orgTree" :props="{ label: 'name' }" node-key="id" show-checkbox
-        :check-strictly="true" :default-expanded-keys="orgTree.map(n => n.id)" @check="allocationPreview = []" />
-      <el-button size="small" @click="preview">预览所选机构</el-button>
+        default-expand-all @check="allocationPreview = []" />
+      <p class="dialog-hint">批量分配统一按学校生成账号；勾选市州或区县时，会自动展开为该范围内的全部学校。</p>
+      <el-button size="small" :disabled="!allocationRoleId" @click="preview">预览所选机构</el-button>
       <el-table v-if="allocationPreview.length" :data="allocationPreview" size="mini" max-height="220">
-        <el-table-column prop="orgName" label="机构" /><el-table-column prop="username" label="登录账号" />
+        <el-table-column prop="orgName" label="机构" />
+        <el-table-column prop="roleName" label="后台角色" width="130" />
+        <el-table-column prop="username" label="登录账号" />
         <el-table-column label="处理"><template #default="{ row }">{{ row.outcome === 'create' ? '新建' : '已有账号，跳过' }}</template></el-table-column>
       </el-table>
       <span slot="footer"><el-button :disabled="allocating" @click="allocationOpen = false">关闭</el-button>
@@ -137,9 +143,11 @@
         <el-table-column prop="id" label="批次" min-width="190" />
         <el-table-column prop="created" label="新建" width="70" />
         <el-table-column prop="skipped" label="跳过" width="70" />
+        <el-table-column prop="roleName" label="后台角色" width="130" />
         <el-table-column prop="expiresAt" label="凭据到期时间" min-width="170" />
         <el-table-column label="操作" width="150"><template #default="{ row }">
-          <el-button type="text" :disabled="!row.credentialsAvailable" @click="downloadCredentials(row)">下载初始密码</el-button>
+          <el-button v-permission="'system:user:download'" type="text"
+            :disabled="!row.credentialsAvailable" @click="downloadCredentials(row)">下载初始密码</el-button>
         </template></el-table-column>
       </el-table>
     </el-dialog>
@@ -167,9 +175,13 @@ import ConfirmButton from '@/components/base/ConfirmButton.vue'
 
 import {
   listSysUsers, createSysUser, updateSysUser, updateSysUserStatus, resetSysUserPassword
-  , listOrgs, createOrg, previewAllocation, allocateAccounts, allocationHistory
+  , batchDeleteSysUsers, listOrgs, previewAllocation, allocateAccounts, allocationHistory,
+  syncSchoolOrganizations as syncSchoolOrganizationsApi, schoolAccountExportUrl
 } from '@/api/sysUser'
 import { protectedDownload } from '@/utils/protectedDownload'
+import { fileTimestamp } from '@/utils/download'
+import { listEnabledRoles } from '@/api/rbac'
+import { normalizeOrgSelection } from '@/utils/orgSelection.mjs'
 
 export default {
   name: 'SysUserManageView',
@@ -183,11 +195,12 @@ export default {
       rows: [],
       formOpen: false,
       isEdit: false,
+      selectedRows: [], credentialOpen: false,
+      orgSyncing: false,
+      credentialInfo: { username: '', initialPassword: '' },
       orgs: [], selectedOrg: null, orgFilter: '', accountFilter: '',
-      orgOpen: false, orgSaving: false,
-      orgForm: { parentId: null, type: 'school', code: '', name: '' },
-      orgTypes: { province: '省', city: '市州', county: '区县', school: '学校' },
-      allocationOpen: false, allocationPreview: [], allocating: false, allocationRequest: null, allocationDescendants: true,
+      roles: [],
+      allocationOpen: false, allocationPreview: [], allocating: false, allocationRequest: null, allocationRoleId: null,
       historyOpen: false, history: [],
 
       statusMap: { 1: ['启用', 'success'], 0: ['停用', 'info'] },
@@ -197,6 +210,16 @@ export default {
   },
 
   computed: {
+    selectedRole () { return this.roles.find(role => role.id === this.form.roleId) },
+    formRoles () { return this.roles.filter(role => !role.superAdmin) },
+    allocationRoles () { return this.roles.filter(role => role.dataScope !== 1) },
+    orgRequired () { return this.selectedRole && this.selectedRole.dataScope !== 1 },
+    orgOptions () {
+      const available = this.orgs.filter(org => org.status === 1)
+      return this.isSchoolRole(this.selectedRole)
+        ? available.filter(org => org.type === 'school')
+        : available
+    },
     assignedCount () { return this.orgs.filter(org => this.rows.some(row => row.orgId === org.id)).length },
     orgTree () {
       const nodes = this.orgs.map(org => ({ ...org, children: [] }))
@@ -219,30 +242,12 @@ export default {
       return this.rows.filter(row => (!this.selectedOrg || ids.has(row.orgId)) &&
         [row.username, row.realName, row.orgName].some(value => String(value || '').includes(this.accountFilter)))
     },
-    /**
-     * 校验规则。
-     *
-     * password 只在新增时校验：编辑态那个输入框根本没渲染，
-     * 规则留着也只会让人以为是 bug。
-     */
     rules () {
-      const base = {
-        username: [
-          { required: true, message: '请输入登录名', trigger: 'blur' },
-          { pattern: /^[a-z][a-z0-9_]*$/, message: '小写字母开头，可含小写字母、数字、下划线', trigger: 'blur' },
-          { min: 3, max: 64, message: '登录名长度需在 3~64 位之间', trigger: 'blur' }
-        ],
-        role: [{ required: true, message: '请选择角色', trigger: 'change' }],
-        orgId: [{ validator: (rule, value, done) => done(this.form.role === 'viewer' && !value
+      return {
+        roleId: [{ required: true, message: '请选择后台角色', trigger: 'change' }],
+        orgId: [{ validator: (rule, value, done) => done(this.orgRequired && !value
           ? new Error('请选择所属机构') : undefined), trigger: 'change' }]
       }
-      if (!this.isEdit) {
-        base.password = [
-          { required: true, message: '请输入初始密码', trigger: 'blur' },
-          { min: 6, max: 32, message: '密码长度需在 6~32 位之间', trigger: 'blur' }
-        ]
-      }
-      return base
     }
   },
 
@@ -253,32 +258,24 @@ export default {
   watch: { orgFilter (value) { this.$refs.orgTree?.filter(value) } },
 
   methods: {
-    async saveOrg () {
-      this.orgSaving = true
-      try {
-        await createOrg({ ...this.orgForm, parentId: this.orgForm.type === 'province' ? null : this.orgForm.parentId })
-        this.orgOpen = false
-        this.orgForm = { parentId: null, type: 'school', code: '', name: '' }
-        this.$message.success('机构已新增')
-        await this.loadData()
-      } finally { this.orgSaving = false }
+    openAllocation () { this.allocationOpen = true; this.allocationPreview = []; this.allocationRequest = null; this.allocationRoleId = null },
+    allocationRoleChanged () {
+      this.allocationPreview = []
+      this.$nextTick(() => {
+        if (this.$refs.allocationTree) this.$refs.allocationTree.setCheckedKeys([])
+      })
     },
-    openAllocation () { this.allocationOpen = true; this.allocationPreview = []; this.allocationRequest = null },
     async preview () {
-      const selected = new Set(this.$refs.allocationTree.getCheckedKeys())
-      if (this.allocationDescendants) {
-        const queue = Array.from(selected)
-        for (let index = 0; index < queue.length; index++) {
-          this.orgs.filter(org => org.parentId === queue[index]).forEach(org => {
-            if (!selected.has(org.id)) { selected.add(org.id); queue.push(org.id) }
-          })
-        }
-      }
-      const ids = Array.from(selected)
-      if (!ids.length || ids.length > 100) { this.$message.warning('请选择1~100个机构；较大范围请按市州或区县分批'); return }
+      if (!this.allocationRoleId) { this.$message.warning('请先选择人员类型'); return }
+      const ids = normalizeOrgSelection(this.orgs, this.$refs.allocationTree.getCheckedKeys())
+      if (!ids.length) { this.$message.warning('请至少选择一个机构'); return }
       const random = new Uint32Array(4)
       crypto.getRandomValues(random)
-      this.allocationRequest = { orgIds: ids, requestId: Array.from(random, n => n.toString(16).padStart(8, '0')).join('') }
+      this.allocationRequest = {
+        orgIds: ids,
+        roleId: this.allocationRoleId,
+        requestId: Array.from(random, n => n.toString(16).padStart(8, '0')).join('')
+      }
       this.allocationPreview = await previewAllocation(this.allocationRequest)
     },
     async allocate () {
@@ -301,20 +298,26 @@ export default {
       } catch (error) { if (error instanceof Error) this.$message.error(error.message) }
     },
     emptyForm () {
-      // 默认只读：新建账号时最常给的是 viewer，选 admin 应当是显式动作
-      return { id: null, username: '', password: '', realName: '', role: 'viewer', orgId: null }
+      return { id: null, realName: '', roleId: null, orgId: null }
     },
 
-    roleTag (role) {
-      return role === 'admin' ? ['管理员', 'danger'] : ['只读', 'info']
+    dataScopeLabel (scope) {
+      return ({ 1: '全部机构', 2: '指定机构子树', 3: '仅本机构', 4: '本机构及下级' })[scope] || '未配置'
+    },
+    isSchoolRole (role) {
+      return role && role.roleKey === 'school_admin'
     },
 
     async loadData () {
       this.loading = true
       try {
-        const [rows, orgs] = await Promise.all([listSysUsers(), listOrgs()])
+        const [rows, orgs, roles] = await Promise.all([listSysUsers(), listOrgs(), listEnabledRoles()])
         this.rows = rows || []
         this.orgs = orgs || []
+        this.roles = roles || []
+        this.selectedRows = []
+        await this.$nextTick()
+        if (this.$refs.accountTable) this.$refs.accountTable.clearSelection()
       } catch (e) {
         // request.js 的拦截器已经弹过错误提示，这里只保证页面不崩
         this.rows = []
@@ -333,10 +336,8 @@ export default {
       this.isEdit = true
       this.form = {
         id: row.id,
-        username: row.username,
-        password: '',
         realName: row.realName || '',
-        role: row.role,
+        roleId: row.roleId,
         orgId: row.orgId || null
       }
       this.formOpen = true
@@ -349,18 +350,18 @@ export default {
           // 编辑只传姓名与角色：登录名不可改，密码走重置接口
           await updateSysUser(this.form.id, {
             realName: this.form.realName,
-            role: this.form.role,
-            orgId: this.form.role === 'viewer' ? this.form.orgId : null
+            roleId: this.form.roleId,
+            orgId: this.orgRequired ? this.form.orgId : null
           })
           this.$message.success('已保存修改')
         } else {
-          await createSysUser({
-            username: this.form.username,
-            password: this.form.password,
+          const result = await createSysUser({
             realName: this.form.realName,
-            role: this.form.role,
-            orgId: this.form.role === 'viewer' ? this.form.orgId : null
+            roleId: this.form.roleId,
+            orgId: this.orgRequired ? this.form.orgId : null
           })
+          this.credentialInfo = result
+          this.credentialOpen = true
           this.$message.success('已新增账号')
         }
         this.formOpen = false
@@ -395,6 +396,53 @@ export default {
       }).catch(() => {
         // 点「取消」也走这里；接口失败由 request.js 的拦截器统一提示
       })
+    },
+
+    canSelectAccount (row) {
+      return row.roleKey !== 'super_admin'
+    },
+
+    async syncSchoolOrganizations () {
+      try {
+        await this.$confirm('将从用户表重新统计省、市、区县、学校，并替换 sys_org 现有机构。'
+          + '如有账号或角色仍绑定将被删除的机构，同步会被拒绝。是否继续？',
+        '同步学校信息', { type: 'warning', confirmButtonText: '开始同步' })
+      } catch (e) {
+        return
+      }
+      this.orgSyncing = true
+      try {
+        const result = await syncSchoolOrganizationsApi()
+        await this.loadData()
+        this.$message.success('同步完成：' + result.cityCount + ' 个市州、'
+          + result.countyCount + ' 个区县、' + result.schoolCount + ' 所学校')
+      } finally {
+        this.orgSyncing = false
+      }
+    },
+
+    async batchDelete () {
+      if (!this.selectedRows.length) return
+      const names = this.selectedRows.slice(0, 5).map(row => row.username).join('、')
+      const suffix = this.selectedRows.length > 5 ? ' 等' : ''
+      try {
+        await this.$confirm('确定删除 ' + this.selectedRows.length + ' 个账号：' + names + suffix + '？删除后不可恢复。',
+          '批量删除账号', { type: 'warning' })
+      } catch (e) {
+        return
+      }
+      const result = await batchDeleteSysUsers(this.selectedRows.map(row => row.id))
+      this.$message.success('已删除 ' + result + ' 个账号')
+      await this.loadData()
+    },
+
+    async exportSchoolAccounts () {
+      try {
+        await protectedDownload(schoolAccountExportUrl,
+          '学校账号-' + fileTimestamp() + '.csv')
+      } catch (error) {
+        if (error instanceof Error) this.$message.error(error.message)
+      }
     }
   }
 }
@@ -410,6 +458,9 @@ export default {
 .sys-user ::v-deep .page-header { flex-wrap: wrap; }
 .sys-user ::v-deep .page-header__main { flex: 1; min-width: 280px; }
 .sys-user ::v-deep .page-header__actions { flex-wrap: wrap; }
+.sys-user ::v-deep .el-dialog {
+  max-width: calc(100vw - 32px);
+}
 @media (max-width: 1100px) {
   .account-layout { display: block; }
   .org-sidebar { max-height: 220px; margin-bottom: 16px; }

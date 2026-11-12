@@ -129,6 +129,11 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("questionnaireId") Integer questionnaireId,
             @Param("cutoff") LocalDateTime cutoff);
 
+    long countLatestByQuestionnaire(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("cutoff") LocalDateTime cutoff);
+
     /**
      * 无姓名、学校、地区筛选时，先用答卷索引取整批数据，不在这里串行回表名单。
      * 名单资料由服务层按 1000 个用户一组并行读取，再按原答卷顺序组装。

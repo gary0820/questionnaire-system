@@ -40,6 +40,16 @@ public class LoginUser {
     /** 后台所属机构，答卷者为空；下游仍由 auth 校验当前机构及账号有效性。 */
     private Long orgId;
 
+    /** 后台角色；答卷者为空。 */
+    private Long roleId;
+    private String roleKey;
+    private String roleName;
+    private Integer dataScope;
+    private Boolean superAdmin;
+
+    /** 后台功能权限与菜单由角色授权表生成，答卷者为空。 */
+    private java.util.List<String> permissions;
+
     /** 后台首次改密期间仅可查看本人信息、改密、登出。 */
     private Boolean mustChangePassword;
 

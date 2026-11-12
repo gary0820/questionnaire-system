@@ -37,6 +37,8 @@
 </template>
 
 <script>
+import { isNavigationFailure, NavigationFailureType } from 'vue-router'
+
 export default {
   name: 'LoginView',
   data() {
@@ -66,7 +68,16 @@ export default {
         // 登录成功后回到「原本想去的那页」，没有就回首页。
         // D 步守卫会把 // 跳转前的地址塞进 query.redirect，这里提前接上。
         const redirect = this.$route.query.redirect
-        this.$router.replace(typeof redirect === 'string' ? redirect : '/')
+        const target = typeof redirect === 'string' ? redirect : '/'
+        try {
+          await this.$router.replace(target)
+        } catch (error) {
+          // 动态路由首次注入时，守卫会重新分派同一次导航；
+          // Vue Router 3 用 redirected 结果结束原 Promise，这不是登录失败。
+          if (!isNavigationFailure(error, NavigationFailureType.redirected)) {
+            throw error
+          }
+        }
       } catch (e) {
         // 密码错误等提示已由 request.js 统一弹出，这里不重复弹
       } finally {
