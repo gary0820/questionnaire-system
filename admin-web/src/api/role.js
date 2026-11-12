@@ -18,6 +18,11 @@ export function listRoles () {
   return request.get('/role/list')
 }
 
+/** 名单页角色选项：只返回启用角色，名单查看权限即可访问。 */
+export function listRoleOptions () {
+  return request.get('/role/options')
+}
+
 /**
  * 新增角色。
  *

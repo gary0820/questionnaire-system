@@ -22,6 +22,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -134,5 +136,27 @@ class ExamRoleServiceImplTest {
 
         assertTrue(ex.getMessage().contains("未授权"));
         verify(examRoleMapper, never()).insert(any(ExamRole.class));
+    }
+
+    @Test
+    void enabledOptionsExcludeDisabledRoles() {
+        ExamRole enabled = new ExamRole();
+        enabled.setId(1);
+        enabled.setCode("student_primary");
+        enabled.setName("小学学生");
+        enabled.setSortNo(10);
+        enabled.setStatus(1);
+        ExamRole disabled = new ExamRole();
+        disabled.setId(2);
+        disabled.setCode("teacher_primary");
+        disabled.setName("小学教师");
+        disabled.setSortNo(20);
+        disabled.setStatus(0);
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(enabled, disabled));
+
+        var result = service.enabledOptions();
+
+        assertEquals(List.of("小学学生"),
+                result.stream().map(role -> role.getName()).toList());
     }
 }

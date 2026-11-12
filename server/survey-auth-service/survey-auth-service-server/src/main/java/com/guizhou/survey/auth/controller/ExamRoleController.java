@@ -6,6 +6,7 @@ import com.guizhou.survey.auth.api.dto.ExamRoleSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamRoleVO;
 import com.guizhou.survey.auth.service.ExamRoleService;
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.PermissionChecker;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.common.feign.SentinelFallbacks;
@@ -65,6 +66,16 @@ public class ExamRoleController {
         return Result.ok(examRoleService.list());
     }
 
+    /** 名单页只需启用角色；名单查看权限即可读取，不要求角色管理权限。 */
+    @Operation(summary = "启用角色选项", description = "名单页角色下拉专用，只返回启用角色")
+    @SentinelResource(value = "roleOptions", blockHandler = "blockOptions")
+    @GetMapping("/api/role/options")
+    public Result<List<ExamRoleVO>> options() {
+        PermissionChecker.requireAny(
+                PermissionCodes.ROSTER_VIEW, PermissionCodes.ANSWER_ROLE_VIEW);
+        return Result.ok(examRoleService.enabledOptions());
+    }
+
     /**
      * 新增角色。
      *
@@ -101,6 +112,10 @@ public class ExamRoleController {
     }
 
     private Result<List<ExamRoleVO>> blockList(BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<List<ExamRoleVO>> blockOptions(BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
 

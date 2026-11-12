@@ -28,6 +28,9 @@ public interface ExamRoleService {
      */
     List<ExamRoleVO> list();
 
+    /** 名单页角色选项：只返回启用角色，顺序与角色管理页一致。 */
+    List<ExamRoleVO> enabledOptions();
+
     /**
      * 新增角色。
      *

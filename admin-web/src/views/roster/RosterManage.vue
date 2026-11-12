@@ -147,7 +147,7 @@ import UserForm from '@/components/biz/UserForm.vue'
 import RoleSelect from '@/components/biz/RoleSelect.vue'
 
 import { pageUser, createUser, importRows, updateUser, updateUserStatus, resetUserPassword, syncLoginSnapshot } from '@/api/user'
-import { listRoles } from '@/api/role'
+import { listRoleOptions } from '@/api/role'
 import { readExamineeCsv, parseExamineeImportLine } from '@/utils/examineeImport'
 import { AREA_OPTIONS } from '@/utils/areas'
 
@@ -286,8 +286,8 @@ export default {
     /** 角色下拉：只显示启用的（停用角色不该再分给新账号） */
     async loadRoles () {
       try {
-        const roles = await listRoles()
-        this.roles = (roles || []).filter(item => item.status === 1)
+        const roles = await listRoleOptions()
+        this.roles = Array.isArray(roles) ? roles : []
       } catch (e) {
         this.roles = []
       }

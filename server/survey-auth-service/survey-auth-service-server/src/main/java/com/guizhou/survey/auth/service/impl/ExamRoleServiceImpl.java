@@ -40,6 +40,13 @@ public class ExamRoleServiceImpl implements ExamRoleService {
     }
 
     @Override
+    public List<ExamRoleVO> enabledOptions() {
+        return list().stream()
+                .filter(role -> Integer.valueOf(1).equals(role.getStatus()))
+                .toList();
+    }
+
+    @Override
     public Integer create(ExamRoleSaveDTO dto) {
         PermissionChecker.require(PermissionCodes.ANSWER_ROLE_ADD);
         String code = dto.getCode().trim();
