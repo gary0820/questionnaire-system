@@ -6,7 +6,7 @@ import { apiBase, loginUrl } from './deployment'
 // 本地 /api 走开发代理；生产 /survey-api 与原考试系统隔离。
 const service = axios.create({
   baseURL: apiBase,
-  timeout: 15000
+  timeout: 30000
 })
 
 // 只要被踢过一次就不再处理。
