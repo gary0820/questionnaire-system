@@ -25,8 +25,7 @@
                 <el-radio-button v-for="item in typeOptions" :key="item.value" :label="String(item.value)">{{ item.label }}</el-radio-button>
               </el-radio-group>
             </template>
-            <el-table-column prop="orderNo" label="顺序" width="70" />
-            <el-table-column prop="qNo" label="题号" width="90" />
+        <el-table-column prop="qNo" label="题号" width="90" />
             <el-table-column label="题型" width="90"><template #default="{ row }">{{ typeLabel(row.qType) }}</template></el-table-column>
             <el-table-column prop="title" label="题干" min-width="220" show-overflow-tooltip />
             <el-table-column prop="section" label="所属部分" width="150" show-overflow-tooltip />
@@ -184,13 +183,16 @@ export default {
 .q-manage__notice { margin-bottom: 16px; }
 .q-manage__body, .q-manage__drawer { display: flex; gap: 20px; align-items: flex-start; }
 .q-manage__aside { width: 208px; flex: none; }
-.q-manage__main, .q-manage__drawer-main { flex: 1; min-width: 0; }
+.q-manage__main { flex: 1; min-width: 0; }
+/* 抽屉里左右对半：预览原来写死 360px，题干稍长就折成好几行，
+   量表、矩阵题在这么窄的框里也看不出答卷端的真实排版。 */
+.q-manage__drawer-main { flex: 1 1 52%; min-width: 0; }
+.q-manage__drawer-side { flex: 1 1 48%; min-width: 320px; }
 .q-manage__editor-wrap { padding: 0 24px 24px; height: calc(100vh - 100px); overflow: auto; }
-.q-manage__drawer-side { width: 360px; flex: none; }
 .q-manage__drawer-footer { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 0; }
 @media (max-width: 1100px) {
   .q-manage__body, .q-manage__drawer { flex-direction: column; }
-  .q-manage__aside, .q-manage__drawer-side { width: 100%; }
-  .q-manage__main { width: 100%; }
+  .q-manage__aside { width: 100%; }
+  .q-manage__main, .q-manage__drawer-main, .q-manage__drawer-side { width: 100%; flex: 1 1 auto; }
 }
 </style>

@@ -11,8 +11,7 @@
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" />
     <pro-table :data="rows" :loading="loading" :total="rows.length" :show-pager="false"
                :page-size="rows.length || 1" row-key="id">
-      <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="name" label="问卷名称" min-width="220" show-overflow-tooltip />
+        <el-table-column prop="name" label="问卷名称" min-width="220" show-overflow-tooltip />
       <el-table-column prop="qnCount" label="题目数" width="90" align="center">
         <template #default="{ row }"><router-link v-permission="'survey:question:view'" :to="'/question?questionnaireId=' + row.id">{{ row.qnCount }}</router-link></template>
       </el-table-column>
