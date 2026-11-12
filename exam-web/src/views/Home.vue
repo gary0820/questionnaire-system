@@ -9,7 +9,7 @@
           <div class="info-icon"><i :class="cell.icon"></i></div>
           <div class="info-texts">
             <span class="info-label">{{ cell.label }}</span>
-            <span class="info-value">{{ cell.value }}</span>
+            <span class="info-value" :class="{ 'info-value--questionnaire': cell.label === '问卷' }">{{ cell.value }}</span>
           </div>
         </div>
       </div>
@@ -315,6 +315,10 @@ export default {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.info-value--questionnaire {
+  white-space: normal;
+  word-wrap: break-word;
 }
 .tip {
   font-size: 12px;
