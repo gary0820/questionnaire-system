@@ -1,5 +1,5 @@
 <template>
-  <div v-loading="loading" class="dashboard">
+  <div v-loading="loading || questionnairesLoading" class="dashboard">
     <!-- 问卷切换 + 刷新 -->
     <div class="panel-toolbar">
       <span v-if="questionnaires.length === 1" class="dashboard__single-questionnaire">
@@ -14,7 +14,8 @@
           :value="item.id"
         />
       </el-select>
-      <el-button size="small" icon="el-icon-refresh" @click="load">刷新</el-button>
+      <el-button size="small" icon="el-icon-refresh" :loading="questionnairesLoading"
+        @click="refresh">刷新</el-button>
       <el-button v-permission="'survey:report:export'" size="small" :disabled="!questionnaireId"
         :loading="exporting" @click="exportSummary">导出辖区汇总</el-button>
       <span v-if="overview.lastSubmitTime" class="dashboard__hint">
@@ -22,71 +23,93 @@
       </span>
     </div>
 
-    <!-- 指标卡 -->
-    <div v-if="questionnaires.length" class="dashboard__stats">
-      <stat-card label="应填人数" :value="overview.total" unit="人" desc="该卷挂的角色下的启用账号" icon="el-icon-user" />
-      <stat-card label="已提交" :value="overview.submitted" unit="份" desc="按人去重，一人多交只算一次" tone="success" icon="el-icon-document-checked" />
-      <stat-card label="完成率" :value="overview.rate + '%'" desc="已提交 / 应填" tone="warning" icon="el-icon-pie-chart" />
-      <stat-card label="多次提交" :value="overview.repeat" unit="人" desc="提交次数 ≥2 的人，取最新一次" tone="info" icon="el-icon-refresh-left" />
-    </div>
+    <template v-if="questionnaires.length">
+      <section-card v-if="dashboardError" title="统计数据加载失败">
+        <empty-state icon="el-icon-warning-outline" :text="dashboardError">
+          <el-button type="primary" size="small" icon="el-icon-refresh" @click="load">重新加载</el-button>
+        </empty-state>
+      </section-card>
 
-    <el-row v-if="questionnaires.length" :gutter="16">
-      <el-col :span="8">
-        <chart-panel title="整体完成率" desc="含未提交部分">
-          <progress-ring :submitted="overview.submitted" :total="overview.total" :height="272" />
+      <section-card v-else-if="!dashboardLoaded" title="正在加载统计数据">
+        <empty-state icon="el-icon-loading" text="正在统计当前问卷的提交情况，请稍候。" />
+      </section-card>
+
+      <template v-else>
+        <!-- 指标卡 -->
+        <div class="dashboard__stats">
+          <stat-card label="应填人数" :value="overview.total" unit="人" desc="该卷挂的角色下的启用账号" icon="el-icon-user" />
+          <stat-card label="已提交" :value="overview.submitted" unit="份" desc="按人去重，一人多交只算一次" tone="success" icon="el-icon-document-checked" />
+          <stat-card label="完成率" :value="overview.rate + '%'" desc="已提交 / 应填" tone="warning" icon="el-icon-pie-chart" />
+          <stat-card label="多次提交" :value="overview.repeat" unit="人" desc="提交次数 ≥2 的人，取最新一次" tone="info" icon="el-icon-refresh-left" />
+        </div>
+
+        <el-row :gutter="16">
+          <el-col :xs="24" :sm="24" :md="8">
+            <chart-panel title="整体完成率" desc="含未提交部分">
+              <progress-ring :submitted="overview.submitted" :total="overview.total" :height="272" />
+            </chart-panel>
+          </el-col>
+
+          <el-col :xs="24" :sm="24" :md="16">
+            <chart-panel title="辖区进度" desc="灰柱应填、蓝柱已提交、柱顶完成率">
+              <region-compare-chart :rows="regions" :height="272" />
+            </chart-panel>
+          </el-col>
+        </el-row>
+
+        <chart-panel title="提交趋势" :desc="trendDescription">
+          <trend-line-chart :points="trendView.points" :height="260" />
         </chart-panel>
-      </el-col>
 
-      <el-col :span="16">
-        <chart-panel title="辖区进度" desc="灰柱应填、蓝柱已提交、柱顶完成率">
-          <region-compare-chart :rows="regions" :height="272" />
-        </chart-panel>
-      </el-col>
-    </el-row>
+        <section-card title="辖区明细">
+          <pro-table
+            :data="regions"
+            :total="regions.length"
+            :show-pager="false"
+            :index="false"
+            row-key="_key"
+            empty-text="该问卷还没有应签名单"
+          >
+            <el-table-column prop="area" label="地区 / 学校" min-width="200" />
+            <el-table-column prop="total" label="应填" width="110" align="right" />
+            <el-table-column prop="submitted" label="已提交" width="110" align="right" />
+            <el-table-column label="完成率" min-width="220">
+              <template #default="{ row }">
+                <div class="dashboard__rate">
+                  <el-progress
+                    :percentage="rateOf(row)"
+                    :stroke-width="8"
+                    :color="rateOf(row) < 60 ? '#f56c6c' : '#409eff'"
+                    :show-text="false"
+                  />
+                  <span class="dashboard__rate-text" :class="{ 'is-low': rateOf(row) < 60 }">
+                    {{ rateOf(row) }}%
+                  </span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="未提交" width="110" align="right">
+              <template #default="{ row }">{{ Math.max((row.total || 0) - (row.submitted || 0), 0) }}</template>
+            </el-table-column>
+          </pro-table>
+        </section-card>
+      </template>
+    </template>
 
-    <chart-panel v-if="questionnaires.length" title="提交趋势" :desc="trendDescription">
-      <trend-line-chart :points="trendView.points" :height="260" />
-    </chart-panel>
-
-    <section-card v-if="questionnaires.length" title="辖区明细">
-      <pro-table
-        :data="regions"
-        :total="regions.length"
-        :show-pager="false"
-        :index="false"
-        row-key="_key"
-        empty-text="该问卷还没有应签名单"
-      >
-        <el-table-column prop="area" label="地区 / 学校" min-width="200" />
-        <el-table-column prop="total" label="应填" width="110" align="right" />
-        <el-table-column prop="submitted" label="已提交" width="110" align="right" />
-        <el-table-column label="完成率" min-width="220">
-          <template #default="{ row }">
-            <div class="dashboard__rate">
-              <el-progress
-                :percentage="rateOf(row)"
-                :stroke-width="8"
-                :color="rateOf(row) < 60 ? '#f56c6c' : '#409eff'"
-                :show-text="false"
-              />
-              <span class="dashboard__rate-text" :class="{ 'is-low': rateOf(row) < 60 }">
-                {{ rateOf(row) }}%
-              </span>
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="未提交" width="110" align="right">
-          <template #default="{ row }">{{ Math.max((row.total || 0) - (row.submitted || 0), 0) }}</template>
-        </el-table-column>
-      </pro-table>
+    <section-card v-else-if="questionnairesLoading" title="正在加载问卷">
+      <empty-state icon="el-icon-loading" text="正在获取当前账号可查看的问卷，请稍候。" />
     </section-card>
 
-    <section-card v-if="questionnairesLoaded && questionnairesError" title="问卷加载失败">
-      <empty-state :text="questionnairesError" />
+    <section-card v-else-if="questionnairesError" title="问卷加载失败">
+      <empty-state icon="el-icon-warning-outline" :text="questionnairesError">
+        <el-button type="primary" size="small" icon="el-icon-refresh" @click="loadQuestionnaires">重新加载</el-button>
+      </empty-state>
     </section-card>
 
-    <section-card v-else-if="questionnairesLoaded && !questionnaires.length" title="暂无可查看问卷">
-      <empty-state text="当前授权机构内没有已发布问卷及应填人员，请确认机构范围、答卷身份和问卷发布状态。" />
+    <section-card v-else-if="questionnairesLoaded" title="暂无可查看问卷">
+      <empty-state text="当前授权机构内没有已发布问卷及应填人员，请确认机构范围、答卷身份和问卷发布状态。">
+        <el-button size="small" icon="el-icon-refresh" @click="loadQuestionnaires">重新加载</el-button>
+      </empty-state>
     </section-card>
   </div>
 </template>
@@ -131,11 +154,16 @@ export default {
   data () {
     return {
       loading: false,
+      questionnairesLoading: true,
       exporting: false,
       questionnaireId: null,
       questionnaires: [],
       questionnairesLoaded: false,
       questionnairesError: '',
+      dashboardLoaded: false,
+      dashboardError: '',
+      questionnaireRequestSequence: 0,
+      dashboardRequestSequence: 0,
 
       overview: { total: 0, submitted: 0, rate: 0, repeat: 0 },
       regions: [],
@@ -160,8 +188,15 @@ export default {
   },
 
   watch: {
-    questionnaireId () {
-      this.load()
+    questionnaireId (value) {
+      if (value) {
+        this.load()
+        return
+      }
+      this.dashboardRequestSequence += 1
+      this.loading = false
+      this.dashboardLoaded = false
+      this.dashboardError = ''
     }
   },
 
@@ -170,6 +205,11 @@ export default {
   },
 
   methods: {
+    async refresh () {
+      if (this.questionnairesLoading || this.loading) return
+      await this.loadQuestionnaires()
+    },
+
     async exportSummary () {
       this.exporting = true
       try {
@@ -177,43 +217,63 @@ export default {
       } catch (error) { this.$message.error(error.message) } finally { this.exporting = false }
     },
     async loadQuestionnaires () {
+      const sequence = ++this.questionnaireRequestSequence
+      this.questionnairesLoading = true
       this.questionnairesLoaded = false
       this.questionnairesError = ''
       try {
         const list = await getScopedQuestionnaires()
+        if (sequence !== this.questionnaireRequestSequence) return
         this.questionnaires = (list || [])
           .filter((q) => q && q.status === 1)
           .sort((a, b) => (a.sortNo || 0) - (b.sortNo || 0))
       } catch (e) {
+        if (sequence !== this.questionnaireRequestSequence) return
         this.questionnaires = []
         this.questionnairesError = '问卷加载失败，请稍后点击刷新重试。'
       } finally {
-        this.questionnairesLoaded = true
+        if (sequence === this.questionnaireRequestSequence) {
+          this.questionnairesLoading = false
+          this.questionnairesLoaded = true
+        }
       }
+      if (sequence !== this.questionnaireRequestSequence) return
       if (this.questionnaires.length) {
         const stillVisible = this.questionnaires.some(item => item.id === this.questionnaireId)
         if (!stillVisible) this.questionnaireId = this.questionnaires[0].id
-        else this.load()
+        else await this.load()
       } else {
         this.questionnaireId = null
+        this.dashboardLoaded = false
+        this.dashboardError = ''
       }
     },
 
     async load () {
       if (!this.questionnaireId) return
+      const sequence = ++this.dashboardRequestSequence
+      const questionnaireId = this.questionnaireId
       this.loading = true
+      this.dashboardLoaded = false
+      this.dashboardError = ''
       try {
-        const dashboard = await getReportDashboard(this.questionnaireId, { bucket: this.bucket })
+        const dashboard = await getReportDashboard(questionnaireId, { bucket: this.bucket })
+        if (sequence !== this.dashboardRequestSequence || questionnaireId !== this.questionnaireId) return
         this.overview = dashboard.overview || { total: 0, submitted: 0, rate: 0, repeat: 0 }
         this.regions = this.withRowKey(dashboard.regions || [])
         this.trend = dashboard.trend || []
+        this.dashboardLoaded = true
       } catch (e) {
+        if (sequence !== this.dashboardRequestSequence || questionnaireId !== this.questionnaireId) return
         // 错误提示由 request 拦截器统一弹出，这里只把数据清空，避免旧数字留在屏上
         this.overview = { total: 0, submitted: 0, rate: 0, repeat: 0 }
         this.regions = []
         this.trend = []
+        this.dashboardError = '统计数据暂时无法加载，请稍后重试。'
       } finally {
-        this.loading = false
+        if (sequence === this.dashboardRequestSequence && questionnaireId === this.questionnaireId) {
+          this.loading = false
+        }
       }
     },
 
@@ -231,6 +291,11 @@ export default {
       if (!row.total) return 0
       return Math.min(100, Math.round((row.submitted / row.total) * 1000) / 10)
     }
+  },
+
+  beforeDestroy () {
+    this.questionnaireRequestSequence += 1
+    this.dashboardRequestSequence += 1
   }
 }
 </script>
@@ -239,12 +304,14 @@ export default {
 .panel-toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
 }
 
 .dashboard__select {
   width: 200px;
+  max-width: 100%;
 }
 
 .dashboard__single-questionnaire {
@@ -301,6 +368,25 @@ export default {
 @media (max-width: 1100px) {
   .dashboard__stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .panel-toolbar {
+    align-items: stretch;
+  }
+
+  .dashboard__select,
+  .dashboard__single-questionnaire,
+  .dashboard__hint {
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+@media (max-width: 520px) {
+  .dashboard__stats {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>
