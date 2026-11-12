@@ -90,14 +90,23 @@ export function importRows (rows, options = {}) {
 }
 
 /**
- * 把名单同步成 Redis 里的登录快照（加速开考时的登录）。
+ * 提交登录快照异步同步任务。
  *
- * 按批推进：第一批 reset=true 先整份清空，之后带上返回的 nextAfterId 继续，
- * 直到 done=true。调用方（名单页）负责循环，这样单次请求不会撞上网关超时。
+ * 接口只负责创建任务并立即返回；后台会分批扫描名单、写入 Redis。
+ * 已有任务运行时返回原任务，重复点击不会重复清空快照。
  *
- * @param {{afterId?: string|number, limit?: number, reset?: boolean}} params
- * @returns {Promise<{scanned:number, cached:number, nextAfterId:string|null, done:boolean}>}
+ * @returns {Promise<{taskId:string,status:string,total:number,scanned:number,
+ *                    cached:number,progress:number,trusted:boolean|null,message:string}>}
  */
-export function syncLoginSnapshot (params) {
-  return request.post('/user/sync-login-snapshot', null, { params, timeout: 120000 })
+export function startLoginSnapshotSync () {
+  return request.post('/user/sync-login-snapshot')
+}
+
+/**
+ * 查询登录快照异步同步任务进度。
+ *
+ * @param {string} taskId 提交任务时返回的 id
+ */
+export function getLoginSnapshotSyncTask (taskId) {
+  return request.get(`/user/sync-login-snapshot/${encodeURIComponent(taskId)}`)
 }

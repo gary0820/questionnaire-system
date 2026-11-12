@@ -3,7 +3,7 @@
     <page-header title="名单管理">
       <template #actions>
         <el-button v-permission="'survey:roster:import'" size="small" icon="el-icon-upload2" @click="importOpen = true">批量导入</el-button>
-        <el-button v-permission="'survey:roster:sync'" size="small" icon="el-icon-refresh" :loading="syncing" @click="syncToRedis">同步到 Redis</el-button>
+        <el-button v-permission="'survey:roster:sync'" size="small" icon="el-icon-refresh" :loading="syncing" @click="syncToRedis">{{ syncButtonText }}</el-button>
         <el-button v-permission="'survey:roster:add'" size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增</el-button>
       </template>
     </page-header>
@@ -147,7 +147,7 @@ import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import UserForm from '@/components/biz/UserForm.vue'
 import RoleSelect from '@/components/biz/RoleSelect.vue'
 
-import { pageUser, createUser, importRows, updateUser, updateUserStatus, resetUserPassword, syncLoginSnapshot } from '@/api/user'
+import { pageUser, createUser, importRows, updateUser, updateUserStatus, resetUserPassword, startLoginSnapshotSync, getLoginSnapshotSyncTask } from '@/api/user'
 import { listRoleOptions } from '@/api/role'
 import { readExamineeCsv, parseExamineeImportLine } from '@/utils/examineeImport'
 import { AREA_OPTIONS } from '@/utils/areas'
@@ -166,8 +166,12 @@ export default {
       roleLoading: false,
       saving: false,
       importing: false,
-      /** 登录快照同步中：按钮转圈并挡住重复点击 */
+      /** 登录快照异步任务运行中：按钮显示进度并挡住重复提交 */
       syncing: false,
+      /** 最近一次/当前同步任务，由后台任务状态接口轮询更新 */
+      syncTask: null,
+      /** 页面销毁后停止轮询；后台任务本身仍会继续执行 */
+      syncPolling: false,
       formOpen: false,
       importOpen: false,
       isEdit: false,
@@ -202,6 +206,16 @@ export default {
     /** 翻页/改每页条数都由 ProTable 通过 .sync 改这两个值，这里只负责监听 */
     pager () {
       return { page: this.page, size: this.pageSize }
+    },
+
+    syncButtonText () {
+      if (!this.syncing) {
+        return '同步到 Redis'
+      }
+      if (this.syncTask && this.syncTask.progress != null) {
+        return `后台同步中 ${this.syncTask.progress}%`
+      }
+      return '正在提交同步任务…'
     }
   },
 
@@ -214,6 +228,10 @@ export default {
   created () {
     this.loadData()
     this.loadRoles()
+  },
+
+  beforeDestroy () {
+    this.syncPolling = false
   },
 
   methods: {
@@ -406,40 +424,56 @@ export default {
     /**
      * 把名单同步成 Redis 登录快照 —— 开考瞬间几十万人同时登录时，省掉每人两次查库。
      *
-     * 按批推进：第一批 reset=true 先整份清空（否则名单里删掉的人还能凭旧快照登录），
-     * 之后用后端返回的 nextAfterId 继续，直到 done。单批 5000 行，几十万也能跑完。
+     * 提交接口立即返回，真正的扫描和写入在 auth 服务后台线程执行；
+     * 页面只轮询任务进度，不会因为几十万行名单一直占着请求。
      */
     async syncToRedis () {
       if (this.syncing) return
       this.syncing = true
-      const startedAt = Date.now()
-      let afterId = null
-      let scanned = 0
-      let cached = 0
+      this.syncPolling = true
+      this.syncTask = null
       try {
-        for (;;) {
-          const batch = await syncLoginSnapshot({ afterId, limit: 5000, reset: afterId === null })
-          scanned += batch.scanned || 0
-          cached += batch.cached || 0
-          if (batch.done) {
-            // trusted=false：本轮同步期间有写入失败，快照缺了部分账号。
-            // 不会误拒（登录 miss 会回查库兜底），但 27 万人全量打库等于快照白做，必须重跑
-            if (batch.trusted === false) {
-              this.$message.warning('同步期间有写入失败，快照不完整（登录暂回查数据库）。请重新点一次「同步到 Redis」')
-            }
-            break
-          }
-          afterId = batch.nextAfterId
+        const task = await startLoginSnapshotSync()
+        this.syncTask = task
+        if (task.status === 'RUNNING') {
+          this.$message.info('已有同步任务在后台运行，正在接入进度')
+        } else {
+          this.$message.info('同步任务已转到后台执行，可继续使用其他功能')
         }
-        const seconds = ((Date.now() - startedAt) / 1000).toFixed(1)
-        this.$message.success(`已同步 ${cached} 条登录快照（扫描 ${scanned} 行，用时 ${seconds} 秒）`)
+
+        const finalTask = await this.waitForSyncTask(task)
+        if (!finalTask) return
+        const seconds = finalTask.startedAt && finalTask.finishedAt
+          ? ((finalTask.finishedAt - finalTask.startedAt) / 1000).toFixed(1)
+          : null
+        if (finalTask.status === 'SUCCESS') {
+          this.$message.success(`同步完成：写入 ${finalTask.cached || 0} 条，扫描 ${finalTask.scanned || 0} 行${seconds ? `，用时 ${seconds} 秒` : ''}`)
+        } else {
+          this.$message.warning(finalTask.message || '同步失败，请重新执行；登录暂回查数据库')
+        }
       } catch (e) {
-        // 具体错误由 request 拦截器统一弹出；这里补一句"该怎么办"，
-        // 否则状态停在"不完整"，27 万人开考时全部回查数据库
-        this.$message.warning('同步中断，快照暂不完整（登录暂回查数据库）。请重新点一次「同步到 Redis」')
+        // 具体 HTTP 错误由 request 拦截器统一弹出
+        this.$message.warning('同步任务未完成，可稍后重新点击「同步到 Redis」；登录暂回查数据库')
       } finally {
+        this.syncPolling = false
         this.syncing = false
       }
+    },
+
+    /** 轮询后台任务；页面离开后停止轮询，但服务端任务会继续跑完。 */
+    async waitForSyncTask (initialTask) {
+      let task = initialTask
+      while (this.syncPolling && !this.isSyncTaskFinished(task)) {
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        if (!this.syncPolling) return null
+        task = await getLoginSnapshotSyncTask(task.taskId)
+        this.syncTask = task
+      }
+      return task
+    },
+
+    isSyncTaskFinished (task) {
+      return task && (task.status === 'SUCCESS' || task.status === 'FAILED')
     },
 
     async toggleStatus (row) {
