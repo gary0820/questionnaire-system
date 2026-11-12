@@ -80,7 +80,14 @@ export function addDynamicRoutes (menus) {
         }]
       })
     }
-    router.addRoute({ path: '*', name: 'NotFound', redirect: '/' })
+    // 兜底路由必须给组件，不能写 redirect：
+    // 角色没勾「首页」时 '/' 根本不存在，redirect:'/' 会指向自己，
+    // vue-router 在 matchRoute 阶段就无限递归（栈溢出），守则连跑都跑不到。
+    router.addRoute({
+      path: '*',
+      name: 'NotFound',
+      component: () => import('@/views/NotFound.vue')
+    })
     return true
   } catch (error) {
     resetDynamicRoutes()
@@ -133,18 +140,28 @@ router.beforeEach(async (to, from, next) => {
     const visibleMenus = flattenMenuItems(store.state.user.menus)
     const home = visibleMenus.find(item => item.path === '/')
     const landingPath = home ? '/' : (visibleMenus[0] ? visibleMenus[0].path : '/change-password')
+    // 兜底落点：绝不能是当前地址 —— 否则守卫会把同一个地址再匹配一遍，栈直接爆掉。
+    // 落地页本身也不可达时（角色一个页面都没配）退到改密页。
+    const fallbackPath = () => (landingPath && landingPath !== to.path ? landingPath : '/change-password')
     if (to.matched.length === 0 || to.matched.some(record => record.name === 'NotFound')) {
-      if (to.path === '/') {
+      // 只有确实注册了 '/' 才能放行：角色没勾「首页」时 '/' 不存在，
+      // 放行只会再匹配一次落回 NotFound，白走一轮
+      if (to.path === '/' && home) {
         next()
-      } else {
-        Message.warning('你没有访问「' + to.path + '」的权限')
-        next(landingPath)
+        return
       }
+      if (to.path !== '/') {
+        Message.warning('你没有访问「' + to.path + '」的权限')
+      }
+      if (!fallbackPath() || fallbackPath() === '/change-password') {
+        Message.warning('当前角色还没有配置任何可访问的页面，请联系管理员')
+      }
+      next(fallbackPath())
       return
     }
     if (!store.getters.canAccess(to.meta)) {
       Message.warning('你没有访问「' + (to.meta.title || to.path) + '」的权限')
-      next(landingPath)
+      next(fallbackPath())
       return
     }
     next()
