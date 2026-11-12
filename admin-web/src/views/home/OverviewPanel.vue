@@ -81,7 +81,11 @@
       </pro-table>
     </section-card>
 
-    <section-card v-if="questionnairesLoaded && !questionnaires.length" title="暂无可查看问卷">
+    <section-card v-if="questionnairesLoaded && questionnairesError" title="问卷加载失败">
+      <empty-state :text="questionnairesError" />
+    </section-card>
+
+    <section-card v-else-if="questionnairesLoaded && !questionnaires.length" title="暂无可查看问卷">
       <empty-state text="当前授权机构内没有已发布问卷及应填人员，请确认机构范围、答卷身份和问卷发布状态。" />
     </section-card>
   </div>
@@ -130,6 +134,7 @@ export default {
       questionnaireId: null,
       questionnaires: [],
       questionnairesLoaded: false,
+      questionnairesError: '',
 
       overview: { total: 0, submitted: 0, rate: 0, repeat: 0 },
       regions: [],
@@ -163,6 +168,7 @@ export default {
     },
     async loadQuestionnaires () {
       this.questionnairesLoaded = false
+      this.questionnairesError = ''
       try {
         const list = await getScopedQuestionnaires()
         this.questionnaires = (list || [])
@@ -170,6 +176,7 @@ export default {
           .sort((a, b) => (a.sortNo || 0) - (b.sortNo || 0))
       } catch (e) {
         this.questionnaires = []
+        this.questionnairesError = '问卷加载失败，请稍后点击刷新重试。'
       } finally {
         this.questionnairesLoaded = true
       }

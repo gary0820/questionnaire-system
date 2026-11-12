@@ -45,6 +45,34 @@
     <result column="submit_count" property="count"/>
   </resultMap>
 
+  <resultMap id="scopedUserAnswerStatMap"
+             type="com.guizhou.survey.exam.mapper.model.ScopedUserAnswerStat">
+    <id column="user_id" property="userId"/>
+    <result column="submit_count" property="submitCount"/>
+    <result column="first_submit_time" property="firstSubmitTime"/>
+    <result column="last_submit_time" property="lastSubmitTime"/>
+  </resultMap>
+
+  <select id="selectScopedUserStats" resultMap="scopedUserAnswerStatMap">
+    SELECT
+      a.user_id,
+      COUNT(*) AS submit_count,
+      MIN(a.create_time) AS first_submit_time,
+      MAX(a.create_time) AS last_submit_time
+    FROM survey_auth.exam_user AS u FORCE INDEX(idx_user_city_county_school)
+    JOIN survey_exam.answer AS a FORCE INDEX(idx_user_questionnaire_time)
+      ON a.user_id = u.id
+     AND a.questionnaire_id = #{questionnaireId}
+    WHERE u.status = 1
+      AND u.city = #{scope.city}
+      AND u.county = #{scope.county}
+      AND u.school_name = #{scope.school}
+      AND CAST(u.city AS BINARY) &lt;=&gt; CAST(#{scope.city} AS BINARY)
+      AND CAST(u.county AS BINARY) &lt;=&gt; CAST(#{scope.county} AS BINARY)
+      AND CAST(u.school_name AS BINARY) = CAST(#{scope.school} AS BINARY)
+    GROUP BY a.user_id
+  </select>
+
   <select id="selectParticipants" resultMap="participantAggregateMap">
     SELECT
       COUNT(*) AS submitted_rows,

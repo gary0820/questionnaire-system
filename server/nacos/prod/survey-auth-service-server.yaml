@@ -42,7 +42,7 @@ spring:
         config:
           default:
             # 调 question 取问卷的超时
-            read-timeout: 5000
+            read-timeout: 10000
 
 survey:
   # 本服务作为调用方的身份名（会调 question 的 /inner/**），凭据在共享的 survey-service.yaml 里

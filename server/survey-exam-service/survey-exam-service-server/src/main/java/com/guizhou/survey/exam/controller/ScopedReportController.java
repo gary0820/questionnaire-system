@@ -8,11 +8,13 @@ import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.exam.api.vo.*;
 import com.guizhou.survey.exam.mapper.AnswerReportMapper;
+import com.guizhou.survey.exam.mapper.model.ScopedUserAnswerStat;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import java.time.*;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
 
@@ -46,28 +48,29 @@ public class ScopedReportController {
         LocalDateTime last = null;
         List<ScopedSummaryVO.SchoolProgress> rows = new ArrayList<>();
         Map<String, Integer> trend = new TreeMap<>();
+        DateTimeFormatter trendFormatter = DateTimeFormatter.ofPattern(
+                "day".equals(bucket) ? "yyyy-MM-dd" : "yyyy-MM-dd HH:00");
         for (SchoolScopeVO school : auth.schools(questionnaireId).orThrow()) {
-            long schoolSubmitted = 0L;
-            long afterId = 0L;
-            while (true) {
-                List<Long> ids = auth.userIds(questionnaireId, school.getOrgId(), afterId).orThrow();
-                if (ids.isEmpty()) { break; }
-                var counts = mapper.selectParticipants(questionnaireId, ids);
-                schoolSubmitted += counts.getSubmittedPeople();
-                repeat += counts.getRepeatPeople();
-                if (counts.getFirstSubmitTime() != null
-                        && (first == null || counts.getFirstSubmitTime().isBefore(first))) {
-                    first = counts.getFirstSubmitTime();
+            List<ScopedUserAnswerStat> stats = mapper.selectScopedUserStats(questionnaireId, school);
+            long schoolSubmitted = stats.size();
+            for (ScopedUserAnswerStat stat : stats) {
+                if (stat.getSubmitCount() != null && stat.getSubmitCount() >= 2) {
+                    repeat++;
                 }
-                if (counts.getLastSubmitTime() != null
-                        && (last == null || counts.getLastSubmitTime().isAfter(last))) {
-                    last = counts.getLastSubmitTime();
+                if (stat.getFirstSubmitTime() != null
+                        && (first == null || stat.getFirstSubmitTime().isBefore(first))) {
+                    first = stat.getFirstSubmitTime();
                 }
-                for (var point : mapper.selectScopedTrend(questionnaireId, ids, start, end, bucket)) {
-                    trend.merge(point.getBucket(), Math.toIntExact(point.getCount()), Integer::sum);
+                if (stat.getLastSubmitTime() != null
+                        && (last == null || stat.getLastSubmitTime().isAfter(last))) {
+                    last = stat.getLastSubmitTime();
                 }
-                afterId = ids.get(ids.size() - 1);
-                if (ids.size() < 1000) { break; }
+                LocalDateTime latestTime = stat.getLastSubmitTime();
+                if (latestTime != null
+                        && (start == null || !latestTime.isBefore(start))
+                        && (end == null || !latestTime.isAfter(end))) {
+                    trend.merge(latestTime.format(trendFormatter), 1, Integer::sum);
+                }
             }
             total += school.getExpected();
             submitted += schoolSubmitted;

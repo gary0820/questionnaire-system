@@ -3,11 +3,20 @@
 <mapper namespace="com.guizhou.survey.auth.mapper.ScopedUserMapper">
   <select id="questionnaireIds" resultType="int">
     SELECT DISTINCT m.questionnaire_id
-    FROM exam_user AS u JOIN exam_role_questionnaire AS m ON m.role_id = u.role_id
-    WHERE u.status = 1
-      AND CAST(u.city AS BINARY) &lt;=&gt; CAST(#{scope.city} AS BINARY)
-      AND CAST(u.county AS BINARY) &lt;=&gt; CAST(#{scope.county} AS BINARY)
-      AND CAST(u.school_name AS BINARY) = CAST(#{scope.school} AS BINARY)
+    FROM exam_role_questionnaire AS m
+    WHERE EXISTS (
+      SELECT 1
+      FROM exam_user AS u FORCE INDEX(idx_user_city_county_school)
+      WHERE u.role_id = m.role_id
+        AND u.status = 1
+        AND u.city = #{scope.city}
+        AND u.county = #{scope.county}
+        AND u.school_name = #{scope.school}
+        AND CAST(u.city AS BINARY) &lt;=&gt; CAST(#{scope.city} AS BINARY)
+        AND CAST(u.county AS BINARY) &lt;=&gt; CAST(#{scope.county} AS BINARY)
+        AND CAST(u.school_name AS BINARY) = CAST(#{scope.school} AS BINARY)
+    )
+    ORDER BY m.questionnaire_id
   </select>
   <select id="allQuestionnaireIds" resultType="int">
     SELECT DISTINCT m.questionnaire_id
@@ -17,7 +26,7 @@
     ORDER BY m.questionnaire_id
   </select>
   <sql id="eligibleSchool">
-    FROM exam_user AS u
+    FROM exam_user AS u FORCE INDEX(idx_user_city_county_school)
     JOIN exam_role_questionnaire AS m ON m.role_id = u.role_id AND m.questionnaire_id = #{questionnaireId}
     WHERE u.status = 1
       AND u.city &lt;=&gt; #{scope.city}
