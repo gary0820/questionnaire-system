@@ -1,6 +1,7 @@
 package com.guizhou.survey.exam.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.model.SubmittedExportRow;
@@ -66,7 +67,18 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("realName") String realName,
             @Param("schoolName") String schoolName,
             @Param("city") String city,
-            @Param("county") String county);
+            @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes);
+
+    /** 按答卷者资料和授权学校统计提交记录数，不做人数去重。 */
+    long countRowsByProfile(
+            @Param("userId") Long userId,
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("realName") String realName,
+            @Param("schoolName") String schoolName,
+            @Param("city") String city,
+            @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes);
 
     List<Long> selectIdsByProfileDescending(
             @Param("userId") Long userId,
@@ -75,6 +87,7 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("schoolName") String schoolName,
             @Param("city") String city,
             @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes,
             @Param("offset") long offset,
             @Param("limit") int limit);
 
@@ -85,6 +98,7 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("schoolName") String schoolName,
             @Param("city") String city,
             @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes,
             @Param("offset") long offset,
             @Param("limit") int limit);
 
@@ -93,7 +107,8 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("realName") String realName,
             @Param("schoolName") String schoolName,
             @Param("city") String city,
-            @Param("county") String county);
+            @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes);
 
     long countByProfileBefore(
             @Param("userId") Long userId,
@@ -102,6 +117,7 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("schoolName") String schoolName,
             @Param("city") String city,
             @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes,
             @Param("cutoff") LocalDateTime cutoff);
 
     List<Answer> selectByProfileDescendingAfter(
@@ -111,6 +127,7 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("schoolName") String schoolName,
             @Param("city") String city,
             @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes,
             @Param("cutoff") LocalDateTime cutoff,
             @Param("afterTime") LocalDateTime afterTime,
             @Param("afterId") Long afterId,
@@ -122,12 +139,17 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("realName") String realName,
             @Param("schoolName") String schoolName,
             @Param("city") String city,
-            @Param("county") String county);
+            @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes);
 
     long countByUserIds(
             @Param("userIds") List<Long> userIds,
             @Param("questionnaireId") Integer questionnaireId,
             @Param("cutoff") LocalDateTime cutoff);
+
+    long countRowsByUserIds(
+            @Param("userIds") List<Long> userIds,
+            @Param("questionnaireId") Integer questionnaireId);
 
     long countLatestByQuestionnaire(
             @Param("userId") Long userId,
@@ -156,6 +178,7 @@ public interface AnswerMapper extends BaseMapper<Answer> {
             @Param("schoolName") String schoolName,
             @Param("city") String city,
             @Param("county") String county,
+            @Param("scopes") List<SchoolScopeVO> scopes,
             @Param("cutoff") LocalDateTime cutoff,
             @Param("afterTime") LocalDateTime afterTime,
             @Param("afterId") Long afterId,

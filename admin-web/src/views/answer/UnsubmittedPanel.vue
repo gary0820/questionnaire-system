@@ -6,7 +6,7 @@
           <el-option v-for="item in questionnaires" :key="item.id" :label="item.name" :value="item.id" />
         </el-select>
       </el-form-item>
-      <el-form-item label="地区">
+      <el-form-item v-if="!schoolScoped" label="地区">
         <area-cascader
           :city.sync="query.city"
           :county.sync="query.county"
@@ -17,7 +17,7 @@
       <el-form-item label="姓名">
         <el-input v-model="query.realName" size="small" placeholder="模糊匹配" style="width: 140px" clearable />
       </el-form-item>
-      <el-form-item label="学校">
+      <el-form-item v-if="!schoolScoped" label="学校">
         <el-input v-model="query.schoolName" size="small" placeholder="学校名称" style="width: 180px" clearable />
       </el-form-item>
     </query-bar>
@@ -97,7 +97,8 @@ export default {
   components: { QueryBar, ProTable, AreaCascader },
 
   props: {
-    questionnaires: { type: Array, default: () => [] }
+    questionnaires: { type: Array, default: () => [] },
+    schoolScoped: { type: Boolean, default: false }
   },
 
   data () {
@@ -147,10 +148,10 @@ export default {
       if (this.applied && this.applied.questionnaireIds.length) {
         params.questionnaireIds = this.applied.questionnaireIds
       }
-      if (this.applied.city) params.city = this.applied.city
-      if (this.applied.county) params.county = this.applied.county
+      if (!this.schoolScoped && this.applied.city) params.city = this.applied.city
+      if (!this.schoolScoped && this.applied.county) params.county = this.applied.county
       if (this.applied.realName) params.realName = this.applied.realName
-      if (this.applied.schoolName) params.schoolName = this.applied.schoolName
+      if (!this.schoolScoped && this.applied.schoolName) params.schoolName = this.applied.schoolName
       return params
     },
 
@@ -298,10 +299,10 @@ export default {
       this.page = 1
       this.applied = {
         questionnaireIds: this.query.questionnaireId ? [this.query.questionnaireId] : [],
-        city: this.query.city,
-        county: this.query.county,
+        city: this.schoolScoped ? '' : this.query.city,
+        county: this.schoolScoped ? '' : this.query.county,
         realName: this.query.realName.trim(),
-        schoolName: this.query.schoolName.trim()
+        schoolName: this.schoolScoped ? '' : this.query.schoolName.trim()
       }
       this.loadPage()
       this.loadTotal()

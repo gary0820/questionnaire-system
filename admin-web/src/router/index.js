@@ -5,7 +5,7 @@ import Layout from '@/layout/Layout.vue'
 import Login from '@/views/Login.vue'
 import store from '@/store'
 import { routerMode } from '@/utils/deployment'
-import { buildMenuRouteDefinitions, flattenMenuItems } from '@/utils/menuRoutes.mjs'
+import { buildMenuRouteDefinitions, flattenMenuItems, menuRoutesSignature } from '@/utils/menuRoutes.mjs'
 
 Vue.use(VueRouter)
 
@@ -37,14 +37,19 @@ export const constantRoutes = [
   },
 ]
 
-const router = new VueRouter({
-  mode: routerMode,
-  base: process.env.BASE_URL,
-  routes: constantRoutes
-})
+function createRouter () {
+  return new VueRouter({
+    mode: routerMode,
+    base: process.env.BASE_URL,
+    routes: constantRoutes
+  })
+}
+
+const router = createRouter()
 
 let addedRouteNames = []
 let dynamicReady = false
+let dynamicSignature = ''
 
 export function buildDynamicRoutes (menus) {
   return buildMenuRouteDefinitions(menus, Object.keys(componentWhitelist)).map(route => {
@@ -54,7 +59,9 @@ export function buildDynamicRoutes (menus) {
 }
 
 export function addDynamicRoutes (menus) {
-  if (dynamicReady) return
+  const signature = menuRoutesSignature(menus)
+  if (dynamicReady && dynamicSignature === signature) return false
+  if (dynamicReady) resetDynamicRoutes()
   for (const route of buildDynamicRoutes(menus)) {
     const parentName = 'Layout_' + route.meta.menuId
     router.addRoute({
@@ -73,16 +80,16 @@ export function addDynamicRoutes (menus) {
   router.addRoute({ path: '*', name: 'NotFound', redirect: '/' })
   addedRouteNames.push('NotFound')
   dynamicReady = true
+  dynamicSignature = signature
+  return true
 }
 
 export function resetDynamicRoutes () {
-  for (const name of addedRouteNames) {
-    if (router.matcher.getRoutes().some(route => route.name === name)) {
-      router.removeRoute(name)
-    }
-  }
+  // Vue Router 3 没有 removeRoute，重建 matcher 才能同时清掉动态路由和兜底路由。
+  router.matcher = createRouter().matcher
   addedRouteNames = []
   dynamicReady = false
+  dynamicSignature = ''
 }
 
 router.beforeEach(async (to, from, next) => {
@@ -113,8 +120,7 @@ router.beforeEach(async (to, from, next) => {
       next('/change-password')
       return
     }
-    if (!dynamicReady) {
-      addDynamicRoutes(store.state.user.menus)
+    if (addDynamicRoutes(store.state.user.menus)) {
       next({ path: to.fullPath, replace: true })
       return
     }

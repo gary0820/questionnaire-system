@@ -165,23 +165,31 @@ public class RbacService {
         Set<Long> requested = menuIds == null ? Set.of() : menuIds.stream()
                 .filter(Objects::nonNull).collect(Collectors.toCollection(HashSet::new));
         if (!requested.isEmpty()) {
-            List<SysMenu> menus = menuMapper.selectList(new LambdaQueryWrapper<SysMenu>()
+            List<SysMenu> selectedMenus = menuMapper.selectList(new LambdaQueryWrapper<SysMenu>()
                     .in(SysMenu::getId, requested).eq(SysMenu::getStatus, ENABLED));
-            if (menus.size() != requested.size()) {
+            if (selectedMenus.size() != requested.size()) {
                 throw new BizException(ResultCode.BIZ_ERROR, "包含不存在或已停用的菜单");
             }
-            Set<Long> withAncestors = new HashSet<>(requested);
-            Map<Long, SysMenu> byId = menuMapper.selectList(null).stream()
+            List<SysMenu> allMenus = menuMapper.selectList(null);
+            Map<Long, SysMenu> byId = allMenus.stream()
                     .collect(Collectors.toMap(SysMenu::getId, value -> value));
+            Map<Long, List<SysMenu>> childrenByParent = allMenus.stream()
+                    .filter(menu -> menu.getParentId() != null)
+                    .collect(Collectors.groupingBy(SysMenu::getParentId));
+            Set<Long> normalized = new HashSet<>(requested);
             for (Long menuId : requested) {
                 SysMenu current = byId.get(menuId);
                 Set<Long> seen = new HashSet<>();
                 while (current != null && current.getParentId() != null && seen.add(current.getId())) {
-                    withAncestors.add(current.getParentId());
+                    normalized.add(current.getParentId());
                     current = byId.get(current.getParentId());
                 }
+                SysMenu selected = byId.get(menuId);
+                if (selected != null && "M".equals(selected.getMenuType())) {
+                    addEnabledDescendants(menuId, childrenByParent, normalized, new HashSet<>());
+                }
             }
-            requested = withAncestors;
+            requested = normalized;
         }
         roleMenuMapper.delete(new LambdaQueryWrapper<SysRoleMenu>().eq(SysRoleMenu::getRoleId, roleId));
         for (Long menuId : requested.stream().sorted().toList()) {
@@ -434,6 +442,20 @@ public class RbacService {
     private void revokeMenuRoleUsers(Long menuId) {
         roleMenuMapper.selectList(new LambdaQueryWrapper<SysRoleMenu>().eq(SysRoleMenu::getMenuId, menuId))
                 .stream().map(SysRoleMenu::getRoleId).distinct().forEach(this::revokeRoleUsers);
+    }
+
+    private void addEnabledDescendants(Long parentId, Map<Long, List<SysMenu>> childrenByParent,
+                                       Set<Long> target, Set<Long> visited) {
+        if (!visited.add(parentId)) {
+            return;
+        }
+        for (SysMenu child : childrenByParent.getOrDefault(parentId, List.of())) {
+            if (!Integer.valueOf(ENABLED).equals(child.getStatus())) {
+                continue;
+            }
+            target.add(child.getId());
+            addEnabledDescendants(child.getId(), childrenByParent, target, visited);
+        }
     }
 
     private void revokeRoleUsers(Long roleId) {

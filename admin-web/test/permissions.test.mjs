@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { hasPermission, canAccess } from '../src/utils/permissions.mjs'
+import { hasPermission, canAccess, isSchoolAdmin } from '../src/utils/permissions.mjs'
 
 test('权限只来自后端清单，admin也不能凭角色猜测权限', () => {
   assert.equal(hasPermission({ role: 'admin' }, 'system:user:manage'), false)
@@ -21,4 +21,9 @@ test('首次改密前没有业务权限', () => {
 test('超级管理员通配权限来自后端清单', () => {
   assert.equal(hasPermission({ permissions: ['*:*:*'] }, 'system:menu:remove'), true)
   assert.equal(hasPermission({}, 'system:menu:remove'), false)
+})
+test('只有学校管理员使用固定学校范围筛选', () => {
+  assert.equal(isSchoolAdmin({ roleKey: 'school_admin' }), true)
+  assert.equal(isSchoolAdmin({ roleKey: 'normal_admin' }), false)
+  assert.equal(isSchoolAdmin(null), false)
 })

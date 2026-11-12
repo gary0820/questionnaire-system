@@ -6,6 +6,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
+import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.entity.ExamUser;
@@ -79,6 +80,9 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
     long countWithRoleScoped(@Param("dto") ExamUserPageDTO dto,
                              @Param("usernameUpper") String usernameUpper,
                              @Param("schoolScopes") List<SchoolScopeVO> schoolScopes);
+
+    /** 按角色聚合当前数据范围内的名单人数；schoolScopes 为 null 表示不限学校。 */
+    List<RoleUserCountVO> countByRole(@Param("schoolScopes") List<SchoolScopeVO> schoolScopes);
 
     /**
      * 按问卷筛「应签名单」的答卷者 id —— 只出主键，给 report 算未提交名单用。

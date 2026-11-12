@@ -4,7 +4,9 @@ import com.alibaba.csp.sentinel.annotation.SentinelResource;
 import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.dto.ExamRoleSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamRoleVO;
+import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
 import com.guizhou.survey.auth.service.ExamRoleService;
+import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.PermissionChecker;
 import com.guizhou.survey.common.auth.PermissionCodes;
@@ -48,17 +50,18 @@ import java.util.List;
 public class ExamRoleController {
 
     private final ExamRoleService examRoleService;
+    private final ExamUserService examUserService;
 
     /**
      * 全部角色（<b>含停用</b>），按 {@code sort_no} 升序。
      *
      * <p>为什么把停用的也返回：角色管理页要能看见停用角色并启用回来；
-     * 名单页那种只要启用的场景，前端按 {@code status === 1} 过滤一行即可。
+     * 名单页那种只要启用的场景走 {@code /api/role/options}。
      * 后端先过滤掉的话，停用过的角色在后台就彻底消失，只能改库捞回来。
      */
     @Operation(summary = "角色字典",
-            description = "返回 exam_role 全部记录（含停用），按 sortNo 升序。前端按 status 自行过滤："
-                    + "角色管理页全要，名单页角色下拉只要 status=1")
+            description = "返回 exam_role 全部记录（含停用），按 sortNo 升序。"
+                    + "角色管理页全要；名单页使用 /api/role/options")
     @SentinelResource(value = "roleList", blockHandler = "blockList")
     @GetMapping("/api/role/list")
     @RequirePermission(PermissionCodes.ANSWER_ROLE_VIEW)
@@ -66,14 +69,24 @@ public class ExamRoleController {
         return Result.ok(examRoleService.list());
     }
 
-    /** 名单页只需启用角色；名单查看权限即可读取，不要求角色管理权限。 */
+    /** 名单页只需启用角色，不要求角色管理权限。 */
     @Operation(summary = "启用角色选项", description = "名单页角色下拉专用，只返回启用角色")
     @SentinelResource(value = "roleOptions", blockHandler = "blockOptions")
     @GetMapping("/api/role/options")
     public Result<List<ExamRoleVO>> options() {
-        PermissionChecker.requireAny(
-                PermissionCodes.ROSTER_VIEW, PermissionCodes.ANSWER_ROLE_VIEW);
+        PermissionChecker.requireAny(PermissionCodes.ROSTER_VIEW,
+                PermissionCodes.ANSWER_ROLE_VIEW);
         return Result.ok(examRoleService.enabledOptions());
+    }
+
+    /** 答卷身份页面一次取齐全部角色人数，避免按角色循环查询名单。 */
+    @Operation(summary = "答卷角色人数", description = "按当前账号数据范围统计每个角色的名单人数")
+    @SentinelResource(value = "roleUserCounts", blockHandler = "blockUserCounts")
+    @GetMapping("/api/role/user-counts")
+    @RequirePermission(PermissionCodes.ANSWER_ROLE_VIEW)
+    public Result<List<RoleUserCountVO>> userCounts() {
+        PermissionChecker.require(PermissionCodes.ANSWER_ROLE_VIEW);
+        return Result.ok(examUserService.countByRole());
     }
 
     /**
@@ -116,6 +129,10 @@ public class ExamRoleController {
     }
 
     private Result<List<ExamRoleVO>> blockOptions(BlockException ex) {
+        return SentinelFallbacks.translate(ex);
+    }
+
+    private Result<List<RoleUserCountVO>> blockUserCounts(BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
 

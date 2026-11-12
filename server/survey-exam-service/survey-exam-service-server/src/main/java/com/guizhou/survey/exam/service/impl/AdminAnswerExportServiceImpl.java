@@ -109,16 +109,17 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                                        ExportProgress progress) throws IOException {
         requireAdmin();
         AnswerPageRequestDTO pageQuery = toPageQuery(query);
-        boolean profileFilter = querySupport.hasProfileFilter(pageQuery);
+        List<SchoolScopeVO> scopes = querySupport.scopeSchools();
+        boolean profileFilter = querySupport.hasProfileFilter(pageQuery) || scopes != null;
         List<Integer> questionnaireIds = query.getQuestionnaireId() != null
                 ? List.of(query.getQuestionnaireId())
                 : profileFilter
-                        ? submittedQuestionnaireIdsByProfile(pageQuery)
+                        ? submittedQuestionnaireIdsByProfile(pageQuery, scopes)
                         : submittedQuestionnaireIds(pageQuery);
         LocalDateTime cutoff = LocalDateTime.now();
 
         Map<Integer, Long> totalByQuestionnaire = countSubmittedByQuestionnaire(
-                pageQuery, profileFilter, questionnaireIds, cutoff);
+                pageQuery, profileFilter, scopes, questionnaireIds, cutoff);
         long total = totalByQuestionnaire.values().stream().mapToLong(Long::longValue).sum();
         progress.update(0, total);
         AtomicLong processed = new AtomicLong();
@@ -131,7 +132,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             specs.add(new WorkbookSpec(
                     xlsxRenderer.uniqueSheetName(paper.getName(), usedFileNames) + ".xlsx",
                     output -> writeSubmittedWorkbook(
-                            output, pageQuery, questionnaireId, profileFilter,
+                            output, pageQuery, questionnaireId, profileFilter, scopes,
                             paper, layout, cutoff, processed, total, progress)));
         }
         if (specs.isEmpty()) {
@@ -175,6 +176,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             AnswerPageRequestDTO query,
             Integer questionnaireId,
             boolean profileFilter,
+            List<SchoolScopeVO> scopes,
             QuestionnairePaperDTO paper,
             AnswerExportRowRenderer.SubmittedLayout layout,
             LocalDateTime cutoff,
@@ -199,7 +201,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                             query.getUserId(), questionnaireId,
                             trim(query.getRealName()), trim(query.getSchoolName()),
                             trim(query.getCity()), trim(query.getCounty()),
-                            cutoff, boundaryTime, boundaryId, ANSWER_BATCH_SIZE);
+                            scopes, cutoff, boundaryTime, boundaryId, ANSWER_BATCH_SIZE);
                     answers = records.stream().map(SubmittedExportRow::toAnswer).toList();
                     users = records.stream().collect(java.util.stream.Collectors.toMap(
                             SubmittedExportRow::getUserId,
@@ -411,6 +413,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     private Map<Integer, Long> countSubmittedByQuestionnaire(
             AnswerPageRequestDTO query,
             boolean profileFilter,
+            List<SchoolScopeVO> scopes,
             List<Integer> questionnaireIds,
             LocalDateTime cutoff) {
         List<CompletableFuture<Map.Entry<Integer, Long>>> futures = questionnaireIds.stream()
@@ -419,7 +422,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                                 ? profileAnswerCountService.countBefore(
                                         query.getUserId(), questionnaireId,
                                         trim(query.getRealName()), trim(query.getSchoolName()),
-                                        trim(query.getCity()), trim(query.getCounty()), cutoff)
+                                        trim(query.getCity()), trim(query.getCounty()), cutoff, scopes)
                                 : answerMapper.countLatestByQuestionnaire(
                                         query.getUserId(), questionnaireId, cutoff)),
                         answerWorkbookExecutor))
@@ -542,10 +545,11 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                 .stream().map(Answer::getQuestionnaireId).distinct().sorted().toList();
     }
 
-    private List<Integer> submittedQuestionnaireIdsByProfile(AnswerPageRequestDTO query) {
+    private List<Integer> submittedQuestionnaireIdsByProfile(
+            AnswerPageRequestDTO query, List<SchoolScopeVO> scopes) {
         return answerMapper.selectQuestionnaireIdsByProfile(
                 query.getUserId(), trim(query.getRealName()), trim(query.getSchoolName()),
-                trim(query.getCity()), trim(query.getCounty()));
+                trim(query.getCity()), trim(query.getCounty()), scopes);
     }
 
     private String trim(String value) {

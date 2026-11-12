@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.auth.LoginUser;
+import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.question.api.dto.QuestionSaveRequestDTO;
@@ -32,6 +33,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -83,6 +85,32 @@ class QuestionServiceImplTest {
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
         assertThrows(BizException.class, () -> service.delete(1));
         verifyNoInteractions(mapper, rules, lifecycle, maintenance);
+    }
+
+    @Test
+    void ruleViewCanReadQuestionOptionsWithoutQuestionView() throws Exception {
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(List.of(PermissionCodes.RULE_VIEW)).build());
+        when(questionnaires.selectById(1001)).thenReturn(questionnaire);
+        Question first = QuestionTestFixtures.entity(paper.getQuestions().getFirst(), json);
+        when(mapper.selectList(any())).thenReturn(List.of(first));
+
+        var result = service.options(1001);
+
+        assertEquals(1, result.size());
+        assertEquals(first.getId(), result.getFirst().getId());
+        assertEquals(first.getQType(), result.getFirst().getQType());
+        assertEquals(first.getRequired(), result.getFirst().getRequired());
+        assertTrue(result.getFirst().getOptions() != null);
+    }
+
+    @Test
+    void unrelatedPermissionCannotReadQuestionOptions() {
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(List.of(PermissionCodes.ANSWER_VIEW)).build());
+
+        assertThrows(BizException.class, () -> service.options(1001));
+        verifyNoInteractions(mapper, questionnaires);
     }
 
     @Test

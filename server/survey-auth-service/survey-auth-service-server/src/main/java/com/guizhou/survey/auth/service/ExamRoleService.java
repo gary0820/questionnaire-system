@@ -22,13 +22,13 @@ public interface ExamRoleService {
      * 全部角色（含停用），按 {@code sort_no} 升序、id 兜底。
      *
      * <p>不过滤 status：角色管理页要能看到停用的角色才能启用回来，
-     * 名单页的角色下拉由前端自己按 status 过滤。
+     * 名单页的角色下拉走独立 {@link #enabledOptions()}。
      *
      * @return 角色列表，库里没有数据时返回空列表（不返回 null）
      */
     List<ExamRoleVO> list();
 
-    /** 名单页角色选项：只返回启用角色，顺序与角色管理页一致。 */
+    /** 下拉专用：只返回启用角色，按 sortNo、id 升序。 */
     List<ExamRoleVO> enabledOptions();
 
     /**

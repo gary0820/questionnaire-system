@@ -6,7 +6,7 @@
       </template>
     </page-header>
 
-    <div class="role-manage__body">
+    <div class="role-manage__body" v-loading="roleLoading">
       <!-- 左：角色列表 -->
       <aside class="role-manage__aside">
         <side-nav
@@ -40,7 +40,9 @@
             </div>
             <div class="role-manage__meta-item">
               <span class="role-manage__meta-label">名单人数</span>
-              <span class="role-manage__meta-value">{{ userCountOf(currentRole.id) }} 人</span>
+              <span class="role-manage__meta-value">
+                {{ countLoading ? '统计中' : userCountOf(currentRole.id) + ' 人' }}
+              </span>
             </div>
           </div>
 
@@ -48,9 +50,10 @@
           <div class="role-manage__assign">
             <div class="role-manage__assign-head">
               <span class="role-manage__assign-title">可答问卷</span>
-              <span class="role-manage__assign-tip">勾选后立即写库（示例里是本地保存）；漏挂问卷，登录页就看不到这套卷。</span>
+              <span class="role-manage__assign-tip">勾选后立即写库；漏挂问卷，登录页就看不到这套卷。</span>
             </div>
-            <el-checkbox-group v-permission="'survey:role:assign'" v-model="checkedQnIds" class="role-manage__checkboxes" @change="saveAssign">
+            <el-checkbox-group v-permission="'survey:role:assign'" v-model="checkedQnIds"
+              v-loading="questionnaireLoading" class="role-manage__checkboxes" @change="saveAssign">
               <el-checkbox
                 v-for="qn in questionnaires"
                 :key="qn.id"
@@ -121,9 +124,15 @@ import StatusTag from '@/components/base/StatusTag.vue'
 import FormDialog from '@/components/base/FormDialog.vue'
 
 // 角色字典 + 角色×问卷映射都归 auth 服务；问卷列表归 question 服务
-import { listRoles, createRole, updateRole, getRoleQuestionnaires, saveRoleQuestionnaires } from '@/api/role'
-import { listQuestionnaires } from '@/api/question'
-import { pageUser } from '@/api/user'
+import {
+  listRoles,
+  createRole,
+  updateRole,
+  getRoleQuestionnaires,
+  saveRoleQuestionnaires,
+  listRoleUserCounts
+} from '@/api/role'
+import { listQuestionnaireOptions } from '@/api/question'
 
 export default {
   name: 'RoleManageView',
@@ -133,7 +142,9 @@ export default {
   data () {
     return {
       currentId: null,
-      loading: false,
+      roleLoading: false,
+      questionnaireLoading: false,
+      countLoading: false,
       saving: false,
       formOpen: false,
       isEdit: false,
@@ -142,11 +153,11 @@ export default {
 
       /** GET /api/role/list 的结果（含停用角色），按 sortNo 升序 */
       roles: [],
-      /** GET /api/questionnaire/list 的结果（含草稿；草稿挂了也不会出现在考生登录页） */
+      /** GET /api/questionnaire/options 的结果（含草稿；草稿挂了也不会出现在考生登录页） */
       questionnaires: [],
       /** 当前角色已挂的问卷 id：保存时整包发回，后端按"全量替换"处理 */
       assignments: [],
-      /** { roleId: 人数 }，来自 /api/user/page 的 total */
+      /** { roleId: 人数 }，来自一次角色人数聚合 */
       userCounts: {},
 
       form: this.emptyForm(),
@@ -158,7 +169,9 @@ export default {
   },
 
   created () {
-    this.loadAll()
+    this.loadRoles()
+    this.loadQuestionnaires()
+    this.loadUserCounts()
   },
 
   watch: {
@@ -203,21 +216,31 @@ export default {
       return { id: null, code: '', name: '', sortNo: 0, status: 1 }
     },
 
-    async loadAll () {
-      this.loading = true
+    async loadRoles () {
+      this.roleLoading = true
       try {
-        const [roles, questionnaires] = await Promise.all([listRoles(), listQuestionnaires()])
+        const roles = await listRoles()
         this.roles = roles || []
-        this.questionnaires = questionnaires || []
-        if (this.roles.length && !this.currentId) {
+        if (this.roles.length && !this.roles.some(role => role.id === this.currentId)) {
           this.currentId = this.roles[0].id
         }
-        this.loadUserCounts()
       } catch (e) {
         // request.js 的响应拦截器已经弹过错误提示，这里只保证页面不崩
         this.roles = []
       } finally {
-        this.loading = false
+        this.roleLoading = false
+      }
+    },
+
+    async loadQuestionnaires () {
+      this.questionnaireLoading = true
+      try {
+        const rows = await listQuestionnaireOptions()
+        this.questionnaires = Array.isArray(rows) ? rows : []
+      } catch (e) {
+        this.questionnaires = []
+      } finally {
+        this.questionnaireLoading = false
       }
     },
 
@@ -238,21 +261,20 @@ export default {
     /**
      * 每个角色有多少人。
      *
-     * 后端没有"按角色分组统计"的接口，只能按 roleId 各查一次 total ——
-     * 角色就十来个，十几次轻量请求比新增一个统计接口划算。
+     * 后端一次 GROUP BY 返回全部角色人数，并复用当前账号的数据范围。
      */
     async loadUserCounts () {
-      const pairs = await Promise.all(this.roles.map(async role => {
-        try {
-          const page = await pageUser({ page: 1, size: 1, roleId: role.id })
-          return [role.id, page.total || 0]
-        } catch (e) {
-          return [role.id, 0]
-        }
-      }))
-      const counts = {}
-      pairs.forEach(pair => { counts[pair[0]] = pair[1] })
-      this.userCounts = counts
+      this.countLoading = true
+      try {
+        const rows = await listRoleUserCounts()
+        this.userCounts = Object.fromEntries(
+          (rows || []).map(row => [row.roleId, Number(row.userCount) || 0])
+        )
+      } catch (e) {
+        this.userCounts = {}
+      } finally {
+        this.countLoading = false
+      }
     },
 
     assignCount (roleId) {
@@ -293,13 +315,14 @@ export default {
         // 传空或改值都会被拒，所以不能因为 disabled 就漏传
         if (this.isEdit) {
           await updateRole(this.form.id, this.form)
+          this.currentId = this.form.id
           this.$message.success('已保存修改')
         } else {
-          await createRole(this.form)
+          this.currentId = await createRole(this.form)
           this.$message.success('已新增角色')
         }
         this.formOpen = false
-        await this.loadAll()
+        await Promise.all([this.loadRoles(), this.loadUserCounts()])
       } finally {
         this.saving = false
       }

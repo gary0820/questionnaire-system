@@ -1,5 +1,6 @@
 package com.guizhou.survey.exam;
 
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.io.Resources;
 import org.apache.ibatis.session.Configuration;
@@ -23,6 +24,7 @@ class AnswerLatestRecordQueryXmlTest {
         configuration = new Configuration();
         parse("mapper/AnswerMapper.xml");
         parse("mapper/AnswerReportMapper.xml");
+        parse("mapper/UnsubmittedAnswerMapper.xml");
     }
 
     @Test
@@ -34,6 +36,7 @@ class AnswerLatestRecordQueryXmlTest {
         params.put("schoolName", null);
         params.put("city", null);
         params.put("county", null);
+        params.put("scopes", null);
         params.put("cutoff", LocalDateTime.now());
         params.put("afterTime", LocalDateTime.now());
         params.put("afterId", 10L);
@@ -52,8 +55,30 @@ class AnswerLatestRecordQueryXmlTest {
         params.put("schoolName", null);
         params.put("city", null);
         params.put("county", null);
+        params.put("scopes", null);
         String sql = boundSql("com.guizhou.survey.exam.mapper.AnswerMapper.countByProfile", params);
         assertThat(sql).contains("COUNT(DISTINCT a.user_id)");
+    }
+
+    @Test
+    void submittedCountAppliesSchoolScopeAndFailsClosedForEmptyScope() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("userId", null);
+        params.put("questionnaireId", null);
+        params.put("realName", null);
+        params.put("schoolName", null);
+        params.put("city", null);
+        params.put("county", null);
+        params.put("scopes", List.of(new SchoolScopeVO(
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null)));
+        String scoped = boundSql(
+                "com.guizhou.survey.exam.mapper.AnswerMapper.countRowsByProfile", params);
+        assertThat(scoped).contains("u.city = ?", "u.county = ?", "u.school_name = ?");
+
+        params.put("scopes", List.of());
+        String empty = boundSql(
+                "com.guizhou.survey.exam.mapper.AnswerMapper.countRowsByProfile", params);
+        assertThat(empty).contains("1 = 0");
     }
 
     @Test
@@ -67,6 +92,21 @@ class AnswerLatestRecordQueryXmlTest {
         String sql = boundSql("com.guizhou.survey.exam.mapper.AnswerReportMapper.selectScopedTrend", params);
         assertThat(sql).contains("MAX(a.create_time)", "GROUP BY a.user_id",
                 "latest.latest_time", "GROUP BY bucket");
+    }
+
+    @Test
+    void unsubmittedCountUsesScopedAnsweredSubqueryInsteadOfPerUserAntiJoin() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("questionnaireId", 13);
+        params.put("roleId", 7);
+        params.put("scopes", List.of(new SchoolScopeVO(
+                100L, "铜仁市", "碧江区", "铜仁市碧江区第198学校", null)));
+
+        String sql = boundSql(
+                "com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper.countAnsweredByRole", params);
+
+        assertThat(sql).contains("COUNT(DISTINCT a.user_id)", "u.city = ?", "u.school_name = ?")
+                .doesNotContain("NOT EXISTS");
     }
 
     private static void parse(String resource) throws IOException {

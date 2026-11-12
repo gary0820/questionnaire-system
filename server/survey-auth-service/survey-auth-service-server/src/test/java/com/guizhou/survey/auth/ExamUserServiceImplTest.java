@@ -13,6 +13,7 @@ import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
+import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
@@ -282,6 +283,36 @@ class ExamUserServiceImplTest {
 
         verify(examUserMapper).countWithRole(any(), any());
         verify(examUserMapper, never()).countWithRoleScoped(any(), any(), anyList());
+        verify(orgScopeService, never()).schoolsForScope();
+    }
+
+    @Test
+    void countByRole_usesScopedSchoolsForSchoolAdmin() {
+        loginAsSchoolAdmin(com.guizhou.survey.common.auth.PermissionCodes.ANSWER_ROLE_VIEW);
+        SchoolScopeVO scope = schoolScope();
+        when(orgScopeService.schoolsForScope()).thenReturn(List.of(scope));
+        when(examUserMapper.countByRole(anyList())).thenReturn(List.of(new RoleUserCountVO(1, 12L)));
+
+        var result = service.countByRole();
+
+        assertEquals(12L, result.getFirst().getUserCount());
+        verify(examUserMapper).countByRole(
+                argThat(list -> list.size() == 1 && "测试小学".equals(list.get(0).getSchool())));
+    }
+
+    @Test
+    void countByRole_keepsAllScopeForNormalAdmin() {
+        UserContext.set(LoginUser.builder()
+                .userId(3L)
+                .role(Roles.ADMIN)
+                .dataScope(1)
+                .permissions(List.of(com.guizhou.survey.common.auth.PermissionCodes.ANSWER_ROLE_VIEW))
+                .build());
+        when(examUserMapper.countByRole(isNull())).thenReturn(List.of());
+
+        service.countByRole();
+
+        verify(examUserMapper).countByRole(isNull());
         verify(orgScopeService, never()).schoolsForScope();
     }
 

@@ -3,6 +3,7 @@ package com.guizhou.survey.question.service;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
 import com.guizhou.survey.question.api.dto.QuestionnaireCreateRequestDTO;
 import com.guizhou.survey.question.api.dto.QuestionnaireUpdateRequestDTO;
+import com.guizhou.survey.question.api.vo.QuestionnaireOptionVO;
 import com.guizhou.survey.question.api.vo.QuestionnaireVO;
 
 import java.util.List;
@@ -11,6 +12,8 @@ import java.util.List;
 public interface QuestionnaireService {
     /** 仅管理员读取全部状态的问卷，按sortNo、id排序，不分页。 */
     List<QuestionnaireVO> list();
+    /** 多个管理页面共享的轻量问卷选项。 */
+    List<QuestionnaireOptionVO> options();
     /** 创建草稿，返回自增ID。 */
     Integer create(QuestionnaireCreateRequestDTO request);
     /** 编辑完整表单，不能由此直接发布。 */

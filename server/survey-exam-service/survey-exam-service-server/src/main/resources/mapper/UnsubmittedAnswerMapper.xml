@@ -114,17 +114,6 @@
     LIMIT #{limit} OFFSET #{offset}
   </select>
 
-  <select id="selectPageByRoleIdRange" resultType="java.lang.Long">
-    SELECT u.id
-    <include refid="SingleRoleFilter"/>
-      AND u.id &gt;= #{fromInclusive}
-    <if test="toExclusive != null">
-      AND u.id &lt; #{toExclusive}
-    </if>
-    ORDER BY u.id
-    LIMIT #{limit} OFFSET #{offset}
-  </select>
-
   <select id="countByRole" resultType="long">
     SELECT COUNT(*)
     <include refid="SingleRoleFilter"/>
@@ -138,23 +127,36 @@
     <include refid="ScopeFilter"/>
   </select>
 
-  <select id="selectCandidateIdAtOffset" resultType="java.lang.Long">
-    SELECT u.id
+  <select id="countEligible" resultType="long">
+    SELECT COUNT(DISTINCT u.id)
     FROM survey_auth.exam_user AS u
-    WHERE u.role_id = #{roleId}
-      AND u.status = 1
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
+    WHERE u.status = 1
     <include refid="ScopeFilter"/>
-    ORDER BY u.id
-    LIMIT 1 OFFSET #{offset}
   </select>
 
-  <select id="countByRoleIdRange" resultType="long">
-    SELECT COUNT(*)
-    <include refid="SingleRoleFilter"/>
-      AND u.id &gt;= #{fromInclusive}
-    <if test="toExclusive != null">
-      AND u.id &lt; #{toExclusive}
-    </if>
+  <select id="countAnswered" resultType="long">
+    SELECT COUNT(DISTINCT a.user_id)
+    FROM survey_exam.answer AS a
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = a.questionnaire_id
+    WHERE a.questionnaire_id = #{questionnaireId}
+      AND u.status = 1
+    <include refid="ScopeFilter"/>
+  </select>
+
+  <select id="countAnsweredByRole" resultType="long">
+    SELECT COUNT(DISTINCT a.user_id)
+    FROM survey_exam.answer AS a
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE a.questionnaire_id = #{questionnaireId}
+      AND u.role_id = #{roleId}
+      AND u.status = 1
+    <include refid="ScopeFilter"/>
   </select>
 
   <select id="selectExportRowsByRole" resultMap="UnsubmittedExportRowMap">

@@ -1,5 +1,6 @@
 package com.guizhou.survey.exam.support;
 
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.task.TaskExecutor;
@@ -42,7 +43,52 @@ public class ProfileAnswerCountService {
             String schoolName,
             String city,
             String county) {
-        return count(userId, questionnaireId, realName, schoolName, city, county, null);
+        return count(userId, questionnaireId, realName, schoolName, city, county, null, null);
+    }
+
+    /** 按当前账号授权学校统计已答卷。 */
+    public long count(
+            Long userId,
+            Integer questionnaireId,
+            String realName,
+            String schoolName,
+            String city,
+            String county,
+            List<SchoolScopeVO> scopes) {
+        return count(userId, questionnaireId, realName, schoolName, city, county, null, scopes);
+    }
+
+    /** 已答卷列表按每次提交计数，不按人数去重。 */
+    public long countRows(
+            Long userId,
+            Integer questionnaireId,
+            String realName,
+            String schoolName,
+            String city,
+            String county,
+            List<SchoolScopeVO> scopes) {
+        List<Long> userIds = answerMapper.selectProfileUserIds(
+                userId, realName, schoolName, city, county, scopes);
+        if (userIds.isEmpty()) {
+            return 0L;
+        }
+        if (userIds.size() > MAX_PARALLEL_USER_IDS) {
+            return answerMapper.countRowsByProfile(
+                    userId, questionnaireId, realName, schoolName, city, county, scopes);
+        }
+
+        List<CompletableFuture<Long>> futures = new ArrayList<>(
+                (userIds.size() + USER_ID_BATCH_SIZE - 1) / USER_ID_BATCH_SIZE);
+        for (int from = 0; from < userIds.size(); from += USER_ID_BATCH_SIZE) {
+            List<Long> batch = List.copyOf(
+                    userIds.subList(from, Math.min(from + USER_ID_BATCH_SIZE, userIds.size())));
+            futures.add(CompletableFuture.supplyAsync(
+                    () -> answerMapper.countRowsByUserIds(batch, questionnaireId),
+                    submittedProfileQueryExecutor));
+        }
+        return futures.stream()
+                .map(CompletableFuture::join)
+                .reduce(0L, Math::addExact);
     }
 
     /** 统计导出任务固定时间点之前的已答卷。 */
@@ -54,7 +100,20 @@ public class ProfileAnswerCountService {
             String city,
             String county,
             LocalDateTime cutoff) {
-        return count(userId, questionnaireId, realName, schoolName, city, county, cutoff);
+        return count(userId, questionnaireId, realName, schoolName, city, county, cutoff, null);
+    }
+
+    /** 按当前账号授权学校和导出时间点统计已答卷。 */
+    public long countBefore(
+            Long userId,
+            Integer questionnaireId,
+            String realName,
+            String schoolName,
+            String city,
+            String county,
+            LocalDateTime cutoff,
+            List<SchoolScopeVO> scopes) {
+        return count(userId, questionnaireId, realName, schoolName, city, county, cutoff, scopes);
     }
 
     private long count(
@@ -64,18 +123,19 @@ public class ProfileAnswerCountService {
             String schoolName,
             String city,
             String county,
-            LocalDateTime cutoff) {
+            LocalDateTime cutoff,
+            List<SchoolScopeVO> scopes) {
         List<Long> userIds = answerMapper.selectProfileUserIds(
-                userId, realName, schoolName, city, county);
+                userId, realName, schoolName, city, county, scopes);
         if (userIds.isEmpty()) {
             return 0L;
         }
         if (userIds.size() > MAX_PARALLEL_USER_IDS) {
             return cutoff == null
                     ? answerMapper.countByProfile(
-                            userId, questionnaireId, realName, schoolName, city, county)
+                            userId, questionnaireId, realName, schoolName, city, county, scopes)
                     : answerMapper.countByProfileBefore(
-                            userId, questionnaireId, realName, schoolName, city, county, cutoff);
+                            userId, questionnaireId, realName, schoolName, city, county, scopes, cutoff);
         }
 
         List<CompletableFuture<Long>> futures = new ArrayList<>(

@@ -28,12 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.lenient;
@@ -113,10 +110,9 @@ class AdminAnswerQuerySupportTest {
         when(unsubmittedAnswerMapper.selectMappedQuestionnaireIds(null)).thenReturn(List.of(1, 2));
         when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
         when(unsubmittedAnswerMapper.selectRoleIds(2)).thenReturn(List.of(1));
-        when(unsubmittedAnswerMapper.countByRole(
-                1, 1, null, null, null, null, null)).thenReturn(2L);
-        when(unsubmittedAnswerMapper.countByRole(
-                2, 1, null, null, null, null, null)).thenReturn(3L);
+        when(unsubmittedAnswerMapper.countCandidatesByRole(1, null)).thenReturn(5L);
+        when(unsubmittedAnswerMapper.countAnsweredByRole(1, 1, null)).thenReturn(3L);
+        when(unsubmittedAnswerMapper.countAnsweredByRole(2, 1, null)).thenReturn(2L);
 
         AdminAnswerQuerySupport.UnsubmittedCountResult result =
                 support().countUnsubmitted(new UnsubmittedPageRequestDTO());
@@ -128,7 +124,7 @@ class AdminAnswerQuerySupportTest {
     }
 
     @Test
-    void unsubmittedPageUsesRealtimeAntiJoinAndCurrentTotal() {
+    void unsubmittedPageKeepsProfileFilterAndCurrentTotal() {
         when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
         when(unsubmittedAnswerMapper.selectPageByRole(
                 eq(1), eq(1), isNull(), eq("张"), eq("贵阳市"), eq("云岩区"), eq("实验"),
@@ -157,11 +153,10 @@ class AdminAnswerQuerySupportTest {
     void pagePastEndFallsBackToExactCountAndLastPage() {
         when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
         when(unsubmittedAnswerMapper.countCandidatesByRole(1, null)).thenReturn(12L);
+        when(unsubmittedAnswerMapper.countAnsweredByRole(1, 1, null)).thenReturn(0L);
         when(unsubmittedAnswerMapper.selectPageByRole(
                 1, 1, null, null, null, null, null, 20L, 10))
                 .thenReturn(List.of());
-        when(unsubmittedAnswerMapper.countByRole(
-                1, 1, null, null, null, null, null)).thenReturn(12L);
         when(unsubmittedAnswerMapper.selectPageByRole(
                 1, 1, null, null, null, null, null, 10L, 10))
                 .thenReturn(List.of(20L));
@@ -178,25 +173,12 @@ class AdminAnswerQuerySupportTest {
     }
 
     @Test
-    void largeSingleRoleCountUsesFourExactIdRanges() {
+    void largeSingleRoleCountUsesEligibleMinusAnswered() {
         when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
         when(unsubmittedAnswerMapper.countCandidatesByRole(1, null)).thenReturn(40_000L);
-        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, null, 10_000L))
-                .thenReturn(100L);
-        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, null, 20_000L))
-                .thenReturn(200L);
-        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, null, 30_000L))
-                .thenReturn(300L);
+        when(unsubmittedAnswerMapper.countAnsweredByRole(1, 1, null)).thenReturn(30_000L);
         when(unsubmittedAnswerMapper.selectPageByRole(
                 1, 1, null, null, null, null, null, 0L, 10)).thenReturn(List.of(20L));
-        when(unsubmittedAnswerMapper.countByRoleIdRange(
-                1, 1, null, null, null, null, null, 0L, 100L)).thenReturn(2_500L);
-        when(unsubmittedAnswerMapper.countByRoleIdRange(
-                1, 1, null, null, null, null, null, 100L, 200L)).thenReturn(2_500L);
-        when(unsubmittedAnswerMapper.countByRoleIdRange(
-                1, 1, null, null, null, null, null, 200L, 300L)).thenReturn(2_500L);
-        when(unsubmittedAnswerMapper.countByRoleIdRange(
-                1, 1, null, null, null, null, null, 300L, null)).thenReturn(2_500L);
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
         query.setPage(1);
@@ -207,32 +189,15 @@ class AdminAnswerQuerySupportTest {
 
         assertEquals(10_000L, result.total());
         assertEquals(List.of(new UnsubmittedAssignment(1, 20L)), result.assignments());
-        verify(unsubmittedAnswerMapper, times(4))
-                .countByRoleIdRange(
-                        eq(1), eq(1), isNull(), isNull(), isNull(), isNull(), isNull(),
-                        anyLong(), nullable(Long.class));
     }
 
     @Test
-    void deepPageIsLocatedInsideOneExactIdPartition() {
+    void deepPageUsesExactIndexOffsetAfterFastCount() {
         when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
         when(unsubmittedAnswerMapper.countCandidatesByRole(1, null)).thenReturn(40_000L);
-        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, null, 10_000L))
-                .thenReturn(100L);
-        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, null, 20_000L))
-                .thenReturn(200L);
-        when(unsubmittedAnswerMapper.selectCandidateIdAtOffset(1, null, 30_000L))
-                .thenReturn(300L);
-        when(unsubmittedAnswerMapper.countByRoleIdRange(
-                1, 1, null, null, null, null, null, 0L, 100L)).thenReturn(2_500L);
-        when(unsubmittedAnswerMapper.countByRoleIdRange(
-                1, 1, null, null, null, null, null, 100L, 200L)).thenReturn(2_500L);
-        when(unsubmittedAnswerMapper.countByRoleIdRange(
-                1, 1, null, null, null, null, null, 200L, 300L)).thenReturn(2_500L);
-        when(unsubmittedAnswerMapper.countByRoleIdRange(
-                1, 1, null, null, null, null, null, 300L, null)).thenReturn(2_500L);
-        when(unsubmittedAnswerMapper.selectPageByRoleIdRange(
-                1, 1, null, null, null, null, null, 300L, null, 2_490L, 10))
+        when(unsubmittedAnswerMapper.countAnsweredByRole(1, 1, null)).thenReturn(30_000L);
+        when(unsubmittedAnswerMapper.selectPageByRole(
+                1, 1, null, null, null, null, null, 9_990L, 10))
                 .thenReturn(List.of(20L));
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
@@ -244,8 +209,6 @@ class AdminAnswerQuerySupportTest {
 
         assertEquals(10_000L, result.total());
         assertEquals(List.of(new UnsubmittedAssignment(1, 20L)), result.assignments());
-        verify(unsubmittedAnswerMapper, never()).selectPageByRole(
-                any(), any(), any(), any(), any(), any(), any(), anyLong(), anyInt());
     }
 
     @Test
@@ -258,8 +221,7 @@ class AdminAnswerQuerySupportTest {
         when(unsubmittedAnswerMapper.selectPageByRole(
                 1, 1, scopes, null, null, null, null, 0L, 10))
                 .thenReturn(List.of(20L));
-        when(unsubmittedAnswerMapper.countByRole(
-                1, 1, scopes, null, null, null, null)).thenReturn(1L);
+        when(unsubmittedAnswerMapper.countAnsweredByRole(1, 1, scopes)).thenReturn(0L);
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
         query.setPage(1);

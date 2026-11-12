@@ -79,7 +79,14 @@ import ProTable from '@/components/base/ProTable.vue'
 import FormDialog from '@/components/base/FormDialog.vue'
 import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import EmptyState from '@/components/base/EmptyState.vue'
-import { listQuestionnaires, listQuestions, listRules, createRule, updateRule, deleteRule } from '@/api/question'
+import {
+  listQuestionnaireOptions,
+  listQuestionOptions,
+  listRules,
+  createRule,
+  updateRule,
+  deleteRule
+} from '@/api/question'
 import { ruleRequest } from '@/utils/questionContract.mjs'
 
 export default {
@@ -142,7 +149,7 @@ export default {
       this.loading = true
       this.loadError = ''
       try {
-        const rows = await listQuestionnaires()
+        const rows = await listQuestionnaireOptions()
         if (version !== this.loadVersion) return
         this.questionnaires = rows
         const wanted = this.currentId || Number(this.$route.query.questionnaireId)
@@ -160,7 +167,7 @@ export default {
       this.questions = []
       this.rules = []
       try {
-        const [questions, rules] = id ? await Promise.all([listQuestions(id), listRules(id)]) : [[], []]
+        const [questions, rules] = id ? await Promise.all([listQuestionOptions(id), listRules(id)]) : [[], []]
         if (version === this.loadVersion && id === this.currentId) {
           this.questions = questions
           this.rules = rules

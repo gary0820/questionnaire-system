@@ -82,3 +82,15 @@ export function buildMenuRouteDefinitions (menus, allowedComponents) {
       }
     }))
 }
+
+/** 动态路由只需在菜单结构、路由或权限变化时重建。 */
+export function menuRoutesSignature (menus) {
+  return JSON.stringify(flattenRouteMenus(menus).map(item => [
+    item.menu.id,
+    item.path,
+    item.menu.name,
+    item.menu.component,
+    item.menu.permission,
+    item.menu.icon
+  ]))
+}

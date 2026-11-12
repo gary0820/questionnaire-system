@@ -5,6 +5,7 @@ import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.question.api.dto.QuestionnaireCreateRequestDTO;
 import com.guizhou.survey.question.api.dto.QuestionnaireUpdateRequestDTO;
+import com.guizhou.survey.question.api.vo.QuestionnaireOptionVO;
 import com.guizhou.survey.question.api.vo.QuestionnaireVO;
 import com.guizhou.survey.question.service.QuestionnairePaperService;
 import com.guizhou.survey.question.service.QuestionnaireService;
@@ -39,6 +40,13 @@ public class QuestionnaireController {
     @Operation(summary = "全部问卷列表", description = "仅admin；含草稿、已发布和归档，按sortNo、id排序，不分页")
     public Result<List<QuestionnaireVO>> list() {
         return Result.ok(questionnaireService.list());
+    }
+
+    /** 题目、规则和角色分配页面共享的问卷下拉。 */
+    @GetMapping("/options")
+    @Operation(summary = "问卷下拉选项", description = "包含全部状态，只返回选择控件需要的字段")
+    public Result<List<QuestionnaireOptionVO>> options() {
+        return Result.ok(questionnaireService.options());
     }
 
     /** 创建草稿。 */

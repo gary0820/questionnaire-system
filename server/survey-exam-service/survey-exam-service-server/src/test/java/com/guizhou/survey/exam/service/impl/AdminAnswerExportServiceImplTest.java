@@ -48,6 +48,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
@@ -145,13 +147,46 @@ class AdminAnswerExportServiceImplTest {
     }
 
     @Test
+    void exportsSubmittedRecordsWithinSchoolScope() throws Exception {
+        List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+        when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
+        when(profileAnswerCountService.countBefore(
+                nullable(Long.class), eq(1), isNull(), isNull(), isNull(), isNull(),
+                any(LocalDateTime.class), eq(scopes))).thenReturn(1L);
+        SubmittedExportRow row = submittedRow(1L, 10L, 1, "student10", "张伟");
+        row.setCity("六盘水市");
+        row.setCounty("钟山区");
+        row.setSchoolName("六盘水市钟山区第80中学");
+        when(answerMapper.selectExportRowsAfter(
+                nullable(Long.class), eq(1), isNull(), isNull(), isNull(), isNull(),
+                eq(scopes), any(LocalDateTime.class), nullable(LocalDateTime.class),
+                nullable(Long.class), anyInt()))
+                .thenReturn(List.of(row), List.of());
+        when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "小学学生问卷")));
+
+        AnswerExportRequestDTO query = new AnswerExportRequestDTO();
+        query.setQuestionnaireId(1);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        service.exportSubmittedPackage(query, output, (processed, total) -> { });
+
+        Map<String, byte[]> entries = unzip(output.toByteArray());
+        try (XSSFWorkbook workbook = new XSSFWorkbook(
+                new ByteArrayInputStream(entries.values().iterator().next()))) {
+            assertEquals("student10", workbook.getSheetAt(0).getRow(1).getCell(0).getStringCellValue());
+            assertEquals("六盘水市钟山区第80中学",
+                    workbook.getSheetAt(0).getRow(1).getCell(2).getStringCellValue());
+        }
+    }
+
+    @Test
     void exportsOnlyUsersWhoHaveNotSubmitted() throws Exception {
         List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
                 100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
         when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
         when(unsubmittedAnswerMapper.selectRoleIds(5)).thenReturn(List.of(1));
-        when(unsubmittedAnswerMapper.countByRole(5, 1, scopes, null, null, null, null))
-                .thenReturn(1L);
+        when(unsubmittedAnswerMapper.countCandidatesByRole(1, scopes)).thenReturn(1L);
+        when(unsubmittedAnswerMapper.countAnsweredByRole(5, 1, scopes)).thenReturn(0L);
         when(unsubmittedAnswerMapper.selectExportRowsByRole(
                 5, 1, scopes, null, null, null, null, 0L, 5000))
                 .thenReturn(List.of(unsubmittedRow(20L, "missing", "李静")));

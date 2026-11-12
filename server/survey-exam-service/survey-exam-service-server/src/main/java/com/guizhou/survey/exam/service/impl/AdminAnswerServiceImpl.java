@@ -3,6 +3,7 @@ package com.guizhou.survey.exam.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -58,8 +59,9 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
     public AnswerPageVO page(AnswerPageRequestDTO query) {
         requireAdmin("仅管理员可查询答题记录");
 
-        if (querySupport.hasProfileFilter(query)) {
-            return pageByProfile(query);
+        List<SchoolScopeVO> scopes = querySupport.scopeSchools();
+        if (querySupport.hasProfileFilter(query) || scopes != null) {
+            return pageByProfile(query, scopes);
         }
 
         LambdaQueryWrapper<Answer> wrapper = new LambdaQueryWrapper<Answer>()
@@ -106,14 +108,14 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
      * <p>不再把命中用户批量拉回应用拼 IN，因此不会因为命中超过 5000 人而拒绝查询。
      * 页面 ID 仍强制走答卷时间索引，回表和用户摘要批量处理与普通分页共用。
      */
-    private AnswerPageVO pageByProfile(AnswerPageRequestDTO query) {
+    private AnswerPageVO pageByProfile(AnswerPageRequestDTO query, List<SchoolScopeVO> scopes) {
         String realName = StringUtils.trimWhitespace(query.getRealName());
         String schoolName = StringUtils.trimWhitespace(query.getSchoolName());
         String city = StringUtils.trimWhitespace(query.getCity());
         String county = StringUtils.trimWhitespace(query.getCounty());
-        long total = profileAnswerCountService.count(
+        long total = profileAnswerCountService.countRows(
                 query.getUserId(), query.getQuestionnaireId(),
-                realName, schoolName, city, county);
+                realName, schoolName, city, county, scopes);
         if (total == 0) {
             return new AnswerPageVO(0, List.of());
         }
@@ -130,10 +132,10 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         List<Long> pageIds = reverse
                 ? answerMapper.selectIdsByProfileAscending(
                         query.getUserId(), query.getQuestionnaireId(),
-                        realName, schoolName, city, county, pageOffset, limit)
+                        realName, schoolName, city, county, scopes, pageOffset, limit)
                 : answerMapper.selectIdsByProfileDescending(
                         query.getUserId(), query.getQuestionnaireId(),
-                        realName, schoolName, city, county, pageOffset, limit);
+                        realName, schoolName, city, county, scopes, pageOffset, limit);
         if (reverse) {
             pageIds = new ArrayList<>(pageIds);
             Collections.reverse(pageIds);
@@ -234,12 +236,16 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
     public AnswerDetailVO getDetail(Long answerId) {
         requireAdmin("仅管理员可查看答卷详情");
 
+        List<SchoolScopeVO> scopes = querySupport.scopeSchools();
         Answer answer = answerMapper.selectById(answerId);
         if (answer == null) {
             throw new BizException(ResultCode.NOT_FOUND, "答卷不存在");
         }
 
         UserBriefVO userBrief = querySupport.usersByIds(List.of(answer.getUserId())).get(answer.getUserId());
+        if (scopes != null && !inScope(userBrief, scopes)) {
+            throw new BizException(ResultCode.NOT_FOUND, "答卷不存在");
+        }
         QuestionnairePaperDTO paper = questionClient.paper(answer.getQuestionnaireId()).orThrow();
 
         List<AnswerDetailVO.AnswerItem> answerItems = List.of();
@@ -286,6 +292,13 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
                 .filter(StringUtils::hasText)
                 .collect(Collectors.joining(" / "));
         return StringUtils.hasText(value) ? value : null;
+    }
+
+    private boolean inScope(UserBriefVO user, List<SchoolScopeVO> scopes) {
+        return user != null && scopes.stream().anyMatch(scope ->
+                Objects.equals(user.getCity(), scope.getCity())
+                        && Objects.equals(user.getCounty(), scope.getCounty())
+                        && Objects.equals(user.getSchoolName(), scope.getSchool()));
     }
 
 }

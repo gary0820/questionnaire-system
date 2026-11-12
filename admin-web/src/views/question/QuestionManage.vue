@@ -66,7 +66,7 @@ import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import QuestionEditor from '@/components/biz/QuestionEditor.vue'
 import QuestionPreview from '@/components/biz/QuestionPreview.vue'
 import { Q_TYPE_LABEL, Q_TYPE_OPTIONS } from '@shared/question'
-import { listQuestionnaires, listQuestions, createQuestion, updateQuestion, deleteQuestion } from '@/api/question'
+import { listQuestionnaireOptions, listQuestions, createQuestion, updateQuestion, deleteQuestion } from '@/api/question'
 import { emptyQuestion, questionRequest } from '@/utils/questionContract.mjs'
 
 export default {
@@ -104,7 +104,7 @@ export default {
       this.loading = true
       this.loadError = ''
       try {
-        const rows = await listQuestionnaires()
+        const rows = await listQuestionnaireOptions()
         if (version !== this.loadVersion) return
         this.questionnaires = rows
         const wanted = this.currentId || Number(this.$route.query.questionnaireId)

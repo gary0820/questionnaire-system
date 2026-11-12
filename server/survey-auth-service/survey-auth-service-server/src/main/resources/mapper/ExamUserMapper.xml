@@ -31,6 +31,11 @@
         <result column="create_time" property="createTime"/>
     </resultMap>
 
+    <resultMap id="RoleUserCountMap" type="com.guizhou.survey.auth.api.vo.RoleUserCountVO">
+        <id column="role_id" property="roleId"/>
+        <result column="user_count" property="userCount"/>
+    </resultMap>
+
     <sql id="pageFilter">
         <if test="dto.city != null and dto.city != ''">
             AND u.city = #{dto.city}
@@ -74,6 +79,39 @@
                             CAST(u.city AS BINARY) &lt;=&gt; CAST(#{scope.city} AS BINARY)
                             AND CAST(u.county AS BINARY) &lt;=&gt; CAST(#{scope.county} AS BINARY)
                             AND CAST(u.school_name AS BINARY) = CAST(#{scope.school} AS BINARY)
+                        )
+                    </foreach>
+                    )
+                </otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <!-- 角色人数聚合走现有 city/county/school_name 索引，不使用会使索引失效的 CAST。 -->
+    <sql id="roleCountSchoolFilter">
+        <if test="schoolScopes != null">
+            <choose>
+                <when test="schoolScopes.isEmpty()">
+                    AND 1 = 0
+                </when>
+                <otherwise>
+                    AND (
+                    <foreach collection="schoolScopes" item="scope" separator=" OR ">
+                        (
+                            <choose>
+                                <when test="scope.city == null">u.city IS NULL</when>
+                                <otherwise>u.city = #{scope.city}</otherwise>
+                            </choose>
+                            AND
+                            <choose>
+                                <when test="scope.county == null">u.county IS NULL</when>
+                                <otherwise>u.county = #{scope.county}</otherwise>
+                            </choose>
+                            AND
+                            <choose>
+                                <when test="scope.school == null">u.school_name IS NULL</when>
+                                <otherwise>u.school_name = #{scope.school}</otherwise>
+                            </choose>
                         )
                     </foreach>
                     )
@@ -168,6 +206,18 @@
             #{id}
         </foreach>
         ORDER BY u.id DESC
+    </select>
+
+    <select id="countByRole" resultMap="RoleUserCountMap">
+        SELECT u.role_id AS role_id,
+               COUNT(*) AS user_count
+        FROM exam_user u
+        <where>
+            u.role_id IS NOT NULL
+            <include refid="roleCountSchoolFilter"/>
+        </where>
+        GROUP BY u.role_id
+        ORDER BY u.role_id
     </select>
 
     <!--

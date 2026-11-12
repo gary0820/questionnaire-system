@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
@@ -15,6 +16,7 @@ import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedPageRequestDTO;
 import com.guizhou.survey.exam.api.vo.AnswerPageVO;
+import com.guizhou.survey.exam.api.vo.UnsubmittedCountVO;
 import com.guizhou.survey.exam.api.vo.UnsubmittedPageVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
@@ -97,10 +99,10 @@ class AdminAnswerServiceImplTest {
 
     @Test
     void combinesNameAndQuestionnaireFilters() {
-        when(profileAnswerCountService.count(null, 7, "张", null, null, null))
+        when(profileAnswerCountService.countRows(null, 7, "张", null, null, null, null))
                 .thenReturn(12L);
         when(mapper.selectIdsByProfileDescending(
-                null, 7, "张", null, null, null, 5L, 5))
+                null, 7, "张", null, null, null, null, 5L, 5))
                 .thenReturn(List.of());
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setRealName("  张  ");
@@ -110,9 +112,9 @@ class AdminAnswerServiceImplTest {
 
         service.page(query);
 
-        verify(profileAnswerCountService).count(null, 7, "张", null, null, null);
+        verify(profileAnswerCountService).countRows(null, 7, "张", null, null, null, null);
         verify(mapper).selectIdsByProfileDescending(
-                null, 7, "张", null, null, null, 5L, 5);
+                null, 7, "张", null, null, null, null, 5L, 5);
         verify(auth, never()).listIdsByCondition(any());
     }
 
@@ -123,7 +125,7 @@ class AdminAnswerServiceImplTest {
         AnswerPageVO result = service.page(query);
         assertEquals(0, result.getTotal());
         assertTrue(result.getRows().isEmpty());
-        verify(profileAnswerCountService).count(null, null, "不存在", null, null, null);
+        verify(profileAnswerCountService).countRows(null, null, "不存在", null, null, null, null);
         verify(auth, never()).listIdsByCondition(any());
         verify(auth, never()).listByIds(anyList());
     }
@@ -166,6 +168,43 @@ class AdminAnswerServiceImplTest {
     }
 
     @Test
+    void schoolAdminUsesScopedCountAndSubmittedPage() {
+        List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+        when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
+        when(profileAnswerCountService.countRows(
+                null, null, null, null, null, null, scopes)).thenReturn(1L);
+        when(mapper.selectIdsByProfileDescending(
+                null, null, null, null, null, null, scopes, 0L, 1))
+                .thenReturn(List.of(1L));
+        when(mapper.selectList(any())).thenReturn(List.of(answer(1, 10)));
+        when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of(
+                new UserBriefVO(10L, "student10", "张伟",
+                        "六盘水市钟山区第80中学", "六盘水市", "钟山区"))));
+
+        AnswerPageVO result = service.page(new AnswerPageRequestDTO());
+
+        assertEquals(1, result.getTotal());
+        assertEquals("六盘水市钟山区第80中学", result.getRows().getFirst().getSchoolName());
+        verifyNoInteractions(realtimeAnswerCountService);
+    }
+
+    @Test
+    void schoolAdminCannotOpenAnswerDetailOutsideScope() {
+        List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+        when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
+        when(mapper.selectById(1L)).thenReturn(answer(1, 10));
+        when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of(
+                new UserBriefVO(10L, "student10", "张伟", "其他学校", "贵阳市", "云岩区"))));
+
+        BizException error = assertThrows(BizException.class, () -> service.getDetail(1L));
+
+        assertEquals(ResultCode.NOT_FOUND.getCode(), error.getCode());
+        verifyNoInteractions(questionClient);
+    }
+
+    @Test
     void unsubmittedPageIncludesQuestionnaireIdentity() {
         when(unsubmittedMapper.selectRoleIds(1)).thenReturn(List.of(1));
         when(unsubmittedMapper.selectPageByRole(
@@ -188,6 +227,23 @@ class AdminAnswerServiceImplTest {
         assertEquals(1, result.getRows().getFirst().getQuestionnaireId());
         assertEquals("小学学生问卷", result.getRows().getFirst().getQuestionnaireName());
         assertEquals("student20", result.getRows().getFirst().getAccount());
+    }
+
+    @Test
+    void schoolAdminUnsubmittedCountUsesSameSchoolScope() {
+        List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+        when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
+        when(unsubmittedMapper.selectRoleIds(5)).thenReturn(List.of(1));
+        when(unsubmittedMapper.countCandidatesByRole(1, scopes)).thenReturn(10L);
+        when(unsubmittedMapper.countAnsweredByRole(5, 1, scopes)).thenReturn(3L);
+        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
+        query.setQuestionnaireIds(List.of(5));
+
+        UnsubmittedCountVO result = service.countUnsubmitted(query);
+
+        assertEquals(7L, result.getTotal());
+        assertEquals(7L, result.getQuestionnaireCounts().getFirst().getTotal());
     }
 
     private void stubGlobalPage(List<Answer> records, long total) {

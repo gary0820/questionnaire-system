@@ -13,10 +13,10 @@
       <el-form-item label="姓名">
         <el-input v-model="query.realName" size="small" placeholder="模糊匹配" style="width: 140px" clearable />
       </el-form-item>
-      <el-form-item label="学校">
+      <el-form-item v-if="!isSchoolAdmin" label="学校">
         <el-input v-model="query.schoolName" size="small" placeholder="学校名称" style="width: 180px" clearable />
       </el-form-item>
-      <el-form-item label="地区">
+      <el-form-item v-if="!isSchoolAdmin" label="地区">
         <area-cascader
           :city.sync="query.city"
           :county.sync="query.county"
@@ -78,7 +78,7 @@
     </pro-table>
       </el-tab-pane>
       <el-tab-pane label="未答卷人员" name="unsubmitted" lazy>
-        <unsubmitted-panel :questionnaires="questionnaires" />
+        <unsubmitted-panel :questionnaires="questionnaires" :school-scoped="isSchoolAdmin" />
       </el-tab-pane>
     </el-tabs>
 
@@ -135,6 +135,7 @@ import {
   answerExportDownloadUrl
 } from '@/api/answer'
 import { getScopedQuestionnaires } from '@/api/report'
+import { isSchoolAdmin } from '@/utils/permissions.mjs'
 import { AREA_OPTIONS } from '@/utils/areas'
 import { triggerUrlDownload } from '@/utils/download'
 import {
@@ -194,6 +195,10 @@ export default {
       if (this.exportStatus === 'QUEUED') return '任务排队中'
       if (this.exportPercent === null) return '正在统计'
       return `生成中 ${this.exportPercent}%`
+    },
+
+    isSchoolAdmin () {
+      return isSchoolAdmin(this.$store.state.user)
     }
   },
 
@@ -226,10 +231,10 @@ export default {
     filterParams () {
       const params = {}
       if (this.appliedRealName) params.realName = this.appliedRealName
-      if (this.appliedSchoolName) params.schoolName = this.appliedSchoolName
+      if (!this.isSchoolAdmin && this.appliedSchoolName) params.schoolName = this.appliedSchoolName
       if (this.appliedQuestionnaireId !== null) params.questionnaireId = this.appliedQuestionnaireId
-      if (this.appliedCity) params.city = this.appliedCity
-      if (this.appliedCounty) params.county = this.appliedCounty
+      if (!this.isSchoolAdmin && this.appliedCity) params.city = this.appliedCity
+      if (!this.isSchoolAdmin && this.appliedCounty) params.county = this.appliedCounty
       return params
     },
 
@@ -265,10 +270,10 @@ export default {
     search () {
       this.page = 1
       this.appliedRealName = this.query.realName.trim()
-      this.appliedSchoolName = this.query.schoolName.trim()
+      this.appliedSchoolName = this.isSchoolAdmin ? '' : this.query.schoolName.trim()
       this.appliedQuestionnaireId = this.query.questionnaireId || null
-      this.appliedCity = this.query.city
-      this.appliedCounty = this.query.county
+      this.appliedCity = this.isSchoolAdmin ? '' : this.query.city
+      this.appliedCounty = this.isSchoolAdmin ? '' : this.query.county
       this.loadPage()
     },
 

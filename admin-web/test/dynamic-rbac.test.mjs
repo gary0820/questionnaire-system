@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildMenuRouteDefinitions, buildSidebarMenus, flattenMenuItems } from '../src/utils/menuRoutes.mjs'
+import { readFileSync } from 'node:fs'
+import {
+  buildMenuRouteDefinitions,
+  buildSidebarMenus,
+  flattenMenuItems,
+  menuRoutesSignature
+} from '../src/utils/menuRoutes.mjs'
 import { normalizeOrgSelection } from '../src/utils/orgSelection.mjs'
 
 const menus = [
@@ -58,4 +64,17 @@ test('父机构和其下级同时选中时只提交父机构', () => {
     { id: '4', parentId: null }
   ]
   assert.deepEqual(normalizeOrgSelection(orgs, ['1', '2', '3', '4']), ['1', '4'])
+})
+
+test('Vue Router 3 清理动态路由时重建 matcher', () => {
+  const source = readFileSync(new URL('../src/router/index.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /router\.removeRoute\s*\(/)
+  assert.match(source, /router\.matcher = createRouter\(\)\.matcher/)
+})
+
+test('菜单权限变化会触发动态路由签名变化', () => {
+  const first = menuRoutesSignature(menus)
+  const changed = JSON.parse(JSON.stringify(menus))
+  changed[1].permission = 'survey:answer:detail'
+  assert.notEqual(first, menuRoutesSignature(changed))
 })

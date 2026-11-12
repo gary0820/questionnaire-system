@@ -7,6 +7,7 @@ import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.question.api.dto.QuestionDTO;
 import com.guizhou.survey.question.api.dto.QuestionRuleDTO;
 import com.guizhou.survey.question.api.dto.QuestionSaveRequestDTO;
+import com.guizhou.survey.question.api.vo.QuestionOptionVO;
 import com.guizhou.survey.question.api.vo.QuestionVO;
 import com.guizhou.survey.question.component.QuestionDefinitionValidator;
 import com.guizhou.survey.question.component.QuestionMapping;
@@ -44,12 +45,26 @@ public class QuestionServiceImpl implements QuestionService {
     @Override
     public List<QuestionVO> list(Integer questionnaireId) {
         QuestionPermissions.requireManager();
-        if (questionnaireMapper.selectById(questionnaireId) == null) {
-            throw new BizException(ResultCode.NOT_FOUND, "问卷不存在");
-        }
-        return questionMapper.selectList(new LambdaQueryWrapper<Question>()
-                .eq(Question::getQuestionnaireId, questionnaireId).orderByAsc(Question::getOrderNo, Question::getId))
+        return listQuestionEntities(questionnaireId)
                 .stream().map(mapping::toVO).toList();
+    }
+
+    @Override
+    public List<QuestionOptionVO> options(Integer questionnaireId) {
+        QuestionPermissions.requireQuestionOptions();
+        return listQuestionEntities(questionnaireId).stream()
+                .map(mapping::toVO)
+                .map(row -> QuestionOptionVO.builder()
+                        .id(row.getId())
+                        .questionnaireId(row.getQuestionnaireId())
+                        .orderNo(row.getOrderNo())
+                        .qNo(row.getQNo())
+                        .title(row.getTitle())
+                        .qType(row.getQType())
+                        .required(row.getRequired())
+                        .options(row.getOptions())
+                        .build())
+                .toList();
     }
 
     @Override
@@ -116,6 +131,16 @@ public class QuestionServiceImpl implements QuestionService {
             throw new BizException(ResultCode.NOT_FOUND, "题目不存在");
         }
         return question;
+    }
+
+    /** 两个只读入口共用存在性校验和固定排序，避免选项与完整列表口径漂移。 */
+    private List<Question> listQuestionEntities(Integer questionnaireId) {
+        if (questionnaireMapper.selectById(questionnaireId) == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "问卷不存在");
+        }
+        return questionMapper.selectList(new LambdaQueryWrapper<Question>()
+                .eq(Question::getQuestionnaireId, questionnaireId)
+                .orderByAsc(Question::getOrderNo, Question::getId));
     }
 
     /** 新增与修改共用顺序唯一检查，调用方已持有问卷行锁。 */

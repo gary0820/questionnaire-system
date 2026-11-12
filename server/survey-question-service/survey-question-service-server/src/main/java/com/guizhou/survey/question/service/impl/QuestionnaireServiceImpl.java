@@ -7,6 +7,7 @@ import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
 import com.guizhou.survey.question.api.dto.QuestionnaireCreateRequestDTO;
 import com.guizhou.survey.question.api.dto.QuestionnaireUpdateRequestDTO;
+import com.guizhou.survey.question.api.vo.QuestionnaireOptionVO;
 import com.guizhou.survey.question.api.vo.QuestionnaireVO;
 import com.guizhou.survey.question.component.QuestionRuleMaintenance;
 import com.guizhou.survey.question.component.QuestionnaireLifecycle;
@@ -39,6 +40,20 @@ public class QuestionnaireServiceImpl implements QuestionnaireService {
     public List<QuestionnaireVO> list() {
         QuestionPermissions.requireView();
         return questionnaireMapper.selectListWithCounts();
+    }
+
+    @Override
+    public List<QuestionnaireOptionVO> options() {
+        QuestionPermissions.requireQuestionnaireOptions();
+        return questionnaireMapper.selectListWithCounts().stream()
+                .map(row -> QuestionnaireOptionVO.builder()
+                        .id(row.getId())
+                        .name(row.getName())
+                        .status(row.getStatus())
+                        .sortNo(row.getSortNo())
+                        .qnCount(row.getQnCount())
+                        .build())
+                .toList();
     }
 
     @Override

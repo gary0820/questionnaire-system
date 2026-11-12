@@ -18,6 +18,18 @@ public final class QuestionPermissions {
         PermissionChecker.require(PermissionCodes.QUESTION_VIEW);
     }
 
+    /** 题目、规则和角色分配页面共享问卷下拉。 */
+    public static void requireQuestionnaireOptions() {
+        PermissionChecker.requireAny(PermissionCodes.QUESTIONNAIRE_VIEW,
+                PermissionCodes.QUESTION_VIEW, PermissionCodes.RULE_VIEW,
+                PermissionCodes.ANSWER_ROLE_VIEW);
+    }
+
+    /** 题目管理和规则管理共享题目下拉。 */
+    public static void requireQuestionOptions() {
+        PermissionChecker.requireAny(PermissionCodes.QUESTION_VIEW, PermissionCodes.RULE_VIEW);
+    }
+
     public static void requireQuestionAdd() {
         PermissionChecker.require(PermissionCodes.QUESTION_ADD);
     }

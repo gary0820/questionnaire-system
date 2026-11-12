@@ -5,6 +5,11 @@ export function listQuestionnaires () {
   return request.get('/questionnaire/list')
 }
 
+/** 题目、规则和答卷身份页面共享的轻量问卷选项。 */
+export function listQuestionnaireOptions () {
+  return request.get('/questionnaire/options')
+}
+
 export function createQuestionnaire (data) {
   return request.post('/questionnaire', data)
 }
@@ -23,6 +28,11 @@ export function publishQuestionnaire (id) {
 
 export function listQuestions (questionnaireId) {
   return request.get('/question/list', { params: { questionnaireId } })
+}
+
+/** 规则管理使用的轻量题目选项，不要求题目管理页面权限。 */
+export function listQuestionOptions (questionnaireId) {
+  return request.get('/question/options', { params: { questionnaireId } })
 }
 
 export function createQuestion (data) {

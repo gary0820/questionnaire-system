@@ -8,3 +8,8 @@ export function canAccess (user, meta = {}) {
   if (!user || user.mustChangePassword) return false
   return !meta.permission || hasPermission(user, meta.permission)
 }
+
+/** 学校管理员只管理自己的学校，地区与学校筛选由后端数据范围固定。 */
+export function isSchoolAdmin (user) {
+  return !!user && user.roleKey === 'school_admin'
+}

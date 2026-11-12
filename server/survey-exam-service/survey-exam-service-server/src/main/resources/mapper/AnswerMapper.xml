@@ -37,6 +37,25 @@
     <result column="county" property="county"/>
   </resultMap>
 
+  <sql id="ScopeConditions">
+    <if test="scopes != null">
+      <choose>
+        <when test="scopes.isEmpty()">
+          AND 1 = 0
+        </when>
+        <otherwise>
+          AND (
+          <foreach collection="scopes" item="scope" separator=" OR ">
+            (u.city = #{scope.city}
+             AND u.county = #{scope.county}
+             AND u.school_name = #{scope.school})
+          </foreach>
+          )
+        </otherwise>
+      </choose>
+    </if>
+  </sql>
+
   <sql id="ProfileConditions">
     <if test="userId != null">
       AND a.user_id = #{userId}
@@ -56,6 +75,7 @@
     <if test="county != null and county != ''">
       AND u.county = #{county}
     </if>
+    <include refid="ScopeConditions"/>
   </sql>
 
   <select id="countByProfile" resultType="long">
@@ -79,6 +99,14 @@
         ) AS latest
       </otherwise>
     </choose>
+  </select>
+
+  <select id="countRowsByProfile" resultType="long">
+    SELECT COUNT(*)
+    FROM survey_exam.answer AS a
+    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+    WHERE 1 = 1
+    <include refid="ProfileConditions"/>
   </select>
 
   <select id="selectIdsByProfileDescending" resultType="java.lang.Long">
@@ -143,6 +171,7 @@
     <if test="county != null and county != ''">
       AND u.county = #{county}
     </if>
+    <include refid="ScopeConditions"/>
     ORDER BY a.questionnaire_id
   </select>
 
@@ -221,6 +250,7 @@
     <if test="county != null and county != ''">
       AND u.county = #{county}
     </if>
+    <include refid="ScopeConditions"/>
     ORDER BY u.id
   </select>
 
@@ -254,6 +284,18 @@
         ) AS latest
       </otherwise>
     </choose>
+  </select>
+
+  <select id="countRowsByUserIds" resultType="long">
+    SELECT COUNT(*)
+    FROM survey_exam.answer AS a FORCE INDEX(idx_user_questionnaire_time)
+    WHERE a.user_id IN
+    <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+      #{userId}
+    </foreach>
+    <if test="questionnaireId != null">
+      AND a.questionnaire_id = #{questionnaireId}
+    </if>
   </select>
 
   <select id="countLatestByQuestionnaire" resultType="long">

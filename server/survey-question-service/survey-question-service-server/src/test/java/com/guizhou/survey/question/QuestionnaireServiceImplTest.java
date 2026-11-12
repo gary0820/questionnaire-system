@@ -3,6 +3,7 @@ package com.guizhou.survey.question;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.LoginUser;
+import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.question.api.dto.QuestionnaireCreateRequestDTO;
@@ -20,6 +21,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -106,6 +109,7 @@ class QuestionnaireServiceImplTest {
     void viewerCannotReadQuestionnaireListOrWrite() {
         UserContext.set(LoginUser.builder().role(Roles.ADMIN).build());
         assertEquals(403, assertThrows(BizException.class, service::list).getCode());
+        assertEquals(403, assertThrows(BizException.class, service::options).getCode());
         assertThrows(BizException.class, () -> service.delete(1));
         verifyNoInteractions(mapper, lifecycle, maintenance, questionMapper);
     }
@@ -130,6 +134,25 @@ class QuestionnaireServiceImplTest {
                 .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
         when(mapper.selectListWithCounts()).thenReturn(List.of());
         assertEquals(List.of(), service.list());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            PermissionCodes.QUESTIONNAIRE_VIEW,
+            PermissionCodes.QUESTION_VIEW,
+            PermissionCodes.RULE_VIEW,
+            PermissionCodes.ANSWER_ROLE_VIEW
+    })
+    void consumerPagesCanReadQuestionnaireOptions(String permission) {
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN).permissions(List.of(permission)).build());
+        when(mapper.selectListWithCounts()).thenReturn(List.of(
+                QuestionnaireVO.builder().id(3).name("已发布卷").status(1).sortNo(2).qnCount(8L).build()));
+
+        var result = service.options();
+
+        assertEquals(1, result.size());
+        assertEquals(3, result.getFirst().getId());
+        assertEquals(8L, result.getFirst().getQnCount());
     }
 
     @Test

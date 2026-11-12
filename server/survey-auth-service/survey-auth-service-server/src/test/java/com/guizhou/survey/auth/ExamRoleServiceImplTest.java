@@ -156,7 +156,6 @@ class ExamRoleServiceImplTest {
 
         var result = service.enabledOptions();
 
-        assertEquals(List.of("小学学生"),
-                result.stream().map(role -> role.getName()).toList());
+        assertEquals(List.of("小学学生"), result.stream().map(role -> role.getName()).toList());
     }
 }

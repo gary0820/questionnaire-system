@@ -82,7 +82,9 @@ class QuestionControllersTest {
     @Test
     void bindsAllSeventeenCoreRoutes() throws Exception {
         when(questionnaires.list()).thenReturn(List.of());
+        when(questionnaires.options()).thenReturn(List.of());
         when(questions.list(1001)).thenReturn(List.of());
+        when(questions.options(1001)).thenReturn(List.of());
         when(rules.list(1001)).thenReturn(List.of());
         when(questionnaires.create(any())).thenReturn(1001);
         when(questions.create(any())).thenReturn(100101);
@@ -98,9 +100,11 @@ class QuestionControllersTest {
         String rule = "{\"sourceQuestionId\":100102,\"targetQuestionId\":100104,"
                 + "\"triggerValue\":\"OTHER\",\"action\":1}";
         for (MockHttpServletRequestBuilder request : List.of(
-                get("/api/questionnaire/list"), post("/api/questionnaire").content(create),
+                get("/api/questionnaire/list"), get("/api/questionnaire/options"),
+                post("/api/questionnaire").content(create),
                 put("/api/questionnaire/1001").content(update), delete("/api/questionnaire/1001"),
                 post("/api/questionnaire/1001/publish"), get("/api/question/list?questionnaireId=1001"),
+                get("/api/question/options?questionnaireId=1001"),
                 post("/api/question").content(question), put("/api/question/100101").content(question),
                 delete("/api/question/100101"), get("/api/rule/list?questionnaireId=1001"),
                 post("/api/rule").content(rule), put("/api/rule/200101").content(rule),

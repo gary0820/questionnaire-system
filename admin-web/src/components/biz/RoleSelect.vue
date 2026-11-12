@@ -3,6 +3,7 @@
     :value="value"
     :placeholder="placeholder"
     :disabled="disabled"
+    :loading="loading"
     :clearable="clearable"
     filterable
     class="role-select"
@@ -24,11 +25,10 @@
 
 <script>
 /**
- * 角色下拉（数据来自 auth 服务的 /api/role/list）
+ * 角色下拉（名单页数据来自 auth 服务的 /api/role/options）
  *
  * 两个细节：
- * 1. **停用的角色要显示但不可选** —— 直接过滤掉会让"这个人的角色怎么没了"变成悬案，
- *    显示出来并标注"已停用"，管理员才知道要先去启用角色。
+ * 1. 数据源如果包含停用角色，组件会显示但禁用；名单选项接口当前只返回启用角色。
  * 2. 中文名一律取后端的 exam_role.name，前端不维护任何 code→中文 的映射表。
  *    之前那套前端映射改一次角色名要发一版前端，已经删掉了。
  */
@@ -41,6 +41,7 @@ export default {
     roles: { type: Array, default: () => [] },
     placeholder: { type: String, default: '请选择角色' },
     disabled: { type: Boolean, default: false },
+    loading: { type: Boolean, default: false },
     clearable: { type: Boolean, default: false }
   }
 }

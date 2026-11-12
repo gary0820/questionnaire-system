@@ -1,5 +1,6 @@
 package com.guizhou.survey.exam.support;
 
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.task.SyncTaskExecutor;
@@ -19,7 +20,7 @@ class ProfileAnswerCountServiceTest {
     @Test
     void sumsBatchedAnswerCountsWithoutCandidateLimit() {
         AnswerMapper mapper = mock(AnswerMapper.class);
-        when(mapper.selectProfileUserIds(null, "刘", null, null, null))
+        when(mapper.selectProfileUserIds(null, "刘", null, null, null, null))
                 .thenReturn(List.of(10L, 20L, 30L));
         when(mapper.countByUserIds(anyList(), eq(7), eq(null)))
                 .thenReturn(4L);
@@ -34,11 +35,27 @@ class ProfileAnswerCountServiceTest {
     @Test
     void returnsZeroWithoutScanningAnswersWhenProfilesMiss() {
         AnswerMapper mapper = mock(AnswerMapper.class);
-        when(mapper.selectProfileUserIds(any(), any(), any(), any(), any()))
+        when(mapper.selectProfileUserIds(any(), any(), any(), any(), any(), any()))
                 .thenReturn(List.of());
         ProfileAnswerCountService service =
                 new ProfileAnswerCountService(mapper, new SyncTaskExecutor());
 
         assertEquals(0L, service.count(null, null, "不存在", null, null, null));
+    }
+
+    @Test
+    void countsSubmissionRowsWithinSchoolScopeWithoutDeduplicatingUsers() {
+        AnswerMapper mapper = mock(AnswerMapper.class);
+        List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+        when(mapper.selectProfileUserIds(null, null, null, null, null, scopes))
+                .thenReturn(List.of(10L));
+        when(mapper.countRowsByUserIds(List.of(10L), 7)).thenReturn(3L);
+        ProfileAnswerCountService service =
+                new ProfileAnswerCountService(mapper, new SyncTaskExecutor());
+
+        assertEquals(3L, service.countRows(null, 7, null, null, null, null, scopes));
+
+        verify(mapper).countRowsByUserIds(List.of(10L), 7);
     }
 }

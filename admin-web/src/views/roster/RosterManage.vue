@@ -16,7 +16,8 @@
         <el-input v-model="query.username" size="small" placeholder="学号 / 教师编号" style="width: 170px" clearable />
       </el-form-item>
       <el-form-item label="角色">
-        <role-select v-model="query.roleId" :roles="roles" placeholder="全部" clearable style="width: 150px" />
+        <role-select v-model="query.roleId" :roles="roles" :loading="roleLoading"
+          placeholder="全部" clearable style="width: 150px" />
       </el-form-item>
       <el-form-item label="学校">
         <el-input v-model="query.schoolName" size="small" placeholder="学校名前缀" style="width: 180px" clearable />
@@ -162,6 +163,7 @@ export default {
   data () {
     return {
       loading: false,
+      roleLoading: false,
       saving: false,
       importing: false,
       /** 登录快照同步中：按钮转圈并挡住重复点击 */
@@ -179,7 +181,7 @@ export default {
 
       query: { realName: '', username: '', roleId: null, schoolName: '', status: '' },
 
-      /** 角色下拉数据：GET /api/role/list（含停用角色，这里只显示启用的） */
+      /** 角色下拉数据：GET /api/role/options（后端只返回启用角色） */
       roles: [],
 
       // TODO 接行政区划接口（或从后端字典取），见 utils/areas.js 的说明
@@ -285,11 +287,14 @@ export default {
 
     /** 角色下拉：只显示启用的（停用角色不该再分给新账号） */
     async loadRoles () {
+      this.roleLoading = true
       try {
         const roles = await listRoleOptions()
         this.roles = Array.isArray(roles) ? roles : []
       } catch (e) {
         this.roles = []
+      } finally {
+        this.roleLoading = false
       }
     },
 

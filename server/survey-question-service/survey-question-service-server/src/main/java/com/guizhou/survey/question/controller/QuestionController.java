@@ -4,6 +4,7 @@ import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.question.api.dto.QuestionSaveRequestDTO;
+import com.guizhou.survey.question.api.vo.QuestionOptionVO;
 import com.guizhou.survey.question.api.vo.QuestionVO;
 import com.guizhou.survey.question.service.QuestionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,7 +27,6 @@ import java.util.List;
 /** 六题型共用的管理端入口。@author question @since 2026-10-31 */
 @RestController
 @RequestMapping("/api/question")
-@RequirePermission(PermissionCodes.QUESTION_VIEW)
 @RequiredArgsConstructor
 @Tag(name = "题目管理")
 public class QuestionController {
@@ -34,9 +34,18 @@ public class QuestionController {
 
     /** 查询题目，按orderNo排序。 */
     @GetMapping("/list")
+    @RequirePermission(PermissionCodes.QUESTION_VIEW)
     @Operation(summary = "问卷题目列表", description = "admin/viewer可读")
     public Result<List<QuestionVO>> list(@RequestParam("questionnaireId") @Positive Integer questionnaireId) {
         return Result.ok(questionService.list(questionnaireId));
+    }
+
+    /** 规则管理读取题目时不要求题目管理页面权限。 */
+    @GetMapping("/options")
+    @Operation(summary = "题目下拉选项", description = "题目管理、规则管理任一页面权限可读")
+    public Result<List<QuestionOptionVO>> options(
+            @RequestParam("questionnaireId") @Positive Integer questionnaireId) {
+        return Result.ok(questionService.options(questionnaireId));
     }
 
     /** 创建题目及嵌套JSON配置。 */

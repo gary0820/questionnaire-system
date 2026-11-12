@@ -17,6 +17,7 @@ import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
+import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
@@ -664,6 +665,12 @@ public class ExamUserServiceImpl implements ExamUserService {
         vo.setTotal(total);
         vo.setList(rows);
         return vo;
+    }
+
+    @Override
+    public List<RoleUserCountVO> countByRole() {
+        PermissionChecker.require(PermissionCodes.ANSWER_ROLE_VIEW);
+        return examUserMapper.countByRole(currentSchoolScopes());
     }
 
     @Override

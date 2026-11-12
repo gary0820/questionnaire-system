@@ -41,8 +41,16 @@ public class ExamRoleServiceImpl implements ExamRoleService {
 
     @Override
     public List<ExamRoleVO> enabledOptions() {
-        return list().stream()
+        return examRoleMapper.selectList(new LambdaQueryWrapper<ExamRole>()
+                        .select(ExamRole::getId, ExamRole::getCode, ExamRole::getName,
+                                ExamRole::getSortNo, ExamRole::getStatus)
+                        .eq(ExamRole::getStatus, 1)
+                        .orderByAsc(ExamRole::getSortNo)
+                        .orderByAsc(ExamRole::getId))
+                .stream()
                 .filter(role -> Integer.valueOf(1).equals(role.getStatus()))
+                .map(r -> new ExamRoleVO(r.getId(), r.getCode(), r.getName(),
+                        r.getSortNo(), r.getStatus()))
                 .toList();
     }
 

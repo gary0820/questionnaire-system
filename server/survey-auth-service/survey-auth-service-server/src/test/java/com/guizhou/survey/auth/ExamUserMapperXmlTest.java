@@ -90,6 +90,19 @@ class ExamUserMapperXmlTest {
                 "ORDER BY u.id DESC");
     }
 
+    @Test
+    void roleUserCountsUseIndexableSchoolIdentity() {
+        Map<String, Object> params = Map.of("schoolScopes",
+                List.of(new SchoolScopeVO(10L, "贵阳市", "云岩区", "测试小学", null)));
+        String sql = configuration.getMappedStatement(
+                "com.guizhou.survey.auth.mapper.ExamUserMapper.countByRole")
+                .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+
+        assertThat(sql).contains(
+                "u.city = ?", "u.county = ?", "u.school_name = ?", "GROUP BY u.role_id")
+                .doesNotContain("CAST(");
+    }
+
     private String boundSql(String statement, ExamUserPageDTO dto) {
         String id = "com.guizhou.survey.auth.mapper.ExamUserMapper." + statement;
         Map<String, Object> params = new HashMap<>();

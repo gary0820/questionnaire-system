@@ -55,38 +55,24 @@ public interface UnsubmittedAnswerMapper {
             @Param("county") String county,
             @Param("schoolName") String schoolName);
 
-    List<Long> selectPageByRoleIdRange(
-            @Param("questionnaireId") Integer questionnaireId,
-            @Param("roleId") Integer roleId,
-            @Param("scopes") List<SchoolScopeVO> scopes,
-            @Param("realName") String realName,
-            @Param("city") String city,
-            @Param("county") String county,
-            @Param("schoolName") String schoolName,
-            @Param("fromInclusive") long fromInclusive,
-            @Param("toExclusive") Long toExclusive,
-            @Param("offset") long offset,
-            @Param("limit") int limit);
-
     long countCandidatesByRole(
             @Param("roleId") Integer roleId,
             @Param("scopes") List<SchoolScopeVO> scopes);
 
-    Long selectCandidateIdAtOffset(
-            @Param("roleId") Integer roleId,
-            @Param("scopes") List<SchoolScopeVO> scopes,
-            @Param("offset") long offset);
+    /** 当前问卷应填名单中的有效答卷者人数。 */
+    long countEligible(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("scopes") List<SchoolScopeVO> scopes);
 
-    long countByRoleIdRange(
+    /** 当前问卷授权学校内已提交过的去重人数。 */
+    long countAnswered(
+            @Param("questionnaireId") Integer questionnaireId,
+            @Param("scopes") List<SchoolScopeVO> scopes);
+
+    long countAnsweredByRole(
             @Param("questionnaireId") Integer questionnaireId,
             @Param("roleId") Integer roleId,
-            @Param("scopes") List<SchoolScopeVO> scopes,
-            @Param("realName") String realName,
-            @Param("city") String city,
-            @Param("county") String county,
-            @Param("schoolName") String schoolName,
-            @Param("fromInclusive") long fromInclusive,
-            @Param("toExclusive") Long toExclusive);
+            @Param("scopes") List<SchoolScopeVO> scopes);
 
     List<UnsubmittedExportRow> selectExportRowsByRole(
             @Param("questionnaireId") Integer questionnaireId,

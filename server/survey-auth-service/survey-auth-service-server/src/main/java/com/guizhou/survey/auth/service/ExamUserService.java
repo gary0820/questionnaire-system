@@ -11,6 +11,7 @@ import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
+import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
@@ -105,6 +106,9 @@ public interface ExamUserService {
      * @return 总条数 + 当前页（含角色中文名，⛔ 不含密码）
      */
     ExamUserPageVO page(ExamUserPageDTO dto);
+
+    /** 按答卷角色统计当前账号数据范围内的名单人数。 */
+    List<RoleUserCountVO> countByRole();
 
     /**
      * 新增一个答卷者。

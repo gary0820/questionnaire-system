@@ -10,7 +10,7 @@ import request from '@/utils/request'
  * 全部角色（含停用），按 sortNo 升序。
  *
  * 后端不过滤 status：角色管理页要能看到停用的角色才能启用回来。
- * 名单页那种「只要启用」的场景由前端自己按 status 过滤。
+ * 名单页那种「只要启用」的场景使用独立的 /role/options。
  *
  * @returns {Promise<Array<{id:number,code:string,name:string,sortNo:number,status:number}>>}
  */
@@ -21,6 +21,11 @@ export function listRoles () {
 /** 名单页角色选项：只返回启用角色，名单查看权限即可访问。 */
 export function listRoleOptions () {
   return request.get('/role/options')
+}
+
+/** 答卷身份页面角色人数：后端按当前账号数据范围一次聚合。 */
+export function listRoleUserCounts () {
+  return request.get('/role/user-counts')
 }
 
 /**
