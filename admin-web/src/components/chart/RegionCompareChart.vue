@@ -38,6 +38,47 @@ export default {
       })
     },
 
+    /**
+     * 柱顶百分比文案。
+     *
+     * 开考初期一个市州可能只交了几份，相对 5 万量级的应填基数是万分之几，
+     * 四舍五入后就是 0% —— 看着像"一份没交"。真有提交时写 <0.1%，
+     * 只有确实为 0 才写 0%。
+     */
+    rateTexts () {
+      return this.list.map((row, index) => {
+        const submitted = Number(row.submitted) || 0
+        if (submitted > 0 && this.rates[index] < 0.1) return '<0.1%'
+        return this.rates[index] + '%'
+      })
+    },
+
+    /**
+     * 已提交柱的绘制数据。
+     *
+     * 同样的原因：几份提交换算成柱子高度不足 1 像素，图上完全看不见，
+     * 和真的没人交一模一样。这里把非零值抬到约 2.5 像素的可视下限，
+     * 0 仍然不画；tooltip 与柱顶标签一律取原始值，不会把人数读错。
+     *
+     * 两种情况不抬：
+     * ① 本行应填本来就比下限还小（应填 3 交 1）——抬了会顶成满柱，
+     *    和 33.3% 的文案打架，宁可照原比例画得细一点；
+     * ② 提交数已超过应填（名单缩水之类的脏数据）——原值本来就比灰柱高，
+     *    照实画，让异常露出来比盖住强。
+     */
+    submittedSeries () {
+      const maxTotal = Math.max(...this.list.map(row => Number(row.total) || 0), 0)
+      const floor = maxTotal * 0.015
+      return this.list.map(row => {
+        const value = Number(row.submitted) || 0
+        if (value <= 0) return 0
+        if (value >= floor) return value
+        const total = Number(row.total) || 0
+        if (total > 0 && total < floor) return value
+        return floor
+      })
+    },
+
     option () {
       const areas = this.list.map(row => row.area)
       const rotate = areas.length > 8 ? 32 : 0
@@ -61,7 +102,7 @@ export default {
               row.area,
               '应填：' + row.total + ' 人',
               '已提交：' + row.submitted + ' 人',
-              '完成率：' + this.rates[index] + '%'
+              '完成率：' + this.rateTexts[index]
             ].join('<br/>')
           }
         },
@@ -101,13 +142,13 @@ export default {
             type: 'bar',
             barMaxWidth: 20,
             itemStyle: { color: '#409eff', borderRadius: [2, 2, 0, 0] },
-            data: this.list.map(row => row.submitted),
+            data: this.submittedSeries,
             label: {
               show: true,
               position: 'top',
               fontSize: 11,
               color: '#409eff',
-              formatter: p => this.rates[p.dataIndex] + '%'
+              formatter: p => this.rateTexts[p.dataIndex]
             }
           }
         ]

@@ -27,7 +27,6 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -49,7 +48,6 @@ public class AnswerReportServiceImpl implements AnswerReportService {
     private static final Duration PROFILE_CACHE_TTL = Duration.ofMinutes(5);
     private static final String PROFILE_CACHE_PREFIX =
             "survey:exam:report:profile-counts:";
-    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
 
     private final AnswerReportMapper answerReportMapper;
     private final AuthUserClient authUserClient;
@@ -161,10 +159,11 @@ public class AnswerReportServiceImpl implements AnswerReportService {
 
         LocalDateTime from = parseTime(query.getFrom(), "from");
         LocalDateTime to = parseTime(query.getTo(), "to");
-        if (to == null) {
-            to = LocalDateTime.now(BUSINESS_ZONE);
-        }
-        if (from != null && from.isAfter(to)) {
+        // ⚠️ 不给 to 兜"当前时间"：create_time 由数据库服务器写入，而"现在"取的是应用服务器时钟。
+        // 两台机器只要差几十秒，latest_time <= to 就会把刚落库的记录当成未来数据滤掉 ——
+        // 现象是交了卷、participants/count-by-city 都有人数，趋势图却要等一两分钟才出柱子。
+        // 不传 to 表示不限上界，数据本来也不可能真在未来。
+        if (from != null && to != null && from.isAfter(to)) {
             throw new BizException(ResultCode.BIZ_ERROR, "from 不能晚于 to");
         }
 

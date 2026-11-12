@@ -20,7 +20,7 @@ public class AnswerTrendQueryDTO {
     @Size(max = 32, message = "起始时间不能超过32字符")
     private String from;
 
-    @Schema(description = "结束时间，yyyy-MM-dd HH:mm:ss；空白 = 当前时间")
+    @Schema(description = "结束时间，yyyy-MM-dd HH:mm:ss；空白 = 不限上界（含最新落库的提交）")
     @Size(max = 32, message = "结束时间不能超过32字符")
     private String to;
 

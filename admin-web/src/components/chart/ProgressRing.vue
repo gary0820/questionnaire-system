@@ -31,6 +31,12 @@ export default {
       return Math.round((this.submitted / this.total) * 1000) / 10
     },
 
+    /** 中心文案：真交了几份却写 0% 会让人以为完全没动，非零量化成 <0.1% */
+    percentText () {
+      if (this.submitted > 0 && this.percent < 0.1) return '<0.1'
+      return String(this.percent)
+    },
+
     pending () {
       return Math.max(this.total - this.submitted, 0)
     },
@@ -42,7 +48,7 @@ export default {
           formatter: '{b}：{c} 人（{d}%）'
         },
         title: {
-          text: this.percent + '%',
+          text: this.percentText + '%',
           subtext: '完成率',
           left: 'center',
           top: 'center',

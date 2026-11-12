@@ -39,7 +39,7 @@
         <div class="dashboard__stats">
           <stat-card label="应填人数" :value="overview.total" unit="人" desc="该卷挂的角色下的启用账号" icon="el-icon-user" />
           <stat-card label="已提交" :value="overview.submitted" unit="份" desc="按人去重，一人多交只算一次" tone="success" icon="el-icon-document-checked" />
-          <stat-card label="完成率" :value="overview.rate + '%'" desc="已提交 / 应填" tone="warning" icon="el-icon-pie-chart" />
+          <stat-card label="完成率" :value="overviewRateText" desc="已提交 / 应填" tone="warning" icon="el-icon-pie-chart" />
           <stat-card label="多次提交" :value="overview.repeat" unit="人" desc="提交次数 ≥2 的人，取最新一次" tone="info" icon="el-icon-refresh-left" />
         </div>
 
@@ -83,7 +83,7 @@
                     :show-text="false"
                   />
                   <span class="dashboard__rate-text" :class="{ 'is-low': rateOf(row) < 60 }">
-                    {{ rateOf(row) }}%
+                    {{ rateTextOf(row) }}
                   </span>
                 </div>
               </template>
@@ -184,6 +184,19 @@ export default {
 
     trendDescription () {
       return `${this.trendView.unitLabel}聚合，垂直陡升通常是统一组织填报`
+    },
+
+    /**
+     * 顶部指标卡的完成率。
+     *
+     * 开考初期只交了几份，相对十几万的应填基数是万分之几，四舍五入就是 0%，
+     * 看着像"一份都没交"。真有提交时写 <0.1%，只有确实为 0 才写 0%。
+     * 与环形图、辖区进度柱共用同一口径，三处数字不能互相打架。
+     */
+    overviewRateText () {
+      const rate = Number(this.overview.rate) || 0
+      if (Number(this.overview.submitted) > 0 && rate < 0.1) return '<0.1%'
+      return rate + '%'
     }
   },
 
@@ -202,12 +215,37 @@ export default {
 
   created () {
     this.loadQuestionnaires()
+    // 开考当天这个页面会常驻在大屏上，靠静默轮询把新提交带出来；
+    // 切到后台标签页时 refreshQuietly 自己会跳过，不空转。
+    this.autoRefreshTimer = window.setInterval(() => this.refreshQuietly(), 60000)
   },
 
   methods: {
     async refresh () {
       if (this.questionnairesLoading || this.loading) return
       await this.loadQuestionnaires()
+    },
+
+    /**
+     * 静默刷新：只换数据，不动 loading / dashboardLoaded。
+     *
+     * 不直接调 load()：它会置 loading 并把整块内容换成「正在统计当前问卷」，
+     * 每 60 秒闪一次没法看。失败也不清屏 —— 用户没主动操作，
+     * 不该因为一次网络抖动把屏上已有的数字全抹掉。
+     */
+    async refreshQuietly () {
+      if (document.hidden || this.loading || !this.dashboardLoaded || !this.questionnaireId) return
+      const questionnaireId = this.questionnaireId
+      const sequence = ++this.dashboardRequestSequence
+      try {
+        const dashboard = await getReportDashboard(questionnaireId, { bucket: this.bucket })
+        if (sequence !== this.dashboardRequestSequence || questionnaireId !== this.questionnaireId) return
+        this.overview = dashboard.overview || { total: 0, submitted: 0, rate: 0, repeat: 0 }
+        this.regions = this.withRowKey(dashboard.regions || [])
+        this.trend = dashboard.trend || []
+      } catch (e) {
+        // 静默失败，保留屏上数据，等下一轮
+      }
     },
 
     async exportSummary () {
@@ -290,10 +328,21 @@ export default {
     rateOf (row) {
       if (!row.total) return 0
       return Math.min(100, Math.round((row.submitted / row.total) * 1000) / 10)
+    },
+
+    /** 明细表的完成率文案，口径同顶部指标卡：非零但不足 0.1% 写 <0.1% */
+    rateTextOf (row) {
+      const rate = this.rateOf(row)
+      if (Number(row.submitted) > 0 && rate < 0.1) return '<0.1%'
+      return rate + '%'
     }
   },
 
   beforeDestroy () {
+    if (this.autoRefreshTimer) {
+      window.clearInterval(this.autoRefreshTimer)
+      this.autoRefreshTimer = null
+    }
     this.questionnaireRequestSequence += 1
     this.dashboardRequestSequence += 1
   }
