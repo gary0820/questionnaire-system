@@ -47,9 +47,9 @@ function createRouter () {
 
 const router = createRouter()
 
-let addedRouteNames = []
 let dynamicReady = false
 let dynamicSignature = ''
+let dynamicBuildInProgress = false
 
 export function buildDynamicRoutes (menus) {
   return buildMenuRouteDefinitions(menus, Object.keys(componentWhitelist)).map(route => {
@@ -61,35 +61,41 @@ export function buildDynamicRoutes (menus) {
 export function addDynamicRoutes (menus) {
   const signature = menuRoutesSignature(menus)
   if (dynamicReady && dynamicSignature === signature) return false
-  if (dynamicReady) resetDynamicRoutes()
-  for (const route of buildDynamicRoutes(menus)) {
-    const parentName = 'Layout_' + route.meta.menuId
-    router.addRoute({
-      path: route.path === '' ? '/' : '/' + route.path,
-      name: parentName,
-      component: Layout,
-      children: [{
-        path: '',
-        name: route.name,
-        component: route.component,
-        meta: route.meta
-      }]
-    })
-    addedRouteNames.push(parentName)
+  // addRoute 可能触发守卫重入。先占用构建状态，避免同一批路由重复注入。
+  if (dynamicBuildInProgress) return false
+  dynamicBuildInProgress = true
+  try {
+    if (dynamicReady) resetDynamicRoutes()
+    dynamicReady = true
+    dynamicSignature = signature
+    for (const route of buildDynamicRoutes(menus)) {
+      router.addRoute({
+        path: route.path === '' ? '/' : '/' + route.path,
+        component: Layout,
+        children: [{
+          path: '',
+          name: route.name,
+          component: route.component,
+          meta: route.meta
+        }]
+      })
+    }
+    router.addRoute({ path: '*', name: 'NotFound', redirect: '/' })
+    return true
+  } catch (error) {
+    resetDynamicRoutes()
+    throw error
+  } finally {
+    dynamicBuildInProgress = false
   }
-  router.addRoute({ path: '*', name: 'NotFound', redirect: '/' })
-  addedRouteNames.push('NotFound')
-  dynamicReady = true
-  dynamicSignature = signature
-  return true
 }
 
 export function resetDynamicRoutes () {
   // Vue Router 3 没有 removeRoute，重建 matcher 才能同时清掉动态路由和兜底路由。
   router.matcher = createRouter().matcher
-  addedRouteNames = []
   dynamicReady = false
   dynamicSignature = ''
+  dynamicBuildInProgress = false
 }
 
 router.beforeEach(async (to, from, next) => {

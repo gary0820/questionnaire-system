@@ -37,7 +37,8 @@
           <el-alert v-if="selectedRole.superAdmin" type="info" :closable="false"
             title="超级管理员自动拥有全部现有和未来菜单、按钮权限。" />
           <el-tree v-else ref="menuTree" :data="menus" node-key="id" show-checkbox default-expand-all
-            :props="{ label: 'name', children: 'children' }" class="permission-tree">
+            :check-strictly="true" :props="{ label: 'name', children: 'children' }"
+            class="permission-tree" @check="onMenuCheck">
             <span slot-scope="{ data }" class="tree-node">
               <i :class="data.icon || (data.type === 'F' ? 'el-icon-key' : 'el-icon-menu')"></i>
               <span>{{ data.name }}</span>
@@ -92,7 +93,7 @@ import { listSystemRoles, createSystemRole, updateSystemRole, deleteSystemRole,
   getRoleMenus, saveRoleMenus, saveRoleOrgs, listSystemMenus } from '@/api/rbac'
 import { listOrgs } from '@/api/sysUser'
 import { normalizeOrgSelection } from '@/utils/orgSelection.mjs'
-import { selectedLeafMenuIds } from '@/utils/menuTreeSelection.mjs'
+import { applyMenuCheck } from '@/utils/menuTreeSelection.mjs'
 
 export default {
   name: 'SysRoleManage',
@@ -173,7 +174,7 @@ export default {
         await this.$nextTick()
         if (this.$refs.menuTree) {
           this.$refs.menuTree.setCheckedKeys([])
-          this.$refs.menuTree.setCheckedKeys(selectedLeafMenuIds(this.menus, ids))
+          this.$refs.menuTree.setCheckedKeys(ids || [])
         }
       }
       if (this.selectedRole.dataScope === 2) {
@@ -181,6 +182,11 @@ export default {
         await this.$nextTick()
         if (this.$refs.orgTree) this.$refs.orgTree.setCheckedKeys(ids || [])
       }
+    },
+    onMenuCheck (node, state) {
+      const checked = state.checkedKeys.some(id => String(id) === String(node.id))
+      const checkedIds = applyMenuCheck(this.menus, state.checkedKeys, node.id, checked)
+      this.$refs.menuTree.setCheckedKeys(checkedIds)
     },
     openCreate () { this.editing = false; this.form = this.emptyForm(); this.dialogOpen = true },
     openEdit (role) {

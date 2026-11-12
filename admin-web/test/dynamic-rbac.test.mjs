@@ -72,6 +72,13 @@ test('Vue Router 3 清理动态路由时重建 matcher', () => {
   assert.match(source, /router\.matcher = createRouter\(\)\.matcher/)
 })
 
+test('动态路由构建有重入保护', () => {
+  const source = readFileSync(new URL('../src/router/index.js', import.meta.url), 'utf8')
+  assert.match(source, /dynamicBuildInProgress/)
+  assert.match(source, /if \(dynamicBuildInProgress\) return false/)
+  assert.doesNotMatch(source, /name: 'Layout_'/)
+})
+
 test('菜单权限变化会触发动态路由签名变化', () => {
   const first = menuRoutesSignature(menus)
   const changed = JSON.parse(JSON.stringify(menus))
