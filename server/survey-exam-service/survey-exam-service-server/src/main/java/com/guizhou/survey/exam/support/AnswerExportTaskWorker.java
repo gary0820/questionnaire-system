@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO;
 import com.guizhou.survey.common.auth.LoginUser;
-import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.config.AnswerExportProperties;
 import com.guizhou.survey.exam.service.AdminAnswerExportService;
@@ -57,6 +56,14 @@ public class AnswerExportTaskWorker {
         Path temporary = directory.resolve(taskId + ".part");
         Path completed = directory.resolve(taskId + ".zip");
         AtomicLong lastUpdate = new AtomicLong();
+        LoginUser actor;
+        try {
+            actor = readActor(job);
+        } catch (RuntimeException e) {
+            jobStore.fail(taskId, safeMessage(e));
+            return;
+        }
+        UserContext.set(actor);
         ScheduledFuture<?> heartbeat = heartbeatScheduler.scheduleAtFixedRate(
                 () -> {
                     try {
@@ -66,10 +73,6 @@ public class AnswerExportTaskWorker {
                     }
                 },
                 Duration.ofSeconds(properties.getHeartbeatSeconds()));
-        UserContext.set(LoginUser.builder()
-                .userId(Long.valueOf(job.ownerId()))
-                .role(Roles.ADMIN)
-                .build());
         try {
             Files.createDirectories(directory);
             jobStore.markRunning(taskId, -1);
@@ -107,6 +110,14 @@ public class AnswerExportTaskWorker {
         } finally {
             heartbeat.cancel(false);
             UserContext.clear();
+        }
+    }
+
+    private LoginUser readActor(StoredJob job) {
+        try {
+            return objectMapper.readValue(job.actor(), LoginUser.class);
+        } catch (Exception e) {
+            throw new IllegalStateException("导出任务缺少有效的账号权限快照", e);
         }
     }
 

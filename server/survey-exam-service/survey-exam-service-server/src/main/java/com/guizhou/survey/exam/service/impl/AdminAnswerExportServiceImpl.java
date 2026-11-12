@@ -1,6 +1,7 @@
 package com.guizhou.survey.exam.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -20,7 +21,6 @@ import com.guizhou.survey.exam.mapper.model.SubmittedExportRow;
 import com.guizhou.survey.exam.mapper.model.UnsubmittedExportRow;
 import com.guizhou.survey.exam.service.AdminAnswerExportService;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
-import com.guizhou.survey.exam.support.AdminAnswerQuerySupport.UnsubmittedAssignment;
 import com.guizhou.survey.exam.support.AnswerExportRowRenderer;
 import com.guizhou.survey.exam.support.AnswerXlsxRenderer;
 import com.guizhou.survey.exam.support.ProfileAnswerCountService;
@@ -145,10 +145,11 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                                          ExportProgress progress) throws IOException {
         requireAdmin();
         UnsubmittedPageRequestDTO pageQuery = toUnsubmittedPageQuery(query);
-        List<Integer> questionnaireIds = querySupport.questionnaireIds(pageQuery);
+        List<SchoolScopeVO> scopes = querySupport.scopeSchools();
+        List<Integer> questionnaireIds = querySupport.questionnaireIds(pageQuery, scopes);
         Map<Integer, String> questionnaireNames = querySupport.questionnaireNames(questionnaireIds);
         AdminAnswerQuerySupport.UnsubmittedCountResult countResult =
-                querySupport.countUnsubmitted(pageQuery);
+                querySupport.countUnsubmitted(pageQuery, scopes);
         long total = countResult.total();
         progress.update(0, total);
         AtomicLong processed = new AtomicLong();
@@ -160,7 +161,8 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             specs.add(new WorkbookSpec(
                     xlsxRenderer.uniqueSheetName(rawName, usedFileNames) + ".xlsx",
                     output -> writeUnsubmittedWorkbook(
-                            output, pageQuery, questionnaireId, rawName, processed, total, progress)));
+                            output, pageQuery, scopes, questionnaireId, rawName,
+                            processed, total, progress)));
         }
         if (specs.isEmpty()) {
             specs.add(emptyWorkbookSpec("未答卷人员.xlsx", "没有未答卷人员"));
@@ -289,6 +291,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     private void writeUnsubmittedWorkbook(
             OutputStream outputStream,
             UnsubmittedPageRequestDTO baseQuery,
+            List<SchoolScopeVO> scopes,
             Integer questionnaireId,
             String questionnaireName,
             AtomicLong processed,
@@ -307,6 +310,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                     List<UnsubmittedExportRow> rows =
                             unsubmittedAnswerMapper.selectExportRowsByRole(
                                     questionnaireId, roleIds.getFirst(),
+                                    scopes,
                                     trim(baseQuery.getRealName()), trim(baseQuery.getCity()),
                                     trim(baseQuery.getCounty()), trim(baseQuery.getSchoolName()),
                                     afterId, USER_BATCH_SIZE);
@@ -326,8 +330,8 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                     }
                 }
             } else {
-                writeUnsubmittedFallback(
-                        workbook, baseQuery, questionnaireId, questionnaireName,
+                writeUnsubmittedRows(
+                        workbook, baseQuery, scopes, questionnaireId, questionnaireName,
                         headers, widths, state, usedSheetNames, processed, total, progress);
             }
             if (state.sheet == null) {
@@ -367,9 +371,10 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
         state.dataRows++;
     }
 
-    private void writeUnsubmittedFallback(
+    private void writeUnsubmittedRows(
             SXSSFWorkbook workbook,
             UnsubmittedPageRequestDTO baseQuery,
+            List<SchoolScopeVO> scopes,
             Integer questionnaireId,
             String questionnaireName,
             List<String> headers,
@@ -379,57 +384,27 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             AtomicLong processed,
             long total,
             ExportProgress progress) {
-        UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
-        query.setQuestionnaireIds(List.of(questionnaireId));
-        query.setRealName(baseQuery.getRealName());
-        query.setCity(baseQuery.getCity());
-        query.setCounty(baseQuery.getCounty());
-        query.setSchoolName(baseQuery.getSchoolName());
-        List<UnsubmittedAssignment> batch = new ArrayList<>(USER_BATCH_SIZE);
-        querySupport.forEachUnsubmittedAssignment(query, assignment -> {
-            batch.add(assignment);
-            if (batch.size() >= USER_BATCH_SIZE) {
-                flushUnsubmittedAssignments(
-                        workbook, questionnaireId, questionnaireName, headers, widths,
-                        batch, state, usedSheetNames);
-                processed.addAndGet(batch.size());
-                batch.clear();
-                progress.update(processed.get(), total);
+        long afterId = 0L;
+        while (true) {
+            List<UnsubmittedExportRow> rows = unsubmittedAnswerMapper.selectExportRows(
+                    questionnaireId, scopes,
+                    trim(baseQuery.getRealName()), trim(baseQuery.getCity()),
+                    trim(baseQuery.getCounty()), trim(baseQuery.getSchoolName()),
+                    afterId, USER_BATCH_SIZE);
+            if (rows.isEmpty()) {
+                break;
             }
-        });
-        if (!batch.isEmpty()) {
-            flushUnsubmittedAssignments(
-                    workbook, questionnaireId, questionnaireName, headers, widths,
-                    batch, state, usedSheetNames);
-            processed.addAndGet(batch.size());
-        }
-    }
-
-    private void flushUnsubmittedAssignments(
-            SXSSFWorkbook workbook,
-            Integer questionnaireId,
-            String questionnaireName,
-            List<String> headers,
-            int[] widths,
-            List<UnsubmittedAssignment> batch,
-            SheetSheetState state,
-            Set<String> usedSheetNames) {
-        Map<Long, UserBriefVO> users = querySupport.usersByIds(
-                batch.stream().map(UnsubmittedAssignment::userId).distinct().toList());
-        for (UnsubmittedAssignment assignment : batch) {
-            UserBriefVO user = users.get(assignment.userId());
-            UnsubmittedExportRow row = new UnsubmittedExportRow();
-            row.setUserId(assignment.userId());
-            if (user != null) {
-                row.setUsername(user.getUsername());
-                row.setRealName(user.getRealName());
-                row.setSchoolName(user.getSchoolName());
-                row.setCity(user.getCity());
-                row.setCounty(user.getCounty());
+            for (UnsubmittedExportRow row : rows) {
+                writeUnsubmittedRow(
+                        workbook, questionnaireId, questionnaireName,
+                        headers, widths, row, state, usedSheetNames);
             }
-            writeUnsubmittedRow(
-                    workbook, questionnaireId, questionnaireName,
-                    headers, widths, row, state, usedSheetNames);
+            processed.addAndGet(rows.size());
+            progress.update(processed.get(), total);
+            afterId = rows.getLast().getUserId();
+            if (rows.size() < USER_BATCH_SIZE) {
+                break;
+            }
         }
     }
 

@@ -56,7 +56,8 @@ public class AnswerExportJobStore {
         return UUID.randomUUID().toString();
     }
 
-    public void create(String taskId, String ownerId, String kind, String requestJson) {
+    public void create(String taskId, String ownerId, String kind,
+                       String requestJson, String actorJson) {
         long now = System.currentTimeMillis();
         String jobKey = jobKey(taskId);
         redis.opsForHash().putAll(jobKey, Map.of(
@@ -64,6 +65,7 @@ public class AnswerExportJobStore {
                 "ownerId", ownerId,
                 "kind", kind,
                 "request", requestJson,
+                "actor", actorJson,
                 "status", "QUEUED",
                 "processedRows", "0",
                 "createdAt", Long.toString(now)));
@@ -169,6 +171,7 @@ public class AnswerExportJobStore {
                 text(values, "ownerId"),
                 text(values, "kind"),
                 text(values, "request"),
+                text(values, "actor"),
                 text(values, "status"),
                 number(values, "processedRows", 0),
                 nullableNumber(values, "totalRows"),
@@ -234,7 +237,7 @@ public class AnswerExportJobStore {
     }
 
     public record StoredJob(String taskId, String ownerId, String kind, String request,
-                            String status, long processedRows, Long totalRows,
+                            String actor, String status, long processedRows, Long totalRows,
                             String fileName, String errorMessage, long createdAt) {
     }
 

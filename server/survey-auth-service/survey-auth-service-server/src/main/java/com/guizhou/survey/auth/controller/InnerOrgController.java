@@ -18,6 +18,12 @@ public class InnerOrgController {
     private final OrgScopeService scopeService;
     private final ScopedUserMapper mapper;
 
+    /** 返回当前账号数据范围内的学校，供答卷统计按机构过滤。 */
+    @GetMapping("/inner/org/scopes")
+    public Result<List<SchoolScopeVO>> scopes() {
+        return Result.ok(scopeService.schoolsForScope());
+    }
+
     @GetMapping("/inner/org/schools")
     public Result<List<SchoolScopeVO>> schools(@RequestParam("questionnaireId") @Positive Integer questionnaireId) {
         List<SchoolScopeVO> schools = scopeService.schools();

@@ -9,6 +9,10 @@ import java.util.List;
 /** exam 读取原用户授权范围，只传机构、计数与有界ID批次。@author survey @since 2026-11-10 */
 @FeignClient(name = "survey-auth-service-server", contextId = "authOrgClient", path = "/inner/org")
 public interface AuthOrgClient {
+    /** 当前可信后台账号可访问的学校全集，不依赖具体问卷。 */
+    @GetMapping("/scopes")
+    Result<List<SchoolScopeVO>> scopes();
+
     /** auth 按可信原用户计算范围，不接收客户端范围。 */
     @GetMapping("/schools")
     Result<List<SchoolScopeVO>> schools(@RequestParam("questionnaireId") Integer questionnaireId);

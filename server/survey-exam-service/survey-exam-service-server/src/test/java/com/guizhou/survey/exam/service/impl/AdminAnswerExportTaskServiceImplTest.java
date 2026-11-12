@@ -103,14 +103,14 @@ class AdminAnswerExportTaskServiceImplTest {
 
     private StoredJob job(String ownerId, String status) {
         return new StoredJob("task-1", ownerId, AnswerExportJobStore.KIND_SUBMITTED, "{}",
-                status, 0, null, null, null, System.currentTimeMillis());
+                "{}", status, 0, null, null, null, System.currentTimeMillis());
     }
 
     private StoredJob queuedJob(String taskId) {
         String kind = taskId.contains("unsubmitted")
                 ? AnswerExportJobStore.KIND_UNSUBMITTED
                 : AnswerExportJobStore.KIND_SUBMITTED;
-        return new StoredJob(taskId, "1", kind, "{}",
+        return new StoredJob(taskId, "1", kind, "{}", "{}",
                 "QUEUED", 0, null, null, null, System.currentTimeMillis());
     }
 }

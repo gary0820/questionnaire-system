@@ -1,8 +1,7 @@
 package com.guizhou.survey.exam.support;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
-import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -25,16 +24,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /** 管理端答卷筛选与未答卷差集，分页和导出共用，禁止两套口径漂移。 */
 @Component
 public class AdminAnswerQuerySupport {
     private static final int USER_BATCH_SIZE = 1000;
-    private static final int USER_PAGE_SIZE = 5000;
     private static final int UNSUBMITTED_COUNT_BUCKETS = 4;
     private static final long PARALLEL_COUNT_MIN_CANDIDATES = 10_000L;
     private static final long DIRECT_PAGE_MAX_OFFSET = 50_000L;
@@ -44,6 +40,7 @@ public class AdminAnswerQuerySupport {
     private final UnsubmittedAnswerMapper unsubmittedAnswerMapper;
     private final AuthUserClient authUserClient;
     private final QuestionClient questionClient;
+    private final AnswerDataScopeService answerDataScopeService;
     private final TaskExecutor unsubmittedQueryExecutor;
 
     public AdminAnswerQuerySupport(
@@ -51,12 +48,19 @@ public class AdminAnswerQuerySupport {
             UnsubmittedAnswerMapper unsubmittedAnswerMapper,
             AuthUserClient authUserClient,
             QuestionClient questionClient,
+            AnswerDataScopeService answerDataScopeService,
             @Qualifier("unsubmittedQueryExecutor") TaskExecutor unsubmittedQueryExecutor) {
         this.answerMapper = answerMapper;
         this.unsubmittedAnswerMapper = unsubmittedAnswerMapper;
         this.authUserClient = authUserClient;
         this.questionClient = questionClient;
+        this.answerDataScopeService = answerDataScopeService;
         this.unsubmittedQueryExecutor = unsubmittedQueryExecutor;
+    }
+
+    /** 当前账号可统计学校；null 表示全部机构。 */
+    public List<SchoolScopeVO> scopeSchools() {
+        return answerDataScopeService.scopedSchools();
     }
 
     /**
@@ -66,12 +70,14 @@ public class AdminAnswerQuerySupport {
      * 角色映射再对整批结果做临时表排序；页面查询和精确计数并行执行。
      */
     public UnsubmittedPageResult unsubmittedPage(UnsubmittedPageRequestDTO query) {
+        List<SchoolScopeVO> scopes = scopeSchools();
         int pageSize = query.getSize() == null || query.getSize() < 1
                 ? 20 : Math.min(query.getSize(), 200);
         int pageNo = query.getPage() == null || query.getPage() < 1 ? 1 : query.getPage();
-        List<Integer> questionnaireIds = questionnaireIds(query);
+        List<Integer> questionnaireIds = questionnaireIds(query, scopes);
         if (questionnaireIds.size() != 1) {
-            return unsubmittedMultiQuestionnairePage(query, questionnaireIds, pageNo, pageSize);
+            return unsubmittedMultiQuestionnairePage(
+                    query, scopes, questionnaireIds, pageNo, pageSize);
         }
         Integer questionnaireId = questionnaireIds.getFirst();
         List<Integer> roleIds = unsubmittedAnswerMapper.selectRoleIds(questionnaireId);
@@ -82,7 +88,7 @@ public class AdminAnswerQuerySupport {
         long offset = (long) (pageNo - 1) * pageSize;
         long requestedOffset = offset;
         Long candidateCount = roleIds.size() == 1 && !hasProfileFilter(query)
-                ? unsubmittedAnswerMapper.countCandidatesByRole(roleIds.getFirst()) : null;
+                ? unsubmittedAnswerMapper.countCandidatesByRole(roleIds.getFirst(), scopes) : null;
         if (candidateCount != null && candidateCount == 0) {
             return new UnsubmittedPageResult(0L, true, List.of());
         }
@@ -94,10 +100,10 @@ public class AdminAnswerQuerySupport {
                 ? null
                 : CompletableFuture.supplyAsync(
                         () -> selectUnsubmittedPage(
-                                query, questionnaireId, roleIds, requestedOffset, pageSize),
+                                query, questionnaireId, roleIds, scopes, requestedOffset, pageSize),
                         unsubmittedQueryExecutor);
         UnsubmittedCountPlan countPlan = countUnsubmitted(
-                query, questionnaireId, roleIds, candidateCount);
+                query, questionnaireId, roleIds, candidateCount, scopes);
         long total = countPlan.total();
         List<Long> pageUserIds = pageFuture == null ? List.of() : pageFuture.join();
         if (total > 0 && pageUserIds.isEmpty()) {
@@ -105,14 +111,14 @@ public class AdminAnswerQuerySupport {
                     requestedOffset, ((total - 1) / pageSize) * pageSize);
             pageUserIds = countPlan.hasBuckets()
                     ? selectLocalizedPage(
-                            questionnaireId, roleIds.getFirst(), countPlan,
+                            questionnaireId, roleIds.getFirst(), scopes, countPlan,
                             effectiveOffset, pageSize)
                     : selectUnsubmittedPage(
-                            query, questionnaireId, roleIds, effectiveOffset, pageSize);
+                            query, questionnaireId, roleIds, scopes, effectiveOffset, pageSize);
             if (pageUserIds.isEmpty() && countPlan.hasBuckets()) {
                 // 计数与取页之间若刚好有人交卷，分区偏移可能变化；回退到精确索引分页。
                 pageUserIds = selectUnsubmittedPage(
-                        query, questionnaireId, roleIds, effectiveOffset, pageSize);
+                        query, questionnaireId, roleIds, scopes, effectiveOffset, pageSize);
             }
         }
         List<UnsubmittedAssignment> assignments = pageUserIds.stream()
@@ -129,6 +135,7 @@ public class AdminAnswerQuerySupport {
      */
     private UnsubmittedPageResult unsubmittedMultiQuestionnairePage(
             UnsubmittedPageRequestDTO query,
+            List<SchoolScopeVO> scopes,
             List<Integer> questionnaireIds,
             int pageNo,
             int pageSize) {
@@ -137,7 +144,7 @@ public class AdminAnswerQuerySupport {
         }
         long requestedOffset = (long) (pageNo - 1) * pageSize;
         if (requestedOffset >= GLOBAL_COUNT_LOOKUP_OFFSET) {
-            UnsubmittedCountResult countResult = countUnsubmitted(query);
+            UnsubmittedCountResult countResult = countUnsubmitted(query, scopes);
             long total = countResult.total();
             if (total == 0) {
                 return new UnsubmittedPageResult(0L, true, List.of());
@@ -146,28 +153,28 @@ public class AdminAnswerQuerySupport {
                     requestedOffset, ((total - 1) / pageSize) * pageSize);
             return new UnsubmittedPageResult(total, true,
                     readGlobalPageWithCounts(
-                            query, countResult.counts(), effectiveOffset, pageSize));
+                            query, scopes, countResult.counts(), effectiveOffset, pageSize));
         }
         if (requestedOffset < DIRECT_PAGE_MAX_OFFSET) {
             return new UnsubmittedPageResult(null, false, readGlobalPage(
-                    query, questionnaireIds, requestedOffset, pageSize));
+                    query, scopes, questionnaireIds, requestedOffset, pageSize));
         }
 
         long skipped = 0L;
         for (int index = 0; index < questionnaireIds.size(); index++) {
             Integer questionnaireId = questionnaireIds.get(index);
-            long questionnaireTotal = countQuestionnaireSimple(query, questionnaireId);
+            long questionnaireTotal = countQuestionnaireSimple(query, questionnaireId, scopes);
             if (requestedOffset >= skipped + questionnaireTotal) {
                 skipped += questionnaireTotal;
                 continue;
             }
             long localOffset = requestedOffset - skipped;
             List<UnsubmittedAssignment> rows = readQuestionnairePage(
-                    query, questionnaireId, localOffset, pageSize);
+                    query, scopes, questionnaireId, localOffset, pageSize);
             if (rows.size() < pageSize) {
                 rows = new ArrayList<>(rows);
                 fillFollowingQuestionnaires(
-                        query, questionnaireIds, index + 1, rows, pageSize);
+                        query, scopes, questionnaireIds, index + 1, rows, pageSize);
             }
             return new UnsubmittedPageResult(null, false, rows);
         }
@@ -177,11 +184,12 @@ public class AdminAnswerQuerySupport {
         }
         long lastPageOffset = ((skipped - 1) / pageSize) * pageSize;
         return new UnsubmittedPageResult(skipped, true, readGlobalPage(
-                query, questionnaireIds, lastPageOffset, pageSize));
+                query, scopes, questionnaireIds, lastPageOffset, pageSize));
     }
 
     private List<UnsubmittedAssignment> readGlobalPageWithCounts(
             UnsubmittedPageRequestDTO query,
+            List<SchoolScopeVO> scopes,
             List<QuestionnaireCount> counts,
             long offset,
             int pageSize) {
@@ -194,12 +202,12 @@ public class AdminAnswerQuerySupport {
             }
             List<UnsubmittedAssignment> rows = new ArrayList<>(
                     readQuestionnairePage(
-                            query, count.questionnaireId(), offset - skipped, pageSize));
+                            query, scopes, count.questionnaireId(), offset - skipped, pageSize));
             if (rows.size() < pageSize) {
                 List<Integer> followingIds = counts.subList(index + 1, counts.size()).stream()
                         .map(QuestionnaireCount::questionnaireId)
                         .toList();
-                fillFollowingQuestionnaires(query, followingIds, 0, rows, pageSize);
+                fillFollowingQuestionnaires(query, scopes, followingIds, 0, rows, pageSize);
             }
             return rows;
         }
@@ -208,23 +216,24 @@ public class AdminAnswerQuerySupport {
 
     private List<UnsubmittedAssignment> readGlobalPage(
             UnsubmittedPageRequestDTO query,
+            List<SchoolScopeVO> scopes,
             List<Integer> questionnaireIds,
             long offset,
             int pageSize) {
         if (offset == 0) {
             List<UnsubmittedAssignment> rows = new ArrayList<>(pageSize);
-            fillFollowingQuestionnaires(query, questionnaireIds, 0, rows, pageSize);
+            fillFollowingQuestionnaires(query, scopes, questionnaireIds, 0, rows, pageSize);
             return rows;
         }
 
         // 常见翻页仍停留在第一份问卷，直接读取可避免为了第 2 页先做整卷计数。
         Integer firstQuestionnaireId = questionnaireIds.getFirst();
         List<UnsubmittedAssignment> firstQuestionnaireRows = new ArrayList<>(readQuestionnairePage(
-                query, firstQuestionnaireId, offset, pageSize));
+                query, scopes, firstQuestionnaireId, offset, pageSize));
         if (!firstQuestionnaireRows.isEmpty()) {
             if (firstQuestionnaireRows.size() < pageSize) {
                 fillFollowingQuestionnaires(
-                        query, questionnaireIds, 1, firstQuestionnaireRows, pageSize);
+                        query, scopes, questionnaireIds, 1, firstQuestionnaireRows, pageSize);
             }
             return firstQuestionnaireRows;
         }
@@ -232,17 +241,17 @@ public class AdminAnswerQuerySupport {
         long skipped = 0L;
         for (int index = 0; index < questionnaireIds.size(); index++) {
             Integer questionnaireId = questionnaireIds.get(index);
-            long questionnaireTotal = countQuestionnaireSimple(query, questionnaireId);
+            long questionnaireTotal = countQuestionnaireSimple(query, questionnaireId, scopes);
             if (offset >= skipped + questionnaireTotal) {
                 skipped += questionnaireTotal;
                 continue;
             }
             List<UnsubmittedAssignment> rows = new ArrayList<>(
                     readQuestionnairePage(
-                            query, questionnaireId, offset - skipped, pageSize));
+                            query, scopes, questionnaireId, offset - skipped, pageSize));
             if (rows.size() < pageSize) {
                 fillFollowingQuestionnaires(
-                        query, questionnaireIds, index + 1, rows, pageSize);
+                        query, scopes, questionnaireIds, index + 1, rows, pageSize);
             }
             return rows;
         }
@@ -251,23 +260,25 @@ public class AdminAnswerQuerySupport {
 
     private void fillFollowingQuestionnaires(
             UnsubmittedPageRequestDTO query,
+            List<SchoolScopeVO> scopes,
             List<Integer> questionnaireIds,
             int fromIndex,
             List<UnsubmittedAssignment> rows,
             int pageSize) {
         for (int index = fromIndex; index < questionnaireIds.size() && rows.size() < pageSize; index++) {
             rows.addAll(readQuestionnairePage(
-                    query, questionnaireIds.get(index), 0L, pageSize - rows.size()));
+                    query, scopes, questionnaireIds.get(index), 0L, pageSize - rows.size()));
         }
     }
 
     private List<UnsubmittedAssignment> readQuestionnairePage(
             UnsubmittedPageRequestDTO query,
+            List<SchoolScopeVO> scopes,
             Integer questionnaireId,
             long offset,
             int limit) {
         List<Integer> roleIds = unsubmittedAnswerMapper.selectRoleIds(questionnaireId);
-        return selectUnsubmittedPage(query, questionnaireId, roleIds, offset, limit).stream()
+        return selectUnsubmittedPage(query, questionnaireId, roleIds, scopes, offset, limit).stream()
                 .map(userId -> new UnsubmittedAssignment(questionnaireId, userId))
                 .toList();
     }
@@ -276,12 +287,18 @@ public class AdminAnswerQuerySupport {
      * 并行返回全部匹配问卷的精确未答数量。
      */
     public UnsubmittedCountResult countUnsubmitted(UnsubmittedPageRequestDTO query) {
-        List<Integer> questionnaireIds = questionnaireIds(query);
+        return countUnsubmitted(query, scopeSchools());
+    }
+
+    /** 导出与分页复用同一批学校范围，避免重复跨服务解析。 */
+    public UnsubmittedCountResult countUnsubmitted(
+            UnsubmittedPageRequestDTO query, List<SchoolScopeVO> scopes) {
+        List<Integer> questionnaireIds = questionnaireIds(query, scopes);
         List<CompletableFuture<QuestionnaireCount>> futures = questionnaireIds.stream()
                 .map(questionnaireId -> CompletableFuture.supplyAsync(
                         () -> new QuestionnaireCount(
                                 questionnaireId,
-                                countQuestionnaireSimple(query, questionnaireId)),
+                                countQuestionnaireSimple(query, questionnaireId, scopes)),
                         unsubmittedQueryExecutor))
                 .toList();
         List<QuestionnaireCount> counts = futures.stream()
@@ -294,55 +311,18 @@ public class AdminAnswerQuerySupport {
     }
 
     private long countQuestionnaireSimple(
-            UnsubmittedPageRequestDTO query, Integer questionnaireId) {
+            UnsubmittedPageRequestDTO query, Integer questionnaireId,
+            List<SchoolScopeVO> scopes) {
         List<Integer> roleIds = unsubmittedAnswerMapper.selectRoleIds(questionnaireId);
         if (roleIds.size() == 1) {
             return unsubmittedAnswerMapper.countByRole(
-                    questionnaireId, roleIds.getFirst(),
+                    questionnaireId, roleIds.getFirst(), scopes,
                     normalize(query.getRealName()), normalize(query.getCity()),
                     normalize(query.getCounty()), normalize(query.getSchoolName()));
         }
         return unsubmittedAnswerMapper.selectCount(
-                questionnaireId, normalize(query.getRealName()), normalize(query.getCity()),
+                questionnaireId, scopes, normalize(query.getRealName()), normalize(query.getCity()),
                 normalize(query.getCounty()), normalize(query.getSchoolName()));
-    }
-
-    /**
-     * 单次流式扫描全部未答卷组合；调用方负责按批消费，避免在内存构造完整差集。
-     */
-    public void forEachUnsubmittedAssignment(
-            UnsubmittedPageRequestDTO query,
-            Consumer<UnsubmittedAssignment> consumer) {
-        List<Integer> questionnaireIds = questionnaireIds(query);
-        for (Integer questionnaireId : questionnaireIds) {
-            Long afterId = 0L;
-            while (true) {
-                ExamUserIdQueryDTO userQuery = new ExamUserIdQueryDTO();
-                userQuery.setQuestionnaireId(questionnaireId);
-                userQuery.setRealName(normalize(query.getRealName()));
-                userQuery.setCity(normalize(query.getCity()));
-                userQuery.setCounty(normalize(query.getCounty()));
-                userQuery.setSchoolName(normalize(query.getSchoolName()));
-                userQuery.setAfterId(afterId);
-                userQuery.setLimit(USER_PAGE_SIZE);
-                List<Long> userIds = authUserClient.listIdsByCondition(userQuery).orThrow();
-                if (userIds.isEmpty()) {
-                    break;
-                }
-
-                Set<Long> submittedIds = submittedUserIds(questionnaireId, userIds);
-                for (Long userId : userIds) {
-                    if (!submittedIds.contains(userId)) {
-                        consumer.accept(new UnsubmittedAssignment(questionnaireId, userId));
-                    }
-                }
-
-                afterId = userIds.get(userIds.size() - 1);
-                if (userIds.size() < USER_PAGE_SIZE) {
-                    break;
-                }
-            }
-        }
     }
 
     public Map<Long, UserBriefVO> usersByIds(Collection<Long> userIds) {
@@ -366,6 +346,11 @@ public class AdminAnswerQuerySupport {
     }
 
     public List<Integer> questionnaireIds(UnsubmittedPageRequestDTO query) {
+        return questionnaireIds(query, scopeSchools());
+    }
+
+    public List<Integer> questionnaireIds(
+            UnsubmittedPageRequestDTO query, List<SchoolScopeVO> scopes) {
         List<Integer> requested = query.getQuestionnaireIds();
         if (requested == null || requested.isEmpty()) {
             requested = query.getQuestionnaireId() == null ? List.of() : List.of(query.getQuestionnaireId());
@@ -376,7 +361,7 @@ public class AdminAnswerQuerySupport {
                 .sorted()
                 .toList();
         if (normalized.isEmpty()) {
-            return unsubmittedAnswerMapper.selectMappedQuestionnaireIds();
+            return unsubmittedAnswerMapper.selectMappedQuestionnaireIds(scopes);
         }
         if (normalized.stream().anyMatch(id -> id <= 0)) {
             throw new BizException(ResultCode.BIZ_ERROR, "问卷 ID 必须为正整数");
@@ -388,17 +373,18 @@ public class AdminAnswerQuerySupport {
             UnsubmittedPageRequestDTO query,
             Integer questionnaireId,
             List<Integer> roleIds,
+            List<SchoolScopeVO> scopes,
             long offset,
             int limit) {
         if (roleIds.size() == 1) {
             return unsubmittedAnswerMapper.selectPageByRole(
-                    questionnaireId, roleIds.getFirst(),
+                    questionnaireId, roleIds.getFirst(), scopes,
                     normalize(query.getRealName()), normalize(query.getCity()),
                     normalize(query.getCounty()), normalize(query.getSchoolName()),
                     offset, limit);
         }
         return unsubmittedAnswerMapper.selectPage(
-                questionnaireId, normalize(query.getRealName()), normalize(query.getCity()),
+                questionnaireId, scopes, normalize(query.getRealName()), normalize(query.getCity()),
                 normalize(query.getCounty()), normalize(query.getSchoolName()), offset, limit);
     }
 
@@ -406,23 +392,26 @@ public class AdminAnswerQuerySupport {
             UnsubmittedPageRequestDTO query,
             Integer questionnaireId,
             List<Integer> roleIds,
-            Long candidateCount) {
+            Long candidateCount,
+            List<SchoolScopeVO> scopes) {
         if (roleIds.size() == 1) {
             Integer roleId = roleIds.getFirst();
             if (hasProfileFilter(query)) {
                 return new UnsubmittedCountPlan(
                         unsubmittedAnswerMapper.countByRole(
-                                questionnaireId, roleId,
+                                questionnaireId, roleId, scopes,
                                 normalize(query.getRealName()), normalize(query.getCity()),
                                 normalize(query.getCounty()), normalize(query.getSchoolName())),
                         List.of(), List.of());
             }
             return countUnsubmittedByRoleParallel(
-                    questionnaireId, roleId, candidateCount == null ? 0L : candidateCount);
+                    questionnaireId, roleId, scopes,
+                    candidateCount == null ? 0L : candidateCount);
         }
         return new UnsubmittedCountPlan(
                 unsubmittedAnswerMapper.selectCount(
-                        questionnaireId, normalize(query.getRealName()), normalize(query.getCity()),
+                        questionnaireId, scopes,
+                        normalize(query.getRealName()), normalize(query.getCity()),
                         normalize(query.getCounty()), normalize(query.getSchoolName())),
                 List.of(), List.of());
     }
@@ -435,11 +424,12 @@ public class AdminAnswerQuerySupport {
      * 都会落入四个互不重叠且覆盖完整 BIGINT UNSIGNED 范围的桶中。
      */
     private UnsubmittedCountPlan countUnsubmittedByRoleParallel(
-            Integer questionnaireId, Integer roleId, long candidateCount) {
+            Integer questionnaireId, Integer roleId,
+            List<SchoolScopeVO> scopes, long candidateCount) {
         if (candidateCount < PARALLEL_COUNT_MIN_CANDIDATES) {
             return new UnsubmittedCountPlan(
                     unsubmittedAnswerMapper.countByRole(
-                            questionnaireId, roleId, null, null, null, null),
+                            questionnaireId, roleId, scopes, null, null, null, null),
                     List.of(), List.of());
         }
 
@@ -449,7 +439,7 @@ public class AdminAnswerQuerySupport {
             long boundaryOffset = candidateCount * bucket / UNSUBMITTED_COUNT_BUCKETS;
             boundaryFutures.add(CompletableFuture.supplyAsync(
                     () -> unsubmittedAnswerMapper.selectCandidateIdAtOffset(
-                            roleId, boundaryOffset),
+                            roleId, scopes, boundaryOffset),
                     unsubmittedQueryExecutor));
         }
 
@@ -461,7 +451,7 @@ public class AdminAnswerQuerySupport {
                 || !isStrictlyIncreasing(boundaries)) {
             return new UnsubmittedCountPlan(
                     unsubmittedAnswerMapper.countByRole(
-                            questionnaireId, roleId, null, null, null, null),
+                            questionnaireId, roleId, scopes, null, null, null, null),
                     List.of(), List.of());
         }
 
@@ -473,7 +463,7 @@ public class AdminAnswerQuerySupport {
             Long upperBound = bucket < boundaries.size() ? boundaries.get(bucket) : null;
             countFutures.add(CompletableFuture.supplyAsync(
                     () -> unsubmittedAnswerMapper.countByRoleIdRange(
-                            questionnaireId, roleId, null, null, null, null,
+                            questionnaireId, roleId, scopes, null, null, null, null,
                             lowerBound, upperBound),
                     unsubmittedQueryExecutor));
             if (upperBound != null) {
@@ -490,6 +480,7 @@ public class AdminAnswerQuerySupport {
     private List<Long> selectLocalizedPage(
             Integer questionnaireId,
             Integer roleId,
+            List<SchoolScopeVO> scopes,
             UnsubmittedCountPlan plan,
             long offset,
             int limit) {
@@ -504,7 +495,7 @@ public class AdminAnswerQuerySupport {
             Long toExclusive = bucket < plan.boundaries().size()
                     ? plan.boundaries().get(bucket) : null;
             return unsubmittedAnswerMapper.selectPageByRoleIdRange(
-                    questionnaireId, roleId, null, null, null, null,
+                    questionnaireId, roleId, scopes, null, null, null, null,
                     fromInclusive, toExclusive, remainingOffset, limit);
         }
         return List.of();
@@ -532,22 +523,6 @@ public class AdminAnswerQuerySupport {
             }
         }
         return true;
-    }
-
-    private Set<Long> submittedUserIds(Integer questionnaireId, List<Long> shouldAnswerIds) {
-        Set<Long> submitted = new HashSet<>();
-        for (int from = 0; from < shouldAnswerIds.size(); from += USER_BATCH_SIZE) {
-            List<Long> batch = shouldAnswerIds.subList(
-                    from, Math.min(from + USER_BATCH_SIZE, shouldAnswerIds.size()));
-            answerMapper.selectList(new LambdaQueryWrapper<Answer>()
-                            .select(Answer::getUserId)
-                            .eq(Answer::getQuestionnaireId, questionnaireId)
-                            .in(Answer::getUserId, batch))
-                    .stream()
-                    .map(Answer::getUserId)
-                    .forEach(submitted::add);
-        }
-        return submitted;
     }
 
     private String normalize(String value) {

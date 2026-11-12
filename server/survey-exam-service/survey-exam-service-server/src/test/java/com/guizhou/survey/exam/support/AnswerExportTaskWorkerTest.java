@@ -1,6 +1,7 @@
 package com.guizhou.survey.exam.support;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.config.AnswerExportProperties;
@@ -47,8 +48,14 @@ class AnswerExportTaskWorkerTest {
         AnswerExportTaskWorker worker = new AnswerExportTaskWorker(
                 jobStore, exportService, properties, new ObjectMapper());
         ReflectionTestUtils.setField(worker, "heartbeatScheduler", heartbeatScheduler);
+        String actor = new ObjectMapper().writeValueAsString(LoginUser.builder()
+                .userId(1L)
+                .role(Roles.ADMIN)
+                .dataScope(3)
+                .permissions(java.util.List.of("survey:answer:export"))
+                .build());
         when(jobStore.find("task-1")).thenReturn(new StoredJob(
-                "task-1", "1", "SUBMITTED", "{}", "QUEUED",
+                "task-1", "1", "SUBMITTED", "{}", actor, "QUEUED",
                 0, null, null, null, System.currentTimeMillis()));
         @SuppressWarnings("unchecked")
         ScheduledFuture<Object> heartbeat = mock(ScheduledFuture.class);
@@ -57,6 +64,7 @@ class AnswerExportTaskWorkerTest {
         doAnswer(invocation -> {
             assertEquals("1", String.valueOf(UserContext.require().getUserId()));
             assertEquals(Roles.ADMIN, UserContext.require().getRole());
+            assertEquals(3, UserContext.require().getDataScope());
             return null;
         }).when(exportService).exportSubmittedPackage(any(), any(), any());
 

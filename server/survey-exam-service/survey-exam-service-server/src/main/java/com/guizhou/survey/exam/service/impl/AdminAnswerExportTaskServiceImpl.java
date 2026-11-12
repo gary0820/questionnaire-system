@@ -151,7 +151,9 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
                     "已有同类导出任务正在生成，请等待完成后再提交");
         }
         try {
-            jobStore.create(taskId, ownerId, kind, objectMapper.writeValueAsString(query));
+            jobStore.create(taskId, ownerId, kind,
+                    objectMapper.writeValueAsString(query),
+                    objectMapper.writeValueAsString(user));
         } catch (Exception e) {
             jobStore.unlockUser(ownerId, kind, taskId);
             throw new BizException(ResultCode.SERVER_ERROR, "创建导出任务失败");

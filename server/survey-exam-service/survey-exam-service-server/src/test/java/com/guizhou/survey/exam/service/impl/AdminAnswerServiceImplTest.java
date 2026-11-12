@@ -20,6 +20,7 @@ import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
+import com.guizhou.survey.exam.support.AnswerDataScopeService;
 import com.guizhou.survey.exam.support.ProfileAnswerCountService;
 import com.guizhou.survey.exam.support.RealtimeAnswerCountService;
 import com.guizhou.survey.question.api.client.QuestionClient;
@@ -49,6 +50,7 @@ class AdminAnswerServiceImplTest {
     @Mock private QuestionClient questionClient;
     @Mock private RealtimeAnswerCountService realtimeAnswerCountService;
     @Mock private ProfileAnswerCountService profileAnswerCountService;
+    @Mock private AnswerDataScopeService answerDataScopeService;
     private AdminAnswerServiceImpl service;
 
     @BeforeAll
@@ -58,9 +60,11 @@ class AdminAnswerServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(answerDataScopeService.scopedSchools()).thenReturn(null);
         service = new AdminAnswerServiceImpl(mapper,
                 new AdminAnswerQuerySupport(
                         mapper, unsubmittedMapper, auth, questionClient,
+                        answerDataScopeService,
                         new SyncTaskExecutor()),
                 realtimeAnswerCountService, profileAnswerCountService,
                 questionClient, new ObjectMapper());
@@ -165,9 +169,9 @@ class AdminAnswerServiceImplTest {
     void unsubmittedPageIncludesQuestionnaireIdentity() {
         when(unsubmittedMapper.selectRoleIds(1)).thenReturn(List.of(1));
         when(unsubmittedMapper.selectPageByRole(
-                1, 1, "张", null, null, null, 0L, 10)).thenReturn(List.of(20L));
+                1, 1, null, "张", null, null, null, 0L, 10)).thenReturn(List.of(20L));
         when(unsubmittedMapper.countByRole(
-                1, 1, "张", null, null, null)).thenReturn(1L);
+                1, 1, null, "张", null, null, null)).thenReturn(1L);
         QuestionnaireBriefDTO brief = new QuestionnaireBriefDTO();
         brief.setId(1);
         brief.setName("小学学生问卷");

@@ -28,6 +28,25 @@
     </if>
   </sql>
 
+  <sql id="ScopeFilter">
+    <if test="scopes != null">
+      <choose>
+        <when test="scopes.isEmpty()">
+          AND 1 = 0
+        </when>
+        <otherwise>
+          AND (
+          <foreach collection="scopes" item="scope" separator=" OR ">
+            (u.city = #{scope.city}
+             AND u.county = #{scope.county}
+             AND u.school_name = #{scope.school})
+          </foreach>
+          )
+        </otherwise>
+      </choose>
+    </if>
+  </sql>
+
   <sql id="NotSubmitted">
     AND NOT EXISTS (
       SELECT 1
@@ -41,6 +60,7 @@
     FROM survey_auth.exam_user AS u
     WHERE u.role_id = #{roleId}
       AND u.status = 1
+    <include refid="ScopeFilter"/>
     <include refid="ProfileFilters"/>
     <include refid="NotSubmitted"/>
   </sql>
@@ -55,6 +75,9 @@
   <select id="selectMappedQuestionnaireIds" resultType="java.lang.Integer">
     SELECT DISTINCT m.questionnaire_id
     FROM survey_auth.exam_role_questionnaire AS m
+    JOIN survey_auth.exam_user AS u ON u.role_id = m.role_id
+    WHERE u.status = 1
+    <include refid="ScopeFilter"/>
     ORDER BY m.questionnaire_id
   </select>
 
@@ -65,6 +88,7 @@
       ON m.role_id = u.role_id
      AND m.questionnaire_id = #{questionnaireId}
     WHERE u.status = 1
+    <include refid="ScopeFilter"/>
     <include refid="ProfileFilters"/>
     <include refid="NotSubmitted"/>
     ORDER BY u.id
@@ -78,6 +102,7 @@
       ON m.role_id = u.role_id
      AND m.questionnaire_id = #{questionnaireId}
     WHERE u.status = 1
+    <include refid="ScopeFilter"/>
     <include refid="ProfileFilters"/>
     <include refid="NotSubmitted"/>
   </select>
@@ -110,6 +135,7 @@
     FROM survey_auth.exam_user AS u
     WHERE u.role_id = #{roleId}
       AND u.status = 1
+    <include refid="ScopeFilter"/>
   </select>
 
   <select id="selectCandidateIdAtOffset" resultType="java.lang.Long">
@@ -117,6 +143,7 @@
     FROM survey_auth.exam_user AS u
     WHERE u.role_id = #{roleId}
       AND u.status = 1
+    <include refid="ScopeFilter"/>
     ORDER BY u.id
     LIMIT 1 OFFSET #{offset}
   </select>
@@ -139,6 +166,27 @@
       u.city,
       u.county
     <include refid="SingleRoleFilter"/>
+      AND u.id &gt; #{afterId}
+    ORDER BY u.id
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectExportRows" resultMap="UnsubmittedExportRowMap">
+    SELECT
+      u.id AS user_id,
+      u.username,
+      u.real_name,
+      u.school_name,
+      u.city,
+      u.county
+    FROM survey_auth.exam_user AS u
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
+    WHERE u.status = 1
+    <include refid="ScopeFilter"/>
+    <include refid="ProfileFilters"/>
+    <include refid="NotSubmitted"/>
       AND u.id &gt; #{afterId}
     ORDER BY u.id
     LIMIT #{limit}

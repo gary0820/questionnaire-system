@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
+import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.Roles;
@@ -16,6 +17,7 @@ import com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper;
 import com.guizhou.survey.exam.mapper.model.SubmittedExportRow;
 import com.guizhou.survey.exam.mapper.model.UnsubmittedExportRow;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
+import com.guizhou.survey.exam.support.AnswerDataScopeService;
 import com.guizhou.survey.exam.support.AnswerExportRowRenderer;
 import com.guizhou.survey.exam.support.AnswerXlsxRenderer;
 import com.guizhou.survey.exam.support.ProfileAnswerCountService;
@@ -47,12 +49,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AdminAnswerExportServiceImplTest {
     @Mock private AnswerMapper answerMapper;
     @Mock private UnsubmittedAnswerMapper unsubmittedAnswerMapper;
+    @Mock private AnswerDataScopeService answerDataScopeService;
     @Mock private AuthUserClient authUserClient;
     @Mock private QuestionClient questionClient;
     @Mock private ProfileAnswerCountService profileAnswerCountService;
@@ -66,10 +70,12 @@ class AdminAnswerExportServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(answerDataScopeService.scopedSchools()).thenReturn(null);
         service = new AdminAnswerExportServiceImpl(answerMapper,
                 unsubmittedAnswerMapper,
                 new AdminAnswerQuerySupport(
                         answerMapper, unsubmittedAnswerMapper, authUserClient, questionClient,
+                        answerDataScopeService,
                         new SyncTaskExecutor()),
                 profileAnswerCountService, questionClient,
                 new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer(),
@@ -140,11 +146,14 @@ class AdminAnswerExportServiceImplTest {
 
     @Test
     void exportsOnlyUsersWhoHaveNotSubmitted() throws Exception {
+        List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+        when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
         when(unsubmittedAnswerMapper.selectRoleIds(5)).thenReturn(List.of(1));
-        when(unsubmittedAnswerMapper.countByRole(5, 1, null, null, null, null))
+        when(unsubmittedAnswerMapper.countByRole(5, 1, scopes, null, null, null, null))
                 .thenReturn(1L);
         when(unsubmittedAnswerMapper.selectExportRowsByRole(
-                5, 1, null, null, null, null, 0L, 5000))
+                5, 1, scopes, null, null, null, null, 0L, 5000))
                 .thenReturn(List.of(unsubmittedRow(20L, "missing", "李静")));
         when(questionClient.names(List.of(5))).thenReturn(Result.ok(List.of()));
 
