@@ -34,8 +34,7 @@ export default {
     rates () {
       return this.list.map(row => {
         if (!row.total) return 0
-        // 封顶 100：分子是库里交过卷的人，分母是当前应签名单，名单缩水时会 >100
-        return Math.min(100, Math.round((row.submitted / row.total) * 1000) / 10)
+        return Math.round((row.submitted / row.total) * 1000) / 10
       })
     },
 
@@ -61,20 +60,20 @@ export default {
      * 和真的没人交一模一样。这里把非零值抬到约 2.5 像素的可视下限，
      * 0 仍然不画；tooltip 与柱顶标签一律取原始值，不会把人数读错。
      *
-     * 本行应填本来就比下限还小（应填 3 交 1）时不抬：抬了会顶成满柱，
-     * 和 33.3% 的文案打架，宁可照原比例画得细一点。
+     * 两种情况不抬：
+     * ① 本行应填本来就比下限还小（应填 3 交 1）——抬了会顶成满柱，
+     *    和 33.3% 的文案打架，宁可照原比例画得细一点；
+     * ② 提交数已超过应填（名单缩水之类的脏数据）——原值本来就比灰柱高，
+     *    照实画，让异常露出来比盖住强。
      */
     submittedSeries () {
       const maxTotal = Math.max(...this.list.map(row => Number(row.total) || 0), 0)
       const floor = maxTotal * 0.015
       return this.list.map(row => {
-        const raw = Number(row.submitted) || 0
-        const total = Number(row.total) || 0
-        if (raw <= 0) return 0
-        // 封顶到应填：交卷多于应填属名单问题，柱子顶到灰柱高度即可，
-        // 超出部分没有业务含义（原因在 tooltip 与明细表的警示图标里给）
-        const value = total > 0 ? Math.min(raw, total) : raw
+        const value = Number(row.submitted) || 0
+        if (value <= 0) return 0
         if (value >= floor) return value
+        const total = Number(row.total) || 0
         if (total > 0 && total < floor) return value
         return floor
       })
@@ -99,17 +98,12 @@ export default {
           formatter: params => {
             const index = params[0].dataIndex
             const row = this.list[index]
-            const lines = [
+            return [
               row.area,
               '应填：' + row.total + ' 人',
               '已提交：' + row.submitted + ' 人',
               '完成率：' + this.rateTexts[index]
-            ]
-            // 柱子已封顶到灰柱高度，异常要靠这行文字露出来
-            if (Number(row.total) > 0 && Number(row.submitted) > Number(row.total)) {
-              lines.push('已提交多于应填，请检查该地区的应签名单')
-            }
-            return lines.join('<br/>')
+            ].join('<br/>')
           }
         },
         xAxis: {

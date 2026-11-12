@@ -39,7 +39,7 @@
         <div class="dashboard__stats">
           <stat-card label="应填人数" :value="overview.total" unit="人" desc="该卷挂的角色下的启用账号" icon="el-icon-user" />
           <stat-card label="已提交" :value="overview.submitted" unit="份" desc="按人去重，一人多交只算一次" tone="success" icon="el-icon-document-checked" />
-          <stat-card label="完成率" :value="overviewRateText" :desc="overviewOverflow ? '已交多于应填，请检查名单' : '已提交 / 应填'" tone="warning" icon="el-icon-pie-chart" />
+          <stat-card label="完成率" :value="overviewRateText" desc="已提交 / 应填" tone="warning" icon="el-icon-pie-chart" />
           <stat-card label="多次提交" :value="overview.repeat" unit="人" desc="提交次数 ≥2 的人，取最新一次" tone="info" icon="el-icon-refresh-left" />
         </div>
 
@@ -77,7 +77,7 @@
               <template #default="{ row }">
                 <div class="dashboard__rate">
                   <el-progress
-                    :percentage="rateOf(row)"
+                    :percentage="barRateOf(row)"
                     :stroke-width="8"
                     :color="rateOf(row) < 60 ? '#f56c6c' : '#409eff'"
                     :show-text="false"
@@ -85,11 +85,6 @@
                   <span class="dashboard__rate-text" :class="{ 'is-low': rateOf(row) < 60 }">
                     {{ rateTextOf(row) }}
                   </span>
-                  <el-tooltip v-if="isOverflow(row)"
-                              content="已提交人数多于应填人数，请检查该地区的应签名单"
-                              placement="top">
-                    <i class="el-icon-warning-outline dashboard__rate-warn" />
-                  </el-tooltip>
                 </div>
               </template>
             </el-table-column>
@@ -197,22 +192,11 @@ export default {
      * 开考初期只交了几份，相对十几万的应填基数是万分之几，四舍五入就是 0%，
      * 看着像"一份都没交"。真有提交时写 <0.1%，只有确实为 0 才写 0%。
      * 与环形图、辖区进度柱共用同一口径，三处数字不能互相打架。
-     *
-     * 另外封顶 100：分子按"库里交过卷的人"算，分母按"当前启用的应签名单"算，
-     * 有人交完卷被停用或移出名单时分子会超过分母。此时超出部分没有业务含义，
-     * 显示 100% + 下方提示比显示 130% 有用。
      */
     overviewRateText () {
-      if (this.overviewOverflow) return '100%'
       const rate = Number(this.overview.rate) || 0
       if (Number(this.overview.submitted) > 0 && rate < 0.1) return '<0.1%'
       return rate + '%'
-    },
-
-    /** 已提交多于应填：说明名单缩水了，得提醒去核对 */
-    overviewOverflow () {
-      const total = Number(this.overview.total) || 0
-      return total > 0 && Number(this.overview.submitted) > total
     }
   },
 
@@ -343,7 +327,15 @@ export default {
 
     rateOf (row) {
       if (!row.total) return 0
-      return Math.min(100, Math.round((row.submitted / row.total) * 1000) / 10)
+      return Math.round((row.submitted / row.total) * 1000) / 10
+    },
+
+    /**
+     * 进度条只认 0~100，超出就画满，不参与文案。
+     * 数字本身不封顶：已提交按人数去重后正常不会超过应填，真超了说明名单缩水，照实显示比藏起来好。
+     */
+    barRateOf (row) {
+      return Math.min(100, this.rateOf(row))
     },
 
     /** 明细表的完成率文案，口径同顶部指标卡：非零但不足 0.1% 写 <0.1% */
@@ -351,12 +343,6 @@ export default {
       const rate = this.rateOf(row)
       if (Number(row.submitted) > 0 && rate < 0.1) return '<0.1%'
       return rate + '%'
-    },
-
-    /** 该地区已提交多于应填（名单缩水），完成率已封顶 100，旁边挂个警示图标 */
-    isOverflow (row) {
-      const total = Number(row.total) || 0
-      return total > 0 && Number(row.submitted) > total
     }
   },
 
@@ -434,14 +420,6 @@ export default {
 .dashboard__rate-text.is-low {
   color: #f56c6c;
   font-weight: 600;
-}
-
-/* 已提交多于应填的警示图标：橙色，悬停有 tooltip 说明原因 */
-.dashboard__rate-warn {
-  flex: none;
-  font-size: 13px;
-  color: #e6a23c;
-  cursor: help;
 }
 
 @media (max-width: 1100px) {
