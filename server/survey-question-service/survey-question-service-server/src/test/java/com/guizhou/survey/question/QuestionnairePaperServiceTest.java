@@ -240,13 +240,25 @@ class QuestionnairePaperServiceTest {
     }
 
     @Test
+    void emptyPublishedPaperExplainsMissingQuestionsWithoutCachingIt() {
+        when(mapper.selectForUpdate(1001)).thenReturn(questionnaire);
+        when(questions.selectList(any())).thenReturn(List.of());
+        when(rules.selectByQuestionnaireId(1001)).thenReturn(List.of());
+        BizException error = assertThrows(BizException.class, () -> service.getPublished(1001));
+        assertEquals("该问卷暂无题目，请联系管理员", error.getMessage());
+        assertEquals(1000, error.getCode());
+        verify(cache, never()).put(any(), any());
+    }
+
+    @Test
     void emptyPaperCannotPublish() {
         UserContext.set(LoginUser.builder().role(Roles.ADMIN)
                 .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
         when(mapper.selectForUpdate(1001)).thenReturn(questionnaire);
         when(questions.selectList(any())).thenReturn(List.of());
         when(rules.selectByQuestionnaireId(1001)).thenReturn(List.of());
-        assertThrows(BizException.class, () -> service.publish(1001));
+        assertEquals("空问卷不能发布",
+                assertThrows(BizException.class, () -> service.publish(1001)).getMessage());
         verifyNoInteractions(cache, events);
     }
 

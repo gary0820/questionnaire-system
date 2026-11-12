@@ -132,8 +132,17 @@ public class QuestionDefinitionValidator {
 
     /** 发布前按外部数据对待数据库存量配置，重新检查完整性和引用。 */
     public void validatePaper(QuestionnairePaperDTO paper) {
+        validatePaper(paper, "空问卷不能发布");
+    }
+
+    /** 读取已发布卷沿用完整性校验，空卷提示使用答卷者语境。 */
+    public void validatePublishedPaper(QuestionnairePaperDTO paper) {
+        validatePaper(paper, "该问卷暂无题目，请联系管理员");
+    }
+
+    private void validatePaper(QuestionnairePaperDTO paper, String emptyMessage) {
         if (paper.getQuestions().isEmpty()) {
-            throw new BizException(ResultCode.BIZ_ERROR, "空问卷不能发布");
+            throw new BizException(ResultCode.BIZ_ERROR, emptyMessage);
         }
         Map<Integer, QuestionDTO> byId = new HashMap<>(paper.getQuestions().size());
         Set<Integer> orders = new HashSet<>();

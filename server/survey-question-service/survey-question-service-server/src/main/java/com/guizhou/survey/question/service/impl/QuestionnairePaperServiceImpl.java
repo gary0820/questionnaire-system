@@ -131,7 +131,7 @@ public class QuestionnairePaperServiceImpl implements QuestionnairePaperService 
                 if (latest == null) {
                     String fence = cache.beginLoad(id);
                     latest = materialize(questionnaire);
-                    validator.validatePaper(latest);
+                    validator.validatePublishedPaper(latest);
                     cache.put(latest, fence);
                 }
                 // 必须在释放数据库锁前摘掉合并入口，防止后续编辑提交后的新请求加入旧结果。

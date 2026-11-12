@@ -93,7 +93,11 @@ server 只留 Entity / Mapper / Service / Controller。
 Windows 可选用 [本地开发工具](docs/本地开发工具.md) 一键启动。
 原 Compose 命令仍只启动 Redis；新增 MySQL / RabbitMQ / Nacos 需显式启用 `local-infra` profile。
 
-### 1. MySQL 建库 + 导入脚本
+### 1. MySQL 数据库
+
+本地开发默认连接 `172.20.0.116:3306`；Windows 启动脚本用 `DB_HOST` 和 `DB_PASSWORD`
+传给服务。切换为本机 MySQL 可运行 `.\scripts\dev-up.ps1 -DbHost 127.0.0.1`。
+已有数据库无需重跑建库脚本，下方 SQL 用于初始化新的空库。
 
 2026-10-22 起数据库**按服务分库**（协作者定稿），`sql/` 下三个脚本各自独立、顺序无所谓：
 
@@ -102,6 +106,18 @@ Windows 可选用 [本地开发工具](docs/本地开发工具.md) 一键启动�
 | `survey_auth.sql` | survey_auth | sys_user（后台账号）+ exam_role（7 角色字典）+ exam_role_questionnaire（角色×问卷映射）+ exam_user（答卷者名单）；含管理员 admin 与师生校长学校测试账号 |
 | `survey_question.sql` | survey_question | questionnaire（14 套问卷，显式 id 1~14）+ question + question_rule；暂无题目数据 |
 | `survey_exam.sql` | survey_exam | answer（答题数据，一人一卷每次提交一行）；纯结构，无初始数据 |
+
+空的种子问卷默认是草稿，录题后需通过管理端发布。本机需要给 `gy002_s01` 准备测试卷时，
+先启动前后端，在 PowerShell 执行（Node.js 22）：
+
+```powershell
+$env:SURVEY_ADMIN_PASSWORD = '<本机管理员密码>'
+node scripts/seed-primary-test-papers.mjs
+Remove-Item Env:SURVEY_ADMIN_PASSWORD
+```
+
+脚本通过本机开发服务向 1、2 号问卷各补 6 道明确标记的测试题并发布；已有题目会保留，
+重复运行不会重复添加，若同名测试题配置不一致会停止。测试题用于联调，不作为正式监测内容。
 
 ⚠️ 每个脚本自带 `CREATE DATABASE` + `USE`，直接按文件跑；跨库无物理外键。
 ⚠️ **加一套新问卷必须手工往 `exam_role_questionnaire` 插一行**（改 `survey_auth.sql`），
@@ -113,7 +129,7 @@ Windows 可选用 [本地开发工具](docs/本地开发工具.md) 一键启动�
 参与情况、提交趋势和用户筛选索引。
 ⚠️ 旧的 `survey_db_new` 单库是 2026-10-22 之前的形态，已不维护；本机备份在 `D:/Question/exports/`。
 
-命令行示例（三个都要跑）：
+新空库初始化命令示例（三个都要跑；连接目标请按实际环境指定）：
 
 ```bash
 mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_auth.sql
@@ -201,7 +217,7 @@ mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
   `-DNACOS_USERNAME=nacos -DNACOS_PASSWORD=<你的密码>`（Sentinel 规则数据源读的也是这两个变量）。
   `server/nacos/` 已整个 gitignore，本地 `application-dev.yml` 也只留 import 清单、不再放密码，
   密码只有 VM options 这一个来源
-- 默认数据库 `root/1234` 在 Nacos 的 `survey-service.yaml` 里，**请按自己的环境改**
+- 开发数据源分别配置在 auth、question、exam 的 Nacos 模板；默认地址为 `172.20.0.116:3306`，账号和密码使用 `DB_USER` / `DB_PASSWORD`
 - 验证：Nacos 控制台「服务管理 → 服务列表」能看到 5 个服务；
   浏览器打开 <http://localhost:8190/api/exam/questionnaires> 应返回 `{"code":0,...}`
 
