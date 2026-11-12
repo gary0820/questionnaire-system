@@ -24,13 +24,3 @@ export function selectedLeafMenuIds (menus, selectedIds) {
   visit(menus)
   return leaves
 }
-
-/** 半选目录仍保存到角色关系表，负责侧栏展示和页面访问；按钮权限由已勾选叶子决定。 */
-export function mergeMenuSelection (checkedIds, halfCheckedIds) {
-  const merged = new Map()
-  for (const id of [...(checkedIds || []), ...(halfCheckedIds || [])]) {
-    const key = idKey(id)
-    if (key) merged.set(key, id)
-  }
-  return [...merged.values()]
-}
