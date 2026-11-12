@@ -417,6 +417,11 @@ public final class ExamDataSeeder {
                 "ALTER TABLE survey_auth.exam_user ADD INDEX"
                         + " idx_user_role_status_county_id"
                         + " (role_id, status, county, id, real_name, city)");
+        addIndexIfMissing(connection, "survey_auth", "exam_user",
+                "idx_user_role_status_org_id",
+                "ALTER TABLE survey_auth.exam_user ADD INDEX"
+                        + " idx_user_role_status_org_id"
+                        + " (role_id, status, city, county, school_name, id)");
     }
 
     private static void ensureAnswerIndexes(Connection connection) throws SQLException {

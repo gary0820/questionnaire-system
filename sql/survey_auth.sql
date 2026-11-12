@@ -359,7 +359,8 @@ CREATE TABLE exam_user (
   KEY idx_user_city_county_school (city, county, school_name),
   KEY idx_user_role_status_id (role_id, status, id, real_name),
   KEY idx_user_role_status_city_id (role_id, status, city, id, real_name, county),
-  KEY idx_user_role_status_county_id (role_id, status, county, id, real_name, city)
+  KEY idx_user_role_status_county_id (role_id, status, county, id, real_name, city),
+  KEY idx_user_role_status_org_id (role_id, status, city, county, school_name, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='答卷者（能登录答卷端答题的人：学生 / 教师 / 校长 / 学校）';
 
 -- ============================================================
