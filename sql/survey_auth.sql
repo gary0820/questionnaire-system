@@ -268,50 +268,22 @@ VALUES
   (200007, 2, 702);
 
 INSERT INTO sys_role_menu (id, role_id, menu_id)
-SELECT 300001, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 10000
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300002, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 1
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300003, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 101
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300004, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 30000
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300005, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 6
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300006, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 601
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300007, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 602
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300008, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 7
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300009, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 701
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300010, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 702
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300011, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 603
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300012, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 604
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300013, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 605
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300014, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 606
-WHERE r.role_key = 'school_admin'
-UNION ALL
-SELECT 300015, r.id, m.id FROM sys_role AS r JOIN sys_menu AS m ON m.id = 607
-WHERE r.role_key = 'school_admin';
+SELECT
+  400000 + menu.id,
+  role.id,
+  menu.id
+FROM sys_role AS role
+JOIN sys_menu AS menu
+  ON (
+    menu.id IN (10000, 1, 101, 30000)
+    OR menu.parent_id = 30000
+    OR menu.parent_id IN (
+      SELECT child.id
+      FROM sys_menu AS child
+      WHERE child.parent_id = 30000
+    )
+  )
+WHERE role.role_key = 'school_admin';
 
 -- ① 角色（职能）
 -- ------------------------------------------------------------
