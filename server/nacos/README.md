@@ -39,6 +39,11 @@ NACOS_PASSWORD=<你的密码> NACOS_ADDR=<生产地址> ./publish.sh prod
 可选环境变量：`NACOS_ADDR`（默认 `127.0.0.1:8848`）、`NACOS_USERNAME`（`nacos`）、
 `NACOS_GROUP`（`survey`）、`NACOS_NAMESPACE`（默认 `survey-<env>`）。
 
+Windows 本地启动见 [本地开发工具说明](../../docs/本地开发工具.md)。
+`publish.ps1 dev` 仅允许本机地址和 `survey-dev`，自动创建缺失的开发命名空间；
+`publish.ps1 prod` 不创建命名空间或初始化管理员。MSE 无客户端鉴权时显式传 `-NoAuth`。
+两个发布脚本都在任一配置发布失败时停止；批量发布不是事务，之前成功的条目不会自动回滚。
+
 | 项 | 值 |
 |---|---|
 | 命名空间 | `survey-dev` / `survey-prod`（ID 与名称相同） |
@@ -145,8 +150,9 @@ SCA 2025 的配置中心不读父级 `username`/`password`，只写一份的话�
 ⚠️ **Sentinel 数据源的分组属性名是 `group-id`，不是 `group`**。写成 `group` 不报错，
 但会静默退回 `DEFAULT_GROUP`，表现是"规则明明发了却没生效"。
 
-⚠️ **限流规则 Data ID 不带 `.json` 后缀**。本地文件名有后缀是标格式，发布时 Data ID 必须是
-`survey-gateway-sentinel-flow`。写成带后缀的会多出一份配置，而网关只读不带后缀那份。
+⚠️ **沿用当前消费者的 Data ID**：网关两份规则是 `survey-gateway-sentinel-flow` /
+`survey-gateway-sentinel-degrade`（不带后缀）；Auth 两份规则是 `survey-sentinel-flow.json` /
+`survey-sentinel-degrade.json`（带后缀）。两个发布脚本均按此发布，不迁移或删除云端已有配置。
 
 ⚠️ **网关的 `gw-flow` 规则会被 Sentinel 转成热点参数规则**，命中时抛的是
 `ParamFlowException` 而不是 `FlowException` —— `SentinelFallbacks` 里两个都得判，

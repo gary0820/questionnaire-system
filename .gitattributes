@@ -1,0 +1,2 @@
+# 发布脚本在 Linux / Git Bash 中执行，Windows 检出也保持 LF。
+*.sh text eol=lf

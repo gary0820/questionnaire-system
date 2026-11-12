@@ -9,6 +9,7 @@
 set -euo pipefail
 
 ENV=${1:?用法: $0 <dev|prod>}
+case "$ENV" in dev|prod) ;; *) echo "环境必须是 dev 或 prod" >&2; exit 1 ;; esac
 DIR="$(cd "$(dirname "$0")" && pwd)/$ENV"
 
 [ -d "$DIR" ] || { echo "没有这个环境的模板目录：$DIR" >&2; exit 1; }
@@ -18,6 +19,10 @@ NACOS_USERNAME=${NACOS_USERNAME:-nacos}
 NACOS_PASSWORD=${NACOS_PASSWORD:?请先设置 NACOS_PASSWORD 环境变量}
 NACOS_GROUP=${NACOS_GROUP:-survey}
 NACOS_NAMESPACE=${NACOS_NAMESPACE:-survey-$ENV}
+if [ "$ENV" = dev ] && { [ "$NACOS_NAMESPACE" != survey-dev ] || [[ "$NACOS_ADDR" != 127.0.0.1:* && "$NACOS_ADDR" != localhost:* ]]; }; then
+  echo "dev 发布仅允许本机地址和 survey-dev 命名空间" >&2
+  exit 1
+fi
 
 TOKEN=$(curl -s -X POST "http://$NACOS_ADDR/nacos/v1/auth/login" \
   -d "username=$NACOS_USERNAME" -d "password=$NACOS_PASSWORD" \
@@ -31,16 +36,18 @@ for f in "$DIR"/*.yaml "$DIR"/*.json; do
   [ -e "$f" ] || continue
   name=$(basename "$f")
   case "$name" in
-    *.json) id=${name%.json}; type=json ;;
+    survey-gateway-sentinel-*.json) id=${name%.json}; type=json ;;
+    *.json) id=$name; type=json ;;
     *)      id=$name;        type=yaml ;;
   esac
-  curl -s -X POST "http://$NACOS_ADDR/nacos/v1/cs/configs" \
+  result=$(curl --fail --silent --show-error -X POST "http://$NACOS_ADDR/nacos/v1/cs/configs" \
     --data-urlencode "dataId=$id" \
     --data-urlencode "group=$NACOS_GROUP" \
     --data-urlencode "tenant=$NACOS_NAMESPACE" \
     --data-urlencode "type=$type" \
     --data-urlencode "content@$f" \
-    --data-urlencode "accessToken=$TOKEN" > /dev/null
+    --data-urlencode "accessToken=$TOKEN")
+  [ "$result" = true ] || { echo "发布失败：$id" >&2; exit 1; }
   echo "  $id ($type)"
 done
 

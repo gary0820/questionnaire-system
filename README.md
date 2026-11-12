@@ -90,6 +90,9 @@ server 只留 Entity / Mapper / Service / Controller。
 
 ## 本地启动（按顺序，缺一步会报错）
 
+Windows 可选用 [本地开发工具](docs/本地开发工具.md) 一键启动。
+原 Compose 命令仍只启动 Redis；新增 MySQL / RabbitMQ / Nacos 需显式启用 `local-infra` profile。
+
 ### 1. MySQL 建库 + 导入脚本
 
 2026-10-22 起数据库**按服务分库**（协作者定稿），`sql/` 下三个脚本各自独立、顺序无所谓：
