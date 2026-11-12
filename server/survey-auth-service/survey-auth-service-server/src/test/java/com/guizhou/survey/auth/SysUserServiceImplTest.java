@@ -312,16 +312,19 @@ class SysUserServiceImplTest {
         SysRole schoolRole = role(3L, 3);
         schoolRole.setRoleKey("school_admin");
         schoolRole.setRoleName("学校管理员");
-        when(rbacService.findRole(3L)).thenReturn(schoolRole);
         SysRole superRole = role(1L, 1);
         superRole.setSuperAdmin(1);
-        when(rbacService.findRole(1L)).thenReturn(superRole);
+        when(rbacService.findRolesByIds(any())).thenReturn(java.util.Map.of(
+                3L, schoolRole,
+                1L, superRole));
 
         var rows = service.listSchoolAccountsForExport();
 
         assertEquals(1, rows.size());
         assertEquals("ab12cd34ef", rows.getFirst().getUsername());
         assertEquals(AdminAccountCredentialService.DEFAULT_PASSWORD, rows.getFirst().getDefaultPassword());
+        verify(rbacService).findRolesByIds(any());
+        verify(rbacService, never()).findRole(any());
     }
 
     @Test

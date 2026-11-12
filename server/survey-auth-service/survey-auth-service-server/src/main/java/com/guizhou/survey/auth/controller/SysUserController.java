@@ -7,6 +7,7 @@ import com.guizhou.survey.auth.api.dto.SysUserBatchDeleteRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPasswordRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
+import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
 import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
@@ -15,9 +16,10 @@ import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.common.feign.SentinelFallbacks;
-import com.guizhou.survey.common.util.CsvUtils;
+import com.guizhou.survey.common.util.ExcelUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,9 +29,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 
@@ -96,27 +95,12 @@ public class SysUserController {
         return Result.ok(sysUserService.batchDelete(dto.getIds()));
     }
 
-    /** 导出学校管理员账号；不含任何管理员密码。 */
+    /** 导出学校管理员账号；文件名为“学校管理员账号.xlsx”。 */
     @GetMapping("/api/user/admin/school-export")
     @RequirePermission(PermissionCodes.USER_DOWNLOAD)
-    public ResponseEntity<byte[]> exportSchoolAccounts() {
-        StringBuilder csv = new StringBuilder("\uFEFF市州,区县,学校,学校机构编码,登录账号,姓名,角色,状态,默认密码,创建时间\r\n");
-        sysUserService.listSchoolAccountsForExport().forEach(row -> csv
-                .append(CsvUtils.cell(row.getCity())).append(',')
-                .append(CsvUtils.cell(row.getCounty())).append(',')
-                .append(CsvUtils.cell(row.getSchool())).append(',')
-                .append(CsvUtils.cell(row.getSchoolCode())).append(',')
-                .append(CsvUtils.cell(row.getUsername())).append(',')
-                .append(CsvUtils.cell(row.getRealName())).append(',')
-                .append(CsvUtils.cell(row.getRoleName())).append(',')
-                .append(CsvUtils.cell(row.getStatus())).append(',')
-                .append(CsvUtils.cell(row.getDefaultPassword())).append(',')
-                .append(CsvUtils.cell(row.getCreateTime())).append("\r\n"));
-        return ResponseEntity.ok()
-                .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=school-accounts.csv")
-                .contentType(new MediaType("text", "csv", java.nio.charset.StandardCharsets.UTF_8))
-                .body(csv.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    public void exportSchoolAccounts(HttpServletResponse response) {
+        ExcelUtils.export(response, "学校管理员账号", SchoolAccountExportRowVO.class,
+                sysUserService.listSchoolAccountsForExport());
     }
 
     /**

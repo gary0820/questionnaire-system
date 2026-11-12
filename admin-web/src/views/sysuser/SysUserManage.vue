@@ -186,7 +186,6 @@ import {
   syncSchoolOrganizations as syncSchoolOrganizationsApi, schoolAccountExportUrl
 } from '@/api/sysUser'
 import { protectedDownload } from '@/utils/protectedDownload'
-import { fileTimestamp } from '@/utils/download'
 import { listEnabledRoles } from '@/api/rbac'
 import { normalizeOrgSelection } from '@/utils/orgSelection.mjs'
 
@@ -510,7 +509,7 @@ export default {
     async exportSchoolAccounts () {
       try {
         await protectedDownload(schoolAccountExportUrl,
-          '学校账号-' + fileTimestamp() + '.csv')
+          '学校管理员账号.xlsx')
       } catch (error) {
         if (error instanceof Error) this.$message.error(error.message)
       }

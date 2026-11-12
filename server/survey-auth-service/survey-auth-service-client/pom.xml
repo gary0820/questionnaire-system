@@ -54,6 +54,13 @@
       <artifactId>jackson-databind</artifactId>
       <scope>provided</scope>
     </dependency>
+    <!-- 导出行用 @ExcelProperty 声明表头；scope=provided 避免把 EasyExcel
+         传递给所有依赖 auth 契约的服务，实际运行由 auth server 提供。 -->
+    <dependency>
+      <groupId>com.alibaba</groupId>
+      <artifactId>easyexcel</artifactId>
+      <scope>provided</scope>
+    </dependency>
 
     <dependency>
       <groupId>org.projectlombok</groupId>
