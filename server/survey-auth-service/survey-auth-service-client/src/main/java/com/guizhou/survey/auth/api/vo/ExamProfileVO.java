@@ -34,12 +34,12 @@ public class ExamProfileVO {
     @Schema(description = "姓名")
     private String realName;
 
-    /** 角色机器码，取登录时的会话快照 —— 后台改了角色也不该让本次会话漂移 */
-    @Schema(description = "角色机器码（取登录时的会话快照，后台改角色不影响本次会话）")
+    /** 角色机器码，优先取登录快照；角色写操作会让快照失效并回源最新角色。 */
+    @Schema(description = "角色机器码（优先取登录快照，角色变更后回源最新值）")
     private String roleCode;
 
-    /** 角色中文名，现查库；角色被停用/删除时为 null，前端降级只显示 code */
-    @Schema(description = "角色中文名；角色被停用/删除时为 null，前端降级显示 code")
+    /** 角色中文名，优先取登录快照；角色被停用/删除时接口直接拒绝。 */
+    @Schema(description = "角色中文名（优先取登录快照，角色停用/删除时接口拒绝）")
     private String roleName;
 
     /**

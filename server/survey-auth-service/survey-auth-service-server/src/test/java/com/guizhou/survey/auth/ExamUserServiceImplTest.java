@@ -11,6 +11,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
+import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
 import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
@@ -153,7 +154,7 @@ class ExamUserServiceImplTest {
     void myQuestionnaires_onlyReturnsPublishedQuestionnaires() {
         UserContext.set(LoginUser.builder().userId(7L).role(Roles.EXAMINEE).build());
         ExamUser person = new ExamUser();
-        person.setId(7L); person.setRoleId(1);
+        person.setId(7L); person.setRoleId(1); person.setStatus(1);
         when(examUserMapper.selectById(7L)).thenReturn(person);
         ExamRole role = new ExamRole();
         role.setId(1); role.setCode("student_primary"); role.setName("小学学生"); role.setStatus(1);
@@ -181,6 +182,7 @@ class ExamUserServiceImplTest {
         ExamUser person = new ExamUser();
         person.setId(7L);
         person.setRoleId(1);
+        person.setStatus(1);
         when(examUserMapper.selectById(7L)).thenReturn(person);
         when(examRoleMapper.selectById(1)).thenReturn(role(1, "student_primary", "小学学生"));
         ExamRoleQuestionnaireVO.Item cached = new ExamRoleQuestionnaireVO.Item(
@@ -195,10 +197,62 @@ class ExamUserServiceImplTest {
     }
 
     @Test
+    void myQuestionnaires_snapshotHitSkipsExamUserAndRoleQueries() {
+        UserContext.set(LoginUser.builder().userId(7L).username("stu01").role(Roles.EXAMINEE).build());
+        when(loginSnapshotCache.get("stu01")).thenReturn(new LoginSnapshotCache.Snapshot(
+                "stu01", 7L, "$2a$08$hash", 1, 1, "student_primary", "小学学生",
+                "张三", "测试小学", "三年级"));
+        ExamRoleQuestionnaireVO.Item cached = new ExamRoleQuestionnaireVO.Item(
+                1, 1, "student_primary", "小学学生", "小学学生问卷");
+        when(questionnaireSelectionCache.get(1)).thenReturn(List.of(cached));
+
+        List<ExamRoleQuestionnaireVO.Item> rows = service.listMyQuestionnaires();
+
+        assertEquals(List.of(cached), rows);
+        verify(examUserMapper, never()).selectById(anyLong());
+        verify(examRoleMapper, never()).selectById(any());
+    }
+
+    @Test
+    void selectQuestionnaire_snapshotHitSkipsExamUserAndRoleQueries() {
+        UserContext.set(LoginUser.builder().userId(7L).username("stu01").role(Roles.EXAMINEE).build());
+        when(loginSnapshotCache.get("stu01")).thenReturn(new LoginSnapshotCache.Snapshot(
+                "stu01", 7L, "$2a$08$hash", 1, 1, "student_primary", "小学学生",
+                "张三", "测试小学", "三年级"));
+        ExamRoleQuestionnaireVO.Item cached = new ExamRoleQuestionnaireVO.Item(
+                1, 1, "student_primary", "小学学生", "小学学生问卷");
+        when(questionnaireSelectionCache.get(1)).thenReturn(List.of(cached));
+        when(redis.opsForValue()).thenReturn(valueOperations);
+
+        assertEquals(1, service.selectQuestionnaire("token", 1));
+
+        verify(examUserMapper, never()).selectById(anyLong());
+        verify(examRoleMapper, never()).selectById(any());
+    }
+
+    @Test
+    void profile_snapshotHitSkipsExamUserAndRoleQueries() {
+        UserContext.set(LoginUser.builder()
+                .userId(7L).username("stu01").role(Roles.EXAMINEE).questionnaireId(1).build());
+        when(loginSnapshotCache.get("stu01")).thenReturn(new LoginSnapshotCache.Snapshot(
+                "stu01", 7L, "$2a$08$hash", 1, 1, "student_primary", "小学学生",
+                "张三", "测试小学", "三年级"));
+
+        ExamProfileVO profile = service.profile();
+
+        assertEquals(7L, profile.getUserId());
+        assertEquals("张三", profile.getRealName());
+        assertEquals("student_primary", profile.getRoleCode());
+        assertEquals(1, profile.getQuestionnaireId());
+        verify(examUserMapper, never()).selectById(anyLong());
+        verify(examRoleMapper, never()).selectById(any());
+    }
+
+    @Test
     void myQuestionnaires_failClosedWhenQuestionServiceUnavailable() {
         UserContext.set(LoginUser.builder().userId(7L).role(Roles.EXAMINEE).build());
         ExamUser person = new ExamUser();
-        person.setId(7L); person.setRoleId(1);
+        person.setId(7L); person.setRoleId(1); person.setStatus(1);
         when(examUserMapper.selectById(7L)).thenReturn(person);
         ExamRole role = new ExamRole();
         role.setId(1); role.setCode("student_primary"); role.setName("小学学生"); role.setStatus(1);
@@ -216,7 +270,7 @@ class ExamUserServiceImplTest {
     void selectQuestionnaire_rejectsDraftEvenWhenRoleMappingExists() {
         UserContext.set(LoginUser.builder().userId(7L).role(Roles.EXAMINEE).build());
         ExamUser person = new ExamUser();
-        person.setId(7L); person.setRoleId(1);
+        person.setId(7L); person.setRoleId(1); person.setStatus(1);
         when(examUserMapper.selectById(7L)).thenReturn(person);
         ExamRole role = new ExamRole();
         role.setId(1); role.setCode("student_primary"); role.setName("小学学生"); role.setStatus(1);

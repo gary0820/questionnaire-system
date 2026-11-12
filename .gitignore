@@ -17,6 +17,12 @@ logs/
 hs_err_pid*
 replay_pid*
 
+# ---------- 本地工具与生成物 ----------
+.tmp/
+output/
+.codex-presentation-build/
+.playwright-cli/
+
 # ---------- 端到端测试输出 ----------
 # 每次跑都会重写，提交进来只是噪声；要留档的话自己另存，别提交
 **/e2e/result.txt

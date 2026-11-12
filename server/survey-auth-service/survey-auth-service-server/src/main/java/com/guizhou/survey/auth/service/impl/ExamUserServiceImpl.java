@@ -190,29 +190,14 @@ public class ExamUserServiceImpl implements ExamUserService {
     // 登录后的「选择问卷」
     //
     // 流程：登录页只填账号密码 → 登录 → 进「选择问卷」页 → 这一页查可答的卷。
-    // 「可答的卷」= exam_role_questionnaire 里我这个角色挂了哪些（auth 自己的表），
-    // 角色先查一次，映射表按问卷 id 单表读取；问卷名由 question 服务补齐。
+    // 账号与角色优先取登录快照；角色问卷清单再查 Redis，未命中才回源 auth 表，
+    // 问卷名和发布状态由 question 服务补齐。
     // ------------------------------------------------------------------
 
     @Override
     public List<ExamRoleQuestionnaireVO.Item> listMyQuestionnaires() {
-        LoginUser current = requireExaminee();
-
-        // 角色 id 从会话里取 —— 登录那一刻定下的身份，不该由前端传。
-        // 前端传角色 id 的话，改一下参数就能看到别的角色挂了哪些卷。
-        ExamUser person = examUserMapper.selectById(current.getUserId());
-        if (person == null) {
-            throw new BizException(ResultCode.UNAUTHORIZED, "登录已失效，请重新登录");
-        }
-
-        // 角色被停用 / 被删：不给清单，让前端回登录页重新走一遍。
-        // 继续给清单的话，用户会选到一套卷然后在交卷时被拒，体验更差。
-        ExamRole role = findEnabledRole(person.getRoleId());
-        if (role == null) {
-            throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
-        }
-
-        return publishedQuestionnaires(role);
+        // 快照命中时完全不走 exam_user / exam_role；角色和名单写操作会同步刷新或清空快照。
+        return publishedQuestionnaires(currentExamIdentity().role());
     }
 
     /**
@@ -267,15 +252,7 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.BIZ_ERROR, "请选择问卷");
         }
 
-        ExamUser person = examUserMapper.selectById(current.getUserId());
-        if (person == null) {
-            throw new BizException(ResultCode.UNAUTHORIZED, "登录已失效，请重新登录");
-        }
-
-        ExamRole role = findEnabledRole(person.getRoleId());
-        if (role == null) {
-            throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
-        }
+        ExamRole role = currentExamIdentity().role();
 
         // ★ 唯一的身份闸：这套卷在不在你这个角色的清单里。
         //   没有它，改一下请求里的 questionnaireId 就能用学生账号把教师卷答掉，
@@ -472,37 +449,64 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     @Override
     public ExamProfileVO profile() {
-        LoginUser current = UserContext.require();
-
-        // ⚠️ 这个判断一个字都不能省 —— 理由不是「两表会重号」，而是端隔离：
-        // 答卷端和后台共用同一套 JWT + 同一个网关，只靠 token 里的 role 区分身份。
-        // 管理员（或任何非答卷 token）打这个接口，不该拿到学生档案。
-        if (!Roles.EXAMINEE.equals(current.getRole())) {
-            throw new BizException(ResultCode.FORBIDDEN, "当前登录不是答卷账号");
-        }
-
-        ExamUser person = examUserMapper.selectById(current.getUserId());
-
-        // 会话还在、名单里的人却被删了或停用了：按登录失效处理。
-        // 这里刻意不返回空档案 —— 前端拿到空壳会以为还登录着，
-        // 然后卡在一张没有题目的页面上，比直接踢回登录页难查得多。
-        if (person == null || !STATUS_ENABLED.equals(person.getStatus())) {
-            throw new BizException(ResultCode.UNAUTHORIZED, "登录已失效，请重新登录");
-        }
+        LoginUser current = requireExaminee();
+        ExamIdentity identity = currentExamIdentity();
 
         // 问卷名在 question 服务的库里，auth 拿不到，先给 null（前端降级显示「问卷 #id」）。
         // 会话本身是有效的，不该因为显示不出一个标题就把人踢回登录页。
         String questionnaireName = null;
 
-        ExamRole role = findEnabledRole(person.getRoleId());
-
-        return new ExamProfileVO(person.getId(), person.getUsername(), person.getRealName(),
-                // roleCode 用会话快照：它是登录那一刻定下的身份，不该因后台改角色而漂移
-                current.getRoleCode(),
-                role == null ? null : role.getName(),
+        return new ExamProfileVO(identity.id(), identity.username(), identity.realName(),
+                identity.role().getCode(), identity.role().getName(),
                 current.getQuestionnaireId(),
                 questionnaireName,
-                person.getSchoolName(), person.getGrade());
+                identity.schoolName(), identity.grade());
+    }
+
+    /**
+     * 取当前答卷身份。登录快照命中时只读 Redis，避免选卷页和 me 接口在开考高峰逐请求打库。
+     * 快照不完整或 Redis 不可用时回源数据库并回填；快照完整但 miss 则按账号不存在处理。
+     */
+    private ExamIdentity currentExamIdentity() {
+        LoginUser current = requireExaminee();
+        LoginSnapshotCache.Snapshot snapshot = loginSnapshotCache.get(current.getUsername());
+        if (snapshot != null) {
+            if (!Objects.equals(current.getUserId(), snapshot.getId())) {
+                throw new BizException(ResultCode.UNAUTHORIZED, "登录已失效，请重新登录");
+            }
+            requireEnabled(snapshot.getStatus());
+            if (snapshot.getRoleId() == null || !StringUtils.hasText(snapshot.getRoleCode())) {
+                throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
+            }
+            ExamRole role = new ExamRole();
+            role.setId(snapshot.getRoleId());
+            role.setCode(snapshot.getRoleCode());
+            role.setName(snapshot.getRoleName());
+            role.setStatus(STATUS_ENABLED);
+            return new ExamIdentity(snapshot.getId(), snapshot.getUsername(), snapshot.getRealName(),
+                    snapshot.getSchoolName(), snapshot.getGrade(), role);
+        }
+
+        if (loginSnapshotCache.isComplete()) {
+            throw new BizException(ResultCode.UNAUTHORIZED, "登录已失效，请重新登录");
+        }
+
+        ExamUser person = examUserMapper.selectById(current.getUserId());
+        if (person == null) {
+            throw new BizException(ResultCode.UNAUTHORIZED, "登录已失效，请重新登录");
+        }
+        requireEnabled(person.getStatus());
+        ExamRole role = findEnabledRole(person.getRoleId());
+        if (role == null) {
+            throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
+        }
+        loginSnapshotCache.put(snapshotOf(person, role, person.getPassword()));
+        return new ExamIdentity(person.getId(), person.getUsername(), person.getRealName(),
+                person.getSchoolName(), person.getGrade(), role);
+    }
+
+    private record ExamIdentity(Long id, String username, String realName, String schoolName,
+                                String grade, ExamRole role) {
     }
 
     // ------------------------------------------------------------------
