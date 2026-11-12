@@ -108,8 +108,9 @@ CREATE TABLE sys_account_allocation (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='后台账号分配与凭据下载审计，不是角色授权表';
 
 -- ------------------------------------------------------------
--- 初始数据：系统唯一的后台管理员
---   用户名：admin    密码：admin123（BCrypt strength=10）
+-- 初始数据：后台管理员
+--   超级管理员：admin / admin123（BCrypt strength=10）
+--   普通管理员：6103634496 / 242200211999（BCrypt strength=10）
 --   权限：全权，登录后即可查看全部数据
 -- 注意：BCrypt 每次加密结果都不同（内含随机盐），
 --       这里写死的哈希无法通过"重新生成再比对"来校验，只能靠登录验证。
@@ -147,6 +148,21 @@ VALUES
   (2, 'readonly', '只读查看员', 10, 4, 0, 1),
   (3, 'school_admin', '学校管理员', 20, 3, 0, 1),
   (998254657925762958, 'normal_admin', '普通管理员', 10, 1, 0, 1);
+
+-- 普通管理员种子账号：10 位数字账号，密码 242200211999 以 BCrypt strength=10 入库。
+-- WHERE NOT EXISTS 保证重复执行初始化脚本时不会覆盖已修改的密码。
+INSERT INTO sys_user
+  (id, username, real_name, password, role, role_id, status, must_change_password)
+SELECT
+  2,
+  '6103634496',
+  '普通管理员',
+  '$2a$10$yqdHnGsT1kAv487FrqY.AeeYNZvA34iC8NmJWApT2NeYd2wC3VedG',
+  'admin',
+  998254657925762958,
+  1,
+  0
+WHERE NOT EXISTS (SELECT 1 FROM sys_user WHERE username = '6103634496');
 
 UPDATE sys_user SET role_id = CASE WHEN role = 'admin' THEN 1 ELSE 2 END WHERE role_id IS NULL;
 ALTER TABLE sys_user MODIFY COLUMN role_id BIGINT UNSIGNED NOT NULL COMMENT 'sys_role.id；动态权限唯一来源';
@@ -461,7 +477,7 @@ JOIN exam_role r ON r.code = x.role_code
 WHERE NOT EXISTS (SELECT 1 FROM exam_user u WHERE u.username = x.username);
 
 -- ------------------------------------------------------------
--- 自查：后台账号（预期只有 admin 一个）
+-- 自查：后台账号（预期包含超级管理员 admin 与普通管理员 6103634496）
 SELECT id, username, real_name, role, status
 FROM sys_user
 ORDER BY id;

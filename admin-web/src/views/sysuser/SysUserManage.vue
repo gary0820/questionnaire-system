@@ -186,7 +186,6 @@ import {
   syncSchoolOrganizations as syncSchoolOrganizationsApi, schoolAccountExportUrl
 } from '@/api/sysUser'
 import { protectedDownload } from '@/utils/protectedDownload'
-import { fileTimestamp } from '@/utils/download'
 import { listEnabledRoles } from '@/api/rbac'
 import { normalizeOrgSelection } from '@/utils/orgSelection.mjs'
 
@@ -470,7 +469,8 @@ export default {
     },
 
     canSelectAccount (row) {
-      return row.roleKey !== 'super_admin'
+      // 超级管理员和初始化脚本内置的默认普通管理员都不允许批量操作。
+      return row.roleKey !== 'super_admin' && row.username !== '6103634496'
     },
 
     async syncSchoolOrganizations () {
@@ -510,7 +510,7 @@ export default {
     async exportSchoolAccounts () {
       try {
         await protectedDownload(schoolAccountExportUrl,
-          '学校账号-' + fileTimestamp() + '.csv')
+          '学校管理员账号.xlsx')
       } catch (error) {
         if (error instanceof Error) this.$message.error(error.message)
       }

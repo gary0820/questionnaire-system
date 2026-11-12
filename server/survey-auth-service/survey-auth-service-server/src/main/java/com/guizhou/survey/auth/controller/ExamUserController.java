@@ -15,7 +15,7 @@ import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
-import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
+import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.service.ExamUserService;
@@ -282,29 +282,30 @@ public class ExamUserController {
     }
 
     /**
-     * 把名单同步成 Redis 里的登录快照，加速开考时的登录。
+     * 提交登录快照全量同步任务，立即返回 taskId。
      *
-     * <p><b>按批推进</b>：前端从 afterId 为空开始循环，用返回的 nextAfterId 继续，
-     * 直到 done=true。几十万行不放在一次请求里 —— 那会撞上网关读超时，也看不到进度。
-     *
-     * <p>第一批传 {@code reset=true} 先整份清空：名单里删掉的人若留在快照里，还能凭它登录。
+     * <p>实际扫描和 Redis 写入在后台线程执行，前端轮询任务状态接口获取进度。
+     * 重复点击不会重复清空快照；已有任务运行时直接返回当前任务。
      */
-    @Operation(summary = "同步登录快照到 Redis",
-            description = "按批推进：第一批 reset=true 清空重建，之后带上一批返回的 nextAfterId 继续，直到 done=true")
+    @Operation(summary = "提交登录快照同步任务",
+            description = "异步执行：立即返回 taskId，后台分批同步，通过任务状态接口查询进度")
     @SentinelResource(value = "userSyncLoginSnapshot", blockHandler = "blockSyncLoginSnapshot")
     @PostMapping("/api/user/sync-login-snapshot")
     @RequirePermission(PermissionCodes.ROSTER_SYNC)
-    public Result<LoginSyncBatchVO> syncLoginSnapshot(
-            @RequestParam(value = "afterId", required = false) Long afterId,
-            @RequestParam(value = "limit", required = false) Integer limit,
-            @RequestParam(value = "reset", required = false, defaultValue = "false") boolean reset) {
-        return Result.ok(examUserService.syncLoginSnapshot(afterId, limit, reset));
+    public Result<LoginSyncTaskVO> startLoginSnapshotSync() {
+        return Result.ok(examUserService.startLoginSnapshotSync());
+    }
+
+    @Operation(summary = "查询登录快照同步任务", description = "按 taskId 查询后台同步进度与最终结果")
+    @GetMapping("/api/user/sync-login-snapshot/{taskId}")
+    @RequirePermission(PermissionCodes.ROSTER_SYNC)
+    public Result<LoginSyncTaskVO> getLoginSnapshotSyncTask(@PathVariable("taskId") String taskId) {
+        return Result.ok(examUserService.getLoginSnapshotSyncTask(taskId));
     }
 
     // ----- 管理员端的 Sentinel 降级处理 -----
 
-    private Result<LoginSyncBatchVO> blockSyncLoginSnapshot(
-            Long afterId, Integer limit, boolean reset, BlockException ex) {
+    private Result<LoginSyncTaskVO> blockSyncLoginSnapshot(BlockException ex) {
         return SentinelFallbacks.translate(ex);
     }
 

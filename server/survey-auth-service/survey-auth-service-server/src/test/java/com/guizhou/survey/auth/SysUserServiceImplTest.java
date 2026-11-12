@@ -291,6 +291,21 @@ class SysUserServiceImplTest {
     }
 
     @Test
+    void batchDeleteRejectsDefaultNormalAdmin() {
+        SysUser defaultNormalAdmin = new SysUser();
+        defaultNormalAdmin.setId(2L);
+        defaultNormalAdmin.setUsername("6103634496");
+        defaultNormalAdmin.setRoleId(998254657925762958L);
+        when(sysUserMapper.selectList(any())).thenReturn(java.util.List.of(defaultNormalAdmin));
+
+        BizException exception = assertThrows(BizException.class,
+                () -> service.batchDelete(java.util.List.of(2L)));
+
+        assertTrue(exception.getMessage().contains("默认普通管理员"));
+        verify(sysUserMapper, never()).deleteBatchIds(any());
+    }
+
+    @Test
     void schoolAccountExportExcludesSuperAdministrator() {
         SysOrg province = organization(1L, null, "province", "贵州省");
         SysOrg city = organization(2L, 1L, "city", "贵阳市");
@@ -312,16 +327,19 @@ class SysUserServiceImplTest {
         SysRole schoolRole = role(3L, 3);
         schoolRole.setRoleKey("school_admin");
         schoolRole.setRoleName("学校管理员");
-        when(rbacService.findRole(3L)).thenReturn(schoolRole);
         SysRole superRole = role(1L, 1);
         superRole.setSuperAdmin(1);
-        when(rbacService.findRole(1L)).thenReturn(superRole);
+        when(rbacService.findRolesByIds(any())).thenReturn(java.util.Map.of(
+                3L, schoolRole,
+                1L, superRole));
 
         var rows = service.listSchoolAccountsForExport();
 
         assertEquals(1, rows.size());
         assertEquals("ab12cd34ef", rows.getFirst().getUsername());
         assertEquals(AdminAccountCredentialService.DEFAULT_PASSWORD, rows.getFirst().getDefaultPassword());
+        verify(rbacService).findRolesByIds(any());
+        verify(rbacService, never()).findRole(any());
     }
 
     @Test

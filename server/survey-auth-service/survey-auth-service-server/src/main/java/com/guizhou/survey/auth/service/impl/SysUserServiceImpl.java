@@ -39,7 +39,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.util.StringUtils;
 
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -61,6 +60,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class SysUserServiceImpl implements SysUserService {
+
+    /** 初始化脚本内置的普通管理员账号，允许重置密码，但不允许删除。 */
+    private static final String DEFAULT_NORMAL_ADMIN_USERNAME = "6103634496";
 
     /** sys_user.status：1 启用 */
     private static final Integer STATUS_ENABLED = 1;
@@ -266,6 +268,11 @@ public class SysUserServiceImpl implements SysUserService {
         if (users.size() != uniqueIds.size()) {
             throw new BizException(ResultCode.BIZ_ERROR, "包含不存在或已变化的账号，请刷新后重试");
         }
+        boolean containsDefaultNormalAdmin = users.stream()
+                .anyMatch(user -> DEFAULT_NORMAL_ADMIN_USERNAME.equals(user.getUsername()));
+        if (containsDefaultNormalAdmin) {
+            throw new BizException(ResultCode.FORBIDDEN, "默认普通管理员账号不能被删除");
+        }
         Set<Long> roleIds = users.stream().map(SysUser::getRoleId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         for (Long roleId : roleIds) {
@@ -286,25 +293,39 @@ public class SysUserServiceImpl implements SysUserService {
         List<SysOrg> organizations = orgCatalog.listAll();
         Map<Long, SysOrg> byId = organizations.stream()
                 .collect(Collectors.toMap(SysOrg::getId, org -> org));
-        return sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
-                        .orderByAsc(SysUser::getOrgId).orderByAsc(SysUser::getUsername))
-                .stream()
-                .filter(user -> user.getOrgId() != null)
-                .filter(user -> {
-                    SysOrg org = byId.get(user.getOrgId());
-                    return org != null && "school".equals(org.getType());
-                })
-                .filter(user -> {
-                    SysRole role = rbacService.findRole(user.getRoleId());
-                    return role != null
-                            && !Integer.valueOf(1).equals(role.getSuperAdmin())
-                            && RoleOrgPolicy.SCHOOL_ADMIN_ROLE_KEY.equals(role.getRoleKey());
-                })
-                .map(user -> toSchoolExportRow(user, byId))
-                .toList();
+        List<SysUser> users = sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                // 只取导出需要的列；避免把 BCrypt 密码等无关字段搬进导出链路。
+                .select(SysUser::getId, SysUser::getOrgId, SysUser::getRoleId,
+                        SysUser::getUsername)
+                .orderByAsc(SysUser::getOrgId).orderByAsc(SysUser::getUsername));
+
+        // 角色只有几行，一次批量取全。此前在 filter 和 map 中各调一次 findRole，
+        // 7000+ 学校账号会放大成一万多次 selectById，这是导出超时的直接原因。
+        Map<Long, SysRole> rolesById = rbacService.findRolesByIds(users.stream()
+                .map(SysUser::getRoleId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+
+        List<SchoolAccountExportRowVO> rows = new ArrayList<>();
+        for (SysUser user : users) {
+            SysOrg org = user.getOrgId() == null ? null : byId.get(user.getOrgId());
+            if (org == null || !"school".equals(org.getType())) {
+                continue;
+            }
+            SysRole role = rolesById.get(user.getRoleId());
+            if (role == null
+                    || Integer.valueOf(1).equals(role.getSuperAdmin())
+                    || !RoleOrgPolicy.SCHOOL_ADMIN_ROLE_KEY.equals(role.getRoleKey())) {
+                continue;
+            }
+            rows.add(toSchoolExportRow(user, byId));
+        }
+        log.info("[学校账号导出] 账号 {} 行，角色 {} 个，命中学校账号 {} 行",
+                users.size(), rolesById.size(), rows.size());
+        return rows;
     }
 
-    private SchoolAccountExportRowVO toSchoolExportRow(SysUser user, java.util.Map<Long, SysOrg> byId) {
+    private SchoolAccountExportRowVO toSchoolExportRow(SysUser user, Map<Long, SysOrg> byId) {
         SysOrg school = byId.get(user.getOrgId());
         String city = null;
         String county = null;
@@ -317,14 +338,8 @@ public class SysUserServiceImpl implements SysUserService {
             }
             current = byId.get(current.getParentId());
         }
-        SysRole role = rbacService.findRole(user.getRoleId());
-        String createTime = user.getCreateTime() == null ? ""
-                : user.getCreateTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
         return new SchoolAccountExportRowVO(city, county, school == null ? "" : school.getName(),
-                school == null ? "" : school.getCode(), user.getUsername(), user.getRealName(),
-                role == null ? "" : role.getRoleName(),
-                Integer.valueOf(STATUS_ENABLED).equals(user.getStatus()) ? "启用" : "停用",
-                AdminAccountCredentialService.DEFAULT_PASSWORD, createTime);
+                user.getUsername(), AdminAccountCredentialService.DEFAULT_PASSWORD);
     }
 
     /** 停用账号也仍占用机构；编辑时排除当前账号，不误报自身绑定。 */

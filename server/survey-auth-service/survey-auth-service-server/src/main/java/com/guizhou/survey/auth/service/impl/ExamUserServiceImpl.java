@@ -16,7 +16,7 @@ import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
-import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
+import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
@@ -33,6 +33,7 @@ import com.guizhou.survey.auth.support.AdminOnly;
 import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
 import com.guizhou.survey.auth.support.ExamineePasswordEncoder;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
+import com.guizhou.survey.auth.support.LoginSnapshotSyncManager;
 import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.support.RegionCountsCache;
 import com.guizhou.survey.auth.support.SessionRevoker;
@@ -149,12 +150,6 @@ public class ExamUserServiceImpl implements ExamUserService {
     /** 没传 / 传了非法值时的默认每页条数，与前端 ProTable 的默认值一致 */
     private static final int DEFAULT_PAGE_SIZE = 20;
 
-    /** 登录快照同步的默认批量：5000 行一批，前端循环调用，单批耗时控制在秒级 */
-    private static final int DEFAULT_SYNC_BATCH_SIZE = 5000;
-
-    /** 单批上限，防止前端传个巨大值把一次请求拖成几十秒 */
-    private static final int MAX_SYNC_BATCH_SIZE = 20_000;
-
     private final ExamUserMapper examUserMapper;
     private final ExamRoleMapper examRoleMapper;
     private final ExamRoleQuestionnaireMapper roleQuizMapper;
@@ -164,6 +159,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     private final SessionRevoker sessionRevoker;
     private final RegionCountCache regionCountCache;
     private final LoginSnapshotCache loginSnapshotCache;
+    private final LoginSnapshotSyncManager loginSnapshotSyncManager;
     private final ExamQuestionnaireSelectionCache questionnaireSelectionCache;
     private final UserBriefCache userBriefCache;
     /** 按整批 id 的地区分布统计缓存：键是「代次号 + 集合指纹」，见 {@link RegionCountsCache} */
@@ -1073,55 +1069,21 @@ public class ExamUserServiceImpl implements ExamUserService {
     }
 
     @Override
-    public LoginSyncBatchVO syncLoginSnapshot(Long afterId, Integer limit, Boolean reset) {
+    public LoginSyncTaskVO startLoginSnapshotSync() {
         PermissionChecker.require(PermissionCodes.ROSTER_SYNC);
         if (!hasUnrestrictedDataScope(UserContext.require())) {
             throw new BizException(ResultCode.FORBIDDEN, "仅全部机构范围可以重建登录快照");
         }
+        return loginSnapshotSyncManager.start();
+    }
 
-        int batchSize = (limit == null || limit <= 0) ? DEFAULT_SYNC_BATCH_SIZE : Math.min(limit, MAX_SYNC_BATCH_SIZE);
-        if (Boolean.TRUE.equals(reset)) {
-            // 第一批先整份清空：名单里删掉的人若留在快照里，还能凭它登录
-            loginSnapshotCache.clear();
+    @Override
+    public LoginSyncTaskVO getLoginSnapshotSyncTask(String taskId) {
+        PermissionChecker.require(PermissionCodes.ROSTER_SYNC);
+        if (!hasUnrestrictedDataScope(UserContext.require())) {
+            throw new BizException(ResultCode.FORBIDDEN, "仅全部机构范围可以查看登录快照同步任务");
         }
-
-        // 键集分页而不是 offset：几十万行时 offset 会越翻越慢（MySQL 要丢掉前面所有行）
-        List<ExamUser> batch = examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
-                .gt(ExamUser::getId, afterId == null ? 0L : afterId)
-                .orderByAsc(ExamUser::getId)
-                .last("LIMIT " + batchSize));
-
-        // 角色字典只有几行，一次查全，省掉每行一次 selectById
-        Map<Integer, ExamRole> roles = examRoleMapper.selectList(null).stream()
-                .collect(Collectors.toMap(ExamRole::getId, role -> role, (first, second) -> first));
-
-        List<LoginSnapshotCache.Snapshot> snapshots = new ArrayList<>(batch.size());
-        for (ExamUser user : batch) {
-            ExamRole role = roles.get(user.getRoleId());
-            // 角色停用 / 不存在的人也要进快照，只是 roleCode 留空（登录时判 403）。
-            // 早先这里是 continue 跳过，结果这些人在快照里"不存在"，加了完整标记后
-            // 会被当成账号不存在（401）—— 语义错位，而且当事人只会看到"密码错误"。
-            boolean roleUsable = role != null && STATUS_ENABLED.equals(role.getStatus());
-            snapshots.add(snapshotOf(user, roleUsable ? role : null, user.getPassword()));
-        }
-
-        int cached = loginSnapshotCache.writeBatch(snapshots);
-        boolean done = batch.size() < batchSize;
-        Long nextAfterId = (done || batch.isEmpty()) ? null : batch.get(batch.size() - 1).getId();
-        Boolean trusted = null;
-        if (done) {
-            // 最后一批才算"全量跑完"：中途置标记会把只同步了一半的名单当成完整名单，
-            // 剩下那一半考生登录时会被判成不存在 —— 那才是这套机制最危险的误用方式
-            trusted = cached == snapshots.size() && loginSnapshotCache.markComplete();
-            if (Boolean.FALSE.equals(trusted)) {
-                // markComplete 内部会被脏标记拦下；这里补上"本批就没写满"的情况
-                log.warn("[登录快照同步] 本批写入 {} / {} 条，快照不可信 —— 需重新全量同步", cached, snapshots.size());
-            }
-        }
-
-        log.info("[登录快照同步] 本批 {} 行 → 写入 {} 条，游标={}，完成={}，可信={}",
-                batch.size(), cached, nextAfterId, done, trusted);
-        return new LoginSyncBatchVO(batch.size(), cached, nextAfterId, done, trusted);
+        return loginSnapshotSyncManager.get(taskId);
     }
 
     /**

@@ -13,7 +13,8 @@ import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
-import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
+import com.guizhou.survey.auth.api.vo.LoginSyncTaskStatus;
+import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
@@ -32,6 +33,7 @@ import java.util.Map;
 import java.util.Arrays;
 import java.util.HashMap;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
+import com.guizhou.survey.auth.support.LoginSnapshotSyncManager;
 import com.guizhou.survey.auth.support.UserBriefCache;
 import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.support.SessionRevoker;
@@ -109,6 +111,8 @@ class ExamUserServiceImplTest {
     private RegionCountCache regionCountCache;
     @Mock
     private LoginSnapshotCache loginSnapshotCache;
+    @Mock
+    private LoginSnapshotSyncManager loginSnapshotSyncManager;
     @Mock
     private ExamQuestionnaireSelectionCache questionnaireSelectionCache;
     @Mock
@@ -494,8 +498,9 @@ class ExamUserServiceImplTest {
     void globalSnapshotSyncRejectsSchoolAdmin() {
         loginAsSchoolAdmin(com.guizhou.survey.common.auth.PermissionCodes.ROSTER_SYNC);
 
-        assertThrows(BizException.class, () -> service.syncLoginSnapshot(null, 100, false));
+        assertThrows(BizException.class, () -> service.startLoginSnapshotSync());
         verify(examUserMapper, never()).selectList(any());
+        verify(loginSnapshotSyncManager, never()).start();
     }
 
     @Test
@@ -925,33 +930,17 @@ class ExamUserServiceImplTest {
     }
 
     @Test
-    void syncLoginSnapshot_满批时返回下一批游标() {
-        when(examUserMapper.selectList(any())).thenReturn(List.of(user(11L, "a01", 1), user(22L, "a02", 1)));
-        when(examRoleMapper.selectList(any())).thenReturn(List.of(role(1, "student_primary", "小学生")));
-        when(loginSnapshotCache.writeBatch(any())).thenReturn(2);
+    void startLoginSnapshotSync_delegatesToAsyncManager() {
+        LoginSyncTaskVO task = new LoginSyncTaskVO();
+        task.setTaskId("task-1");
+        task.setStatus(LoginSyncTaskStatus.PENDING);
+        when(loginSnapshotSyncManager.start()).thenReturn(task);
 
-        LoginSyncBatchVO vo = service.syncLoginSnapshot(null, 2, true);
+        LoginSyncTaskVO result = service.startLoginSnapshotSync();
 
-        assertEquals(2, vo.getScanned());
-        assertEquals(2, vo.getCached());
-        assertEquals(22L, vo.getNextAfterId());
-        assertTrue(!vo.getDone());
-        // 第一批带 reset=true 要先整份清空，避免名单里删掉的人留在快照里
-        verify(loginSnapshotCache).clear();
-    }
-
-    @Test
-    void syncLoginSnapshot_不足一批即结束() {
-        when(examUserMapper.selectList(any())).thenReturn(List.of(user(11L, "a01", 1)));
-        when(examRoleMapper.selectList(any())).thenReturn(List.of(role(1, "student_primary", "小学生")));
-        when(loginSnapshotCache.writeBatch(any())).thenReturn(1);
-
-        LoginSyncBatchVO vo = service.syncLoginSnapshot(null, 5000, false);
-
-        assertEquals(1, vo.getScanned());
-        assertTrue(vo.getDone());
-        assertNull(vo.getNextAfterId());
-        verify(loginSnapshotCache, never()).clear();
+        assertEquals("task-1", result.getTaskId());
+        assertEquals(LoginSyncTaskStatus.PENDING, result.getStatus());
+        verify(loginSnapshotSyncManager).start();
     }
 
     /** 登录成功要写 Redis 会话：把这条链路需要的返回值都 stub 掉 */

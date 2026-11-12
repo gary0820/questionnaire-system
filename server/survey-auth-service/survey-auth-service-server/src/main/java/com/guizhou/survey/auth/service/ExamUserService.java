@@ -10,7 +10,7 @@ import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
-import com.guizhou.survey.auth.api.vo.LoginSyncBatchVO;
+import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
@@ -88,16 +88,17 @@ public interface ExamUserService {
     // ==================================================================
 
     /**
-     * 把名单同步成 Redis 里的登录快照（管理员在名单页手动触发，前端按批循环调用）。
+     * 提交登录快照全量同步任务。
      *
-     * <p>同步之后登录只打一次 {@code HGET}，不再 {@code selectOne(username)} + {@code selectById(roleId)}。
-     * 名单本身没变时这份快照一直有效；名单一改（新增/编辑/启停/重置密码/导入）会自动清掉受影响的账号。
+     * <p>接口立即返回任务信息，实际扫描和 Redis 写入在后台线程执行；已有任务运行时返回原任务。
+     * 同步之后登录只打一次 {@code HGET}，不再 {@code selectOne(username)} + {@code selectById(roleId)}。
      *
-     * @param afterId 上一批的游标，null 表示从第一条开始
-     * @param limit   本批最多处理多少行（服务端会夹在 1~20000）
-     * @param reset   是否先整份清空（第一批传 true，之后传 false）
+     * @return 异步任务进度快照
      */
-    LoginSyncBatchVO syncLoginSnapshot(Long afterId, Integer limit, Boolean reset);
+    LoginSyncTaskVO startLoginSnapshotSync();
+
+    /** 查询登录快照同步任务进度。 */
+    LoginSyncTaskVO getLoginSnapshotSyncTask(String taskId);
 
     /**
      * 分页查询名单。
