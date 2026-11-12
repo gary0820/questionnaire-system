@@ -1,5 +1,10 @@
 <template>
-  <base-chart :option="option" :height="height" :empty="!total" empty-text="暂无提交数据" />
+  <div class="ring">
+    <base-chart :option="option" :height="height" :empty="!total" empty-text="暂无提交数据" />
+    <p v-if="overflow" class="ring__warn">
+      已提交 {{ submitted }} 人，多于应填的 {{ total }} 人，请检查应签名单
+    </p>
+  </div>
 </template>
 
 <script>
@@ -28,7 +33,15 @@ export default {
   computed: {
     percent () {
       if (!this.total) return 0
-      return Math.round((this.submitted / this.total) * 1000) / 10
+      // 封顶 100：分子是库里交过卷的人，分母是当前启用的应签名单，
+      // 有人交完卷被停用或移出名单时分子会大于分母，不封顶会显示 >100%，
+      // 而环本身最多画满一圈，字和图形自相矛盾。
+      return Math.min(100, Math.round((this.submitted / this.total) * 1000) / 10)
+    },
+
+    /** 已提交多于应填：两个数不是同一批人，提示去查名单 */
+    overflow () {
+      return this.total > 0 && this.submitted > this.total
     },
 
     /** 中心文案：真交了几份却写 0% 会让人以为完全没动，非零量化成 <0.1% */
@@ -90,3 +103,14 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+/* 异常提示：橙色而非红色 —— 不是算错，是分子分母口径不一致，需要人去查名单 */
+.ring__warn {
+  margin: -6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #e6a23c;
+  text-align: center;
+}
+</style>
