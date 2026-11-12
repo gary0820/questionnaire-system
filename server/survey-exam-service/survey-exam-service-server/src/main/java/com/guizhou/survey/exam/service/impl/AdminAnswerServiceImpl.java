@@ -180,11 +180,11 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
                 querySupport.unsubmittedPage(query);
         Long total = pageResult.total();
         if (pageResult.totalKnown() && total != null && total == 0) {
-            return new UnsubmittedPageVO(0L, true, List.of());
+            return new UnsubmittedPageVO(0L, true, List.of(), pageResult.hasNext());
         }
         List<UnsubmittedAssignment> pageAssignments = pageResult.assignments();
         if (pageAssignments.isEmpty()) {
-            return new UnsubmittedPageVO(total, pageResult.totalKnown(), List.of());
+            return new UnsubmittedPageVO(total, pageResult.totalKnown(), List.of(), pageResult.hasNext());
         }
 
         List<Long> pageUserIds = pageAssignments.stream().map(UnsubmittedAssignment::userId).distinct().toList();
@@ -209,7 +209,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             return item;
         }).toList();
 
-        return new UnsubmittedPageVO(total, pageResult.totalKnown(), rows);
+        return new UnsubmittedPageVO(total, pageResult.totalKnown(), rows, pageResult.hasNext());
     }
 
     @Override

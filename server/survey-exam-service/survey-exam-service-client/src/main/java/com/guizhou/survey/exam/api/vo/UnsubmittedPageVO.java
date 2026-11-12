@@ -24,10 +24,18 @@ public class UnsubmittedPageVO {
     @Schema(description = "当前页人员，无数据时为空列表")
     private List<Item> rows;
 
+    @Schema(description = "是否还有下一页；总数尚未统计时用于轻量翻页")
+    private boolean hasNext;
+
     public UnsubmittedPageVO(Long total, boolean totalKnown, List<Item> rows) {
+        this(total, totalKnown, rows, false);
+    }
+
+    public UnsubmittedPageVO(Long total, boolean totalKnown, List<Item> rows, boolean hasNext) {
         this.total = total;
         this.totalKnown = totalKnown;
         this.rows = rows;
+        this.hasNext = hasNext;
     }
 
     /**

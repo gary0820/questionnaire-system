@@ -67,6 +67,22 @@ class UnsubmittedAnswerScopeQueryXmlTest {
         assertThat(sql).doesNotContain("u.city =", "AND 1 = 0");
     }
 
+    @Test
+    void unrestrictedAdminReadsQuestionnaireIdsWithoutJoiningExamUser() {
+        String sql = boundSql("selectMappedQuestionnaireIds", null);
+
+        assertThat(sql).doesNotContain("exam_user", "u.status");
+        assertThat(sql).contains("survey_auth.exam_role_questionnaire");
+    }
+
+    @Test
+    void scopedAdminStillJoinsExamUserForQuestionnaireIds() {
+        String sql = boundSql("selectMappedQuestionnaireIds", List.of(
+                new SchoolScopeVO(100L, "六盘水市", "钟山区", "第80中学", null)));
+
+        assertThat(sql).contains("exam_user", "u.status = 1", "u.school_name");
+    }
+
     private String boundSql(String statement, List<SchoolScopeVO> scopes) {
         return configuration.getMappedStatement(
                         "com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper." + statement)

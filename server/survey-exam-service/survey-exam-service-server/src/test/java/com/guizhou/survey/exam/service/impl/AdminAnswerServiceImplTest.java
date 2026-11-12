@@ -220,9 +220,7 @@ class AdminAnswerServiceImplTest {
     void unsubmittedPageIncludesQuestionnaireIdentity() {
         when(unsubmittedMapper.selectRoleIds(1)).thenReturn(List.of(1));
         when(unsubmittedMapper.selectPageByRole(
-                1, 1, null, "张", null, null, null, 0L, 10)).thenReturn(List.of(20L));
-        when(unsubmittedMapper.countByRole(
-                1, 1, null, "张", null, null, null)).thenReturn(1L);
+                1, 1, null, "张", null, null, null, 0L, 11)).thenReturn(List.of(20L));
         QuestionnaireBriefDTO brief = new QuestionnaireBriefDTO();
         brief.setId(1);
         brief.setName("小学学生问卷");
@@ -235,7 +233,9 @@ class AdminAnswerServiceImplTest {
         query.setRealName("张");
         UnsubmittedPageVO result = service.pageUnsubmitted(query);
 
-        assertEquals(1, result.getTotal());
+        assertNull(result.getTotal());
+        assertFalse(result.isTotalKnown());
+        assertFalse(result.isHasNext());
         assertEquals(1, result.getRows().getFirst().getQuestionnaireId());
         assertEquals("小学学生问卷", result.getRows().getFirst().getQuestionnaireName());
         assertEquals("student20", result.getRows().getFirst().getAccount());

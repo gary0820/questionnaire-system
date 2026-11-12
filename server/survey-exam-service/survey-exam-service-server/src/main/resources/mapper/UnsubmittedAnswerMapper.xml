@@ -73,12 +73,21 @@
   </select>
 
   <select id="selectMappedQuestionnaireIds" resultType="java.lang.Integer">
-    SELECT DISTINCT m.questionnaire_id
-    FROM survey_auth.exam_role_questionnaire AS m
-    JOIN survey_auth.exam_user AS u ON u.role_id = m.role_id
-    WHERE u.status = 1
-    <include refid="ScopeFilter"/>
-    ORDER BY m.questionnaire_id
+    <choose>
+      <when test="scopes == null">
+        SELECT DISTINCT m.questionnaire_id
+        FROM survey_auth.exam_role_questionnaire AS m
+        ORDER BY m.questionnaire_id
+      </when>
+      <otherwise>
+        SELECT DISTINCT m.questionnaire_id
+        FROM survey_auth.exam_role_questionnaire AS m
+        JOIN survey_auth.exam_user AS u ON u.role_id = m.role_id
+        WHERE u.status = 1
+        <include refid="ScopeFilter"/>
+        ORDER BY m.questionnaire_id
+      </otherwise>
+    </choose>
   </select>
 
   <select id="selectPage" resultType="java.lang.Long">

@@ -88,7 +88,7 @@ class AdminAnswerQuerySupportTest {
         when(unsubmittedAnswerMapper.selectMappedQuestionnaireIds(null)).thenReturn(List.of(1, 2));
         when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
         when(unsubmittedAnswerMapper.selectPageByRole(
-                1, 1, null, null, null, null, null, 0L, 2))
+                1, 1, null, null, null, null, null, 0L, 3))
                 .thenReturn(List.of(10L, 11L));
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setPage(1);
@@ -124,14 +124,11 @@ class AdminAnswerQuerySupportTest {
     }
 
     @Test
-    void unsubmittedPageKeepsProfileFilterAndCurrentTotal() {
+    void unsubmittedPageKeepsProfileFilterWithoutWaitingForTotal() {
         when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
         when(unsubmittedAnswerMapper.selectPageByRole(
                 eq(1), eq(1), isNull(), eq("张"), eq("贵阳市"), eq("云岩区"), eq("实验"),
-                eq(0L), eq(10))).thenReturn(List.of(20L));
-        when(unsubmittedAnswerMapper.countByRole(
-                eq(1), eq(1), isNull(), eq("张"), eq("贵阳市"), eq("云岩区"), eq("实验")))
-                .thenReturn(2L);
+                eq(0L), eq(11))).thenReturn(List.of(20L));
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
         query.setRealName(" 张 ");
@@ -144,22 +141,19 @@ class AdminAnswerQuerySupportTest {
         AdminAnswerQuerySupport.UnsubmittedPageResult result =
                 support().unsubmittedPage(query);
 
-        assertEquals(2, result.total());
+        assertNull(result.total());
+        assertFalse(result.totalKnown());
         assertEquals(List.of(new UnsubmittedAssignment(1, 20L)), result.assignments());
-        verify(authUserClient, never()).listIdsByCondition(any());
+        verify(unsubmittedAnswerMapper, never()).countByRole(
+                any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
-    void pagePastEndFallsBackToExactCountAndLastPage() {
+    void pagePastEndReturnsEmptyPageWithoutCounting() {
         when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
-        when(unsubmittedAnswerMapper.countCandidatesByRole(1, null)).thenReturn(12L);
-        when(unsubmittedAnswerMapper.countAnsweredByRole(1, 1, null)).thenReturn(0L);
         when(unsubmittedAnswerMapper.selectPageByRole(
-                1, 1, null, null, null, null, null, 20L, 10))
+                1, 1, null, null, null, null, null, 20L, 11))
                 .thenReturn(List.of());
-        when(unsubmittedAnswerMapper.selectPageByRole(
-                1, 1, null, null, null, null, null, 10L, 10))
-                .thenReturn(List.of(20L));
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
         query.setPage(3);
@@ -168,36 +162,36 @@ class AdminAnswerQuerySupportTest {
         AdminAnswerQuerySupport.UnsubmittedPageResult result =
                 support().unsubmittedPage(query);
 
-        assertEquals(12, result.total());
-        assertEquals(List.of(new UnsubmittedAssignment(1, 20L)), result.assignments());
+        assertNull(result.total());
+        assertFalse(result.totalKnown());
+        assertTrue(result.assignments().isEmpty());
+        assertFalse(result.hasNext());
     }
 
     @Test
-    void largeSingleRoleCountUsesEligibleMinusAnswered() {
+    void pageUsesOneExtraRowOnlyToSignalNextPage() {
         when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
-        when(unsubmittedAnswerMapper.countCandidatesByRole(1, null)).thenReturn(40_000L);
-        when(unsubmittedAnswerMapper.countAnsweredByRole(1, 1, null)).thenReturn(30_000L);
         when(unsubmittedAnswerMapper.selectPageByRole(
-                1, 1, null, null, null, null, null, 0L, 10)).thenReturn(List.of(20L));
+                1, 1, null, null, null, null, null, 0L, 2))
+                .thenReturn(List.of(20L, 21L));
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
         query.setPage(1);
-        query.setSize(10);
+        query.setSize(1);
 
         AdminAnswerQuerySupport.UnsubmittedPageResult result =
                 support().unsubmittedPage(query);
 
-        assertEquals(10_000L, result.total());
+        assertNull(result.total());
         assertEquals(List.of(new UnsubmittedAssignment(1, 20L)), result.assignments());
+        assertTrue(result.hasNext());
     }
 
     @Test
-    void deepPageUsesExactIndexOffsetAfterFastCount() {
+    void deepPageUsesRequestedOffsetWithoutPrecounting() {
         when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
-        when(unsubmittedAnswerMapper.countCandidatesByRole(1, null)).thenReturn(40_000L);
-        when(unsubmittedAnswerMapper.countAnsweredByRole(1, 1, null)).thenReturn(30_000L);
         when(unsubmittedAnswerMapper.selectPageByRole(
-                1, 1, null, null, null, null, null, 9_990L, 10))
+                1, 1, null, null, null, null, null, 50_000L, 11))
                 .thenReturn(List.of(20L));
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
@@ -207,7 +201,7 @@ class AdminAnswerQuerySupportTest {
         AdminAnswerQuerySupport.UnsubmittedPageResult result =
                 support().unsubmittedPage(query);
 
-        assertEquals(10_000L, result.total());
+        assertNull(result.total());
         assertEquals(List.of(new UnsubmittedAssignment(1, 20L)), result.assignments());
     }
 
@@ -217,11 +211,9 @@ class AdminAnswerQuerySupportTest {
         List<SchoolScopeVO> scopes = List.of(school);
         when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
         when(unsubmittedAnswerMapper.selectRoleIds(1)).thenReturn(List.of(1));
-        when(unsubmittedAnswerMapper.countCandidatesByRole(1, scopes)).thenReturn(1L);
         when(unsubmittedAnswerMapper.selectPageByRole(
-                1, 1, scopes, null, null, null, null, 0L, 10))
+                1, 1, scopes, null, null, null, null, 0L, 11))
                 .thenReturn(List.of(20L));
-        when(unsubmittedAnswerMapper.countAnsweredByRole(1, 1, scopes)).thenReturn(0L);
         UnsubmittedPageRequestDTO query = new UnsubmittedPageRequestDTO();
         query.setQuestionnaireIds(List.of(1));
         query.setPage(1);
@@ -230,7 +222,7 @@ class AdminAnswerQuerySupportTest {
         AdminAnswerQuerySupport.UnsubmittedPageResult result =
                 support().unsubmittedPage(query);
 
-        assertEquals(1L, result.total());
+        assertNull(result.total());
         assertEquals(List.of(new UnsubmittedAssignment(1, 20L)), result.assignments());
     }
 

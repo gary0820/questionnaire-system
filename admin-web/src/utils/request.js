@@ -64,14 +64,18 @@ service.interceptors.response.use(
 
     // 后端 ResultCode.OK 就是 0（不再是 0 或 200）
     if (res.code !== 0) {
-      Message.error(res.message || '请求失败')
+      if (!response.config.skipErrorMessage) {
+        Message.error(res.message || '请求失败')
+      }
       return Promise.reject(new Error(res.message || 'Error'))
     }
 
     return res.data
   },
   error => {
-    Message.error(error.message || '网络异常')
+    if (!error.config || !error.config.skipErrorMessage) {
+      Message.error(error.message || '网络异常')
+    }
     return Promise.reject(error)
   }
 )

@@ -63,13 +63,19 @@
         <template #default="{ row }">{{ display(row.regionName) }}</template>
       </el-table-column>
     </pro-table>
+
+    <div v-if="!totalKnown && rows.length" class="unsubmitted__pager">
+      <span>第 {{ page }} 页</span>
+      <el-button size="mini" icon="el-icon-arrow-left" :disabled="page <= 1" @click="previousPage">上一页</el-button>
+      <el-button size="mini" :disabled="!hasNext" @click="nextPage">下一页<i class="el-icon-arrow-right el-icon--right" /></el-button>
+    </div>
   </div>
 </template>
 
 <script>
 /**
  * 未答卷人员：不选问卷时展示全部“人员×问卷”未答组合。
- * 首屏数据和精确总数并行加载，避免等待千万级统计完成后才显示表格。
+ * 首屏先显示当前页，精确总数随后独立加载。
  */
 import QueryBar from '@/components/base/QueryBar.vue'
 import ProTable from '@/components/base/ProTable.vue'
@@ -83,6 +89,7 @@ import {
 } from '@/api/answer'
 import { AREA_OPTIONS } from '@/utils/areas'
 import { triggerUrlDownload } from '@/utils/download'
+import { shouldLoadUnsubmittedTotal } from '@/utils/unsubmittedQuery.mjs'
 import {
   ANSWER_EXPORT_KIND_UNSUBMITTED,
   clearAnswerExportTask,
@@ -111,8 +118,10 @@ export default {
       totalKnown: false,
       countLoading: false,
       loadSequence: 0,
+      pageSequence: 0,
       page: 1,
       pageSize: 10,
+      hasNext: false,
       rows: [],
       query: { questionnaireId: null, city: '', county: '', realName: '', schoolName: '' },
       applied: null,
@@ -122,7 +131,9 @@ export default {
 
   computed: {
     totalText () {
-      if (this.countLoading || !this.totalKnown) return '正在统计未答卷总数…'
+      if (!this.shouldLoadTotal()) return '选择问卷后显示总数'
+      if (this.countLoading) return '正在统计未答卷总数…'
+      if (!this.totalKnown) return '未统计总数'
       return `共 ${this.total} 条未答卷记录`
     },
 
@@ -155,28 +166,46 @@ export default {
       return params
     },
 
+    shouldLoadTotal () {
+      return shouldLoadUnsubmittedTotal({
+        schoolScoped: this.schoolScoped,
+        questionnaireIds: this.applied ? this.applied.questionnaireIds : []
+      })
+    },
+
     async loadPage () {
+      const sequence = ++this.pageSequence
       this.loading = true
       // 与名单管理保持一致：翻页期间保留当前页数据，只显示 loading 遮罩。
       // 提前清空 rows 会让表格和分页栏上下跳动。
       try {
         const params = { ...this.appliedParams(), page: this.page, size: this.pageSize }
         const result = await getUnsubmittedPage(params)
+        if (sequence !== this.pageSequence) return
         this.rows = Array.isArray(result && result.rows) ? result.rows : []
+        this.hasNext = Boolean(result && result.hasNext)
         if (result && result.totalKnown && result.total !== null && result.total !== undefined) {
           this.total = Number(result.total)
           this.totalKnown = true
         }
       } catch (error) {
+        if (sequence !== this.pageSequence) return
         this.rows = []
+        this.hasNext = false
         this.$message.error(error.message || '查询未答卷人员失败')
       } finally {
-        this.loading = false
+        if (sequence === this.pageSequence) this.loading = false
       }
     },
 
     async loadTotal () {
       const sequence = ++this.loadSequence
+      if (!this.shouldLoadTotal()) {
+        this.countLoading = false
+        this.total = null
+        this.totalKnown = false
+        return
+      }
       this.countLoading = true
       this.totalKnown = false
       try {
@@ -191,6 +220,11 @@ export default {
       } finally {
         if (sequence === this.loadSequence) this.countLoading = false
       }
+    },
+
+    async refresh () {
+      await this.loadPage()
+      this.loadTotal()
     },
 
     async exportUnsubmitted () {
@@ -295,8 +329,22 @@ export default {
       this.loadPage()
     },
 
+    previousPage () {
+      if (this.page <= 1) return
+      this.page -= 1
+      this.loadPage()
+    },
+
+    nextPage () {
+      if (!this.hasNext) return
+      this.page += 1
+      this.loadPage()
+    },
+
     search () {
       this.page = 1
+      this.total = null
+      this.totalKnown = false
       this.applied = {
         questionnaireIds: this.query.questionnaireId ? [this.query.questionnaireId] : [],
         city: this.schoolScoped ? '' : this.query.city,
@@ -304,8 +352,7 @@ export default {
         realName: this.query.realName.trim(),
         schoolName: this.schoolScoped ? '' : this.query.schoolName.trim()
       }
-      this.loadPage()
-      this.loadTotal()
+      this.refresh()
     },
 
     reset () {
@@ -314,16 +361,15 @@ export default {
       this.page = 1
       this.total = null
       this.totalKnown = false
+      this.hasNext = false
       this.rows = []
-      this.loadPage()
-      this.loadTotal()
+      this.refresh()
     }
   },
 
   created () {
     this.applied = { questionnaireIds: [], city: '', county: '', realName: '', schoolName: '' }
-    this.loadPage()
-    this.loadTotal()
+    this.refresh()
     this.restoreExportTask()
   },
 
@@ -344,5 +390,15 @@ export default {
   align-items: center;
   justify-content: space-between;
   width: 100%;
+}
+
+.unsubmitted__pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  color: #909399;
+  font-size: 12px;
 }
 </style>

@@ -14,7 +14,8 @@ spring:
         webflux:
           httpclient:
             connect-timeout: 3000
-            response-timeout: 20s
+            # 前端请求超时为 30 秒；网关留 5 秒缓冲，避免抢先截成“服务暂不可用”。
+            response-timeout: 35s
           routes:
             - id: auth-exam-endpoints
               uri: lb://survey-auth-service-server

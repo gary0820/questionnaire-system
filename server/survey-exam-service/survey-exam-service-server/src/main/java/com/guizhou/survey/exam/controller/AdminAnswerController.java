@@ -67,7 +67,7 @@ public class AdminAnswerController {
     @GetMapping("/unsubmitted")
     @Operation(summary = "未答卷人员分页查询",
             description = "仅 admin；问卷可省略，支持地区、姓名和学校筛选，"
-                    + "首屏优先返回当前页，精确总数通过独立接口获取")
+                    + "只返回当前页和是否还有下一页，精确总数通过独立接口获取")
     public Result<UnsubmittedPageVO> unsubmitted(@Valid @ParameterObject UnsubmittedPageRequestDTO query) {
         return Result.ok(adminAnswerService.pageUnsubmitted(query));
     }

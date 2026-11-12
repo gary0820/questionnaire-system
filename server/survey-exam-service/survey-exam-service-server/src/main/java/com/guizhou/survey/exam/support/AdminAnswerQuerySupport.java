@@ -61,10 +61,10 @@ public class AdminAnswerQuerySupport {
     }
 
     /**
-     * 实时返回当前应填名单中的未答卷总数和当前页。
+     * 返回当前应填名单中的未答卷当前页。
      *
-     * <p>总数使用“应填人数 - 已答去重人数”，避免对每个应填人员逐次探测答卷表；
-     * 当前页仍通过反连接直接从覆盖索引读取。
+     * <p>分页接口不等待全量精确统计，避免“全部问卷”把十几份问卷的计数串在首屏请求里。
+     * 精确总数由独立接口返回；多取一行用于判断是否存在下一页。
      */
     public UnsubmittedPageResult unsubmittedPage(UnsubmittedPageRequestDTO query) {
         List<SchoolScopeVO> scopes = scopeSchools();
@@ -72,45 +72,34 @@ public class AdminAnswerQuerySupport {
                 ? 20 : Math.min(query.getSize(), 200);
         int pageNo = query.getPage() == null || query.getPage() < 1 ? 1 : query.getPage();
         List<Integer> questionnaireIds = questionnaireIds(query, scopes);
+        int fetchSize = pageSize + 1;
+        UnsubmittedPageResult page;
         if (questionnaireIds.size() != 1) {
-            return unsubmittedMultiQuestionnairePage(
-                    query, scopes, questionnaireIds, pageNo, pageSize);
-        }
-        Integer questionnaireId = questionnaireIds.getFirst();
-        List<Integer> roleIds = unsubmittedAnswerMapper.selectRoleIds(questionnaireId);
-        if (roleIds.isEmpty()) {
-            return new UnsubmittedPageResult(0L, true, List.of());
+            page = unsubmittedMultiQuestionnairePage(
+                    query, scopes, questionnaireIds, pageNo, fetchSize);
+        } else {
+            Integer questionnaireId = questionnaireIds.getFirst();
+            List<Integer> roleIds = unsubmittedAnswerMapper.selectRoleIds(questionnaireId);
+            if (roleIds.isEmpty()) {
+                return new UnsubmittedPageResult(0L, true, List.of());
+            }
+            long offset = (long) (pageNo - 1) * pageSize;
+            List<Long> pageUserIds = selectUnsubmittedPage(
+                    query, questionnaireId, roleIds, scopes, offset, fetchSize);
+            page = new UnsubmittedPageResult(
+                    null,
+                    false,
+                    pageUserIds.stream()
+                            .map(userId -> new UnsubmittedAssignment(questionnaireId, userId))
+                            .toList());
         }
 
-        long offset = (long) (pageNo - 1) * pageSize;
-        long requestedOffset = offset;
-        Long candidateCount = roleIds.size() == 1 && !hasProfileFilter(query)
-                ? unsubmittedAnswerMapper.countCandidatesByRole(roleIds.getFirst(), scopes) : null;
-        if (candidateCount != null && candidateCount == 0) {
-            return new UnsubmittedPageResult(0L, true, List.of());
+        List<UnsubmittedAssignment> assignments = page.assignments();
+        boolean hasNext = assignments.size() > pageSize;
+        if (hasNext) {
+            assignments = List.copyOf(assignments.subList(0, pageSize));
         }
-
-        boolean deferPageForDeepOffset = candidateCount != null
-                && requestedOffset >= DIRECT_PAGE_MAX_OFFSET;
-        CompletableFuture<List<Long>> pageFuture = deferPageForDeepOffset
-                ? null
-                : CompletableFuture.supplyAsync(
-                        () -> selectUnsubmittedPage(
-                                query, questionnaireId, roleIds, scopes, requestedOffset, pageSize),
-                        unsubmittedQueryExecutor);
-        long total = countUnsubmitted(
-                query, questionnaireId, roleIds, candidateCount, scopes);
-        List<Long> pageUserIds = pageFuture == null ? List.of() : pageFuture.join();
-        if (total > 0 && pageUserIds.isEmpty()) {
-            long effectiveOffset = Math.min(
-                    requestedOffset, ((total - 1) / pageSize) * pageSize);
-            pageUserIds = selectUnsubmittedPage(
-                    query, questionnaireId, roleIds, scopes, effectiveOffset, pageSize);
-        }
-        List<UnsubmittedAssignment> assignments = pageUserIds.stream()
-                .map(userId -> new UnsubmittedAssignment(questionnaireId, userId))
-                .toList();
-        return new UnsubmittedPageResult(total, true, assignments);
+        return new UnsubmittedPageResult(page.total(), page.totalKnown(), assignments, hasNext);
     }
 
     /**
@@ -450,7 +439,12 @@ public class AdminAnswerQuerySupport {
 
     /** 当前页记录；total 为空表示首屏未等待全量统计。 */
     public record UnsubmittedPageResult(
-            Long total, boolean totalKnown, List<UnsubmittedAssignment> assignments) {
+            Long total, boolean totalKnown, List<UnsubmittedAssignment> assignments, boolean hasNext) {
+
+        public UnsubmittedPageResult(
+                Long total, boolean totalKnown, List<UnsubmittedAssignment> assignments) {
+            this(total, totalKnown, assignments, false);
+        }
     }
 
     public record QuestionnaireCount(Integer questionnaireId, long total) {

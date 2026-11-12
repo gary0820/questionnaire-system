@@ -10,13 +10,14 @@ export function getAnswerPage (params) {
 }
 
 /**
- * 查询某套问卷的未答卷人员（应答名单 − 已交答卷，后端待做）
+ * 查询某套问卷的未答卷人员（应答名单 − 已交答卷）
  * @param {{page:number,size:number,questionnaireIds:number[],city?:string,county?:string,realName?:string,schoolName?:string}} params
  * @returns {Promise<{total:number,rows:Array}>}
  */
 export function getUnsubmittedPage (params) {
     return request.get('/exam/answer/unsubmitted', {
       params,
+      skipErrorMessage: true,
       paramsSerializer: { indexes: null }
     })
 }
@@ -25,6 +26,7 @@ export function getUnsubmittedPage (params) {
 export function getUnsubmittedCount (params) {
   return request.get('/exam/answer/unsubmitted/count', {
     params,
+    skipErrorMessage: true,
     paramsSerializer: { indexes: null }
   })
 }
