@@ -11,7 +11,7 @@ import com.guizhou.survey.exam.api.vo.AnswerSpoolPageVO;
 public interface AdminAnswerSpoolService {
 
     /**
-     * 交卷补投列表：合并待补投与死信两个 ZSET，按 nextRetryAt 升序（死信排最后），内存分页。
+     * 交卷补投列表：合并待补投、处理中与死信三个 ZSET，按 nextRetryAt 升序（死信排最后），内存分页。
      *
      * @param query 状态筛选与分页参数
      * @return 分页结果，无数据时返回空列表
@@ -19,15 +19,15 @@ public interface AdminAnswerSpoolService {
     AnswerSpoolPageVO list(AnswerSpoolQueryDTO query);
 
     /**
-     * 手动重新投递：摘除条目后立即同步等 confirm 补投；失败时计数清零重新排队（人工干预视为新一轮）。
+     * 手动重新投递：原子认领到 processing 后同步等 confirm；失败时按普通补投规则重新排队。
      *
      * @param spoolId 条目 ID
-     * @return true=补投成功；false=条目不存在或 MQ 仍不可达（已重新排队）
+     * @return true=补投成功；false=条目不存在、正在处理或 MQ 仍不可达（已重新排队）
      */
     boolean redeliver(String spoolId);
 
     /**
-     * 手动转死信：只对「待补投」队列生效；转死后不再自动补投，留待人工处理。
+     * 手动转死信：只对「待补投」队列生效；processing 由租约自动恢复。
      *
      * @param spoolId 条目 ID
      * @return true=已转死信；false=条目不存在或已在死信中

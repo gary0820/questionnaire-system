@@ -13,9 +13,9 @@ import lombok.Data;
 @Schema(description = "交卷补投列表查询入参")
 public class AnswerSpoolQueryDTO {
 
-    /** 状态筛选：spool=待补投，dead=死信；不传 = 全部 */
-    @Schema(description = "状态筛选：spool=待补投，dead=死信；不传 = 全部", example = "spool")
-    @Pattern(regexp = "spool|dead", message = "status 只能是 spool 或 dead")
+    /** 状态筛选：spool=待补投，processing=处理中，dead=死信；不传 = 全部 */
+    @Schema(description = "状态筛选：spool=待补投，processing=处理中，dead=死信；不传 = 全部", example = "spool")
+    @Pattern(regexp = "spool|processing|dead", message = "status 只能是 spool、processing 或 dead")
     private String status;
 
     @Schema(description = "页码", example = "1")

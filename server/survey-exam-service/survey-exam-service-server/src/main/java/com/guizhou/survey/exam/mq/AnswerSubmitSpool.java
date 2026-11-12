@@ -2,6 +2,8 @@ package com.guizhou.survey.exam.mq;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.guizhou.survey.exam.api.dto.AnswerSpoolQueryDTO;
 import com.guizhou.survey.exam.api.vo.AnswerSpoolPageVO;
 import com.guizhou.survey.exam.api.vo.AnswerSpoolVO;
@@ -17,124 +19,220 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * 交卷消息 Redis 暂存（spool）：投递失败的消息进 ZSET 排队，后台定时补投。
- * 与 RocketMQ 客户端的本地文件故障存储同理——MQ 抖动时消息先落 Redis，绝不回退业务库。
+ * 交卷消息 Redis 暂存：用可恢复的 processing 租约替代“先 ZREM、再发送”。
  *
- * <p>结构：ZSET，score = 下次补投时间戳；补投仍失败的按指数退避（5 秒起步、10 分钟封顶）重排，
- * {@value #MAX_RETRY} 次后转死信 ZSET 并 error 日志告警。多实例部署用 ZREM 原子认领，
- * 同一条只会被一个实例投出。
+ * <p>状态机：pending → processing(leaseUntil) → 删除 / pending(退避) / dead。
+ * 只有拿到 MQ publisher confirm 才会删除 processing；进程在任意一步崩溃，
+ * 租约到期后会自动回到 pending，重复投递再由消费端 submissionId 幂等消化。
  *
- * <p>线上 Redis 是集群版（4 分片、读写分离）：普通读（ZRANGE 系列）可能落到尚未同步的只读副本，
- * 读出的只当候选；认领与搬迁一律以主节点上 ZREM 的返回值为准，不按副本读到的结果直接动数据。
- *
- * <p>管理端接口（列表/手动补投/转死信）也在这里：ZSET 无法按字段查，条目规模天然小
- * （非零即告警），全量读出后按 {@code spoolId} 过滤定位即可。
+ * <p>所有 key 共用 {@code {answer-submit}} hash tag，保证 Redis 集群下多 key Lua 同槽。
+ * payload Hash 不设 TTL，避免用户答卷在补投完成前过期。
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class AnswerSubmitSpool {
 
-    /**
-     * 两把键共用 {@code {answer-submit}} hash tag，保证落在同一个槽：转死信脚本同时操作两把键，
-     * 集群上不同槽的多 key 脚本会被整段拒绝（CROSSSLOT）。
-     */
-    public static final String SPOOL_KEY = "exam:mq:spool:{answer-submit}";
-    public static final String DEAD_KEY = "exam:mq:dead:{answer-submit}";
+    /** 消息正文：field = submissionId（旧数据为 spoolId） */
+    public static final String PAYLOAD_KEY = "exam:mq:answer-spool:payload:{answer-submit}";
+    /** 待补投：member = submissionId，score = nextRetryAt */
+    public static final String SPOOL_KEY = "exam:mq:answer-spool:pending:{answer-submit}";
+    /** 处理中：member = submissionId，score = leaseUntil */
+    public static final String PROCESSING_KEY = "exam:mq:answer-spool:processing:{answer-submit}";
+    /** 死信：member = submissionId，score = deadAt */
+    public static final String DEAD_KEY = "exam:mq:answer-spool:dead:{answer-submit}";
 
-    /**
-     * 待补投 → 死信的原子搬迁：主节点上 ZREM 成功才 ZADD，两步之间不会被插队或崩溃留下双份。
-     * KEYS = {spool, dead}，ARGV = {成员 JSON, 转入时间戳}；返回 1 = 已搬迁，0 = 条目已不在待补投队列
-     */
-    private static final RedisScript<Boolean> MOVE_TO_DEAD_SCRIPT = new DefaultRedisScript<>("""
-            if redis.call('ZREM', KEYS[1], ARGV[1]) == 1 then
-              redis.call('ZADD', KEYS[2], ARGV[2], ARGV[1])
-              return 1
-            end
-            return 0
-            """, Boolean.class);
+    /** 旧版 ZSET 结构，只用于上线后的懒迁移 */
+    public static final String LEGACY_SPOOL_KEY = "exam:mq:spool:{answer-submit}";
+    public static final String LEGACY_DEAD_KEY = "exam:mq:dead:{answer-submit}";
 
     private static final long SCAN_INTERVAL_MILLIS = 3_000L;
     private static final long BASE_BACKOFF_MILLIS = 5_000L;
     private static final long MAX_BACKOFF_MILLIS = 600_000L;
     private static final int MAX_RETRY = 20;
-    private static final int BATCH_SIZE = 100;
+    private static final int CLAIM_BATCH_SIZE = 10;
+    private static final long PROCESSING_LEASE_MILLIS = 60_000L;
     private static final long CONFIRM_TIMEOUT_MILLIS = 3_000L;
+
+    private static final RedisScript<Long> SAVE_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 1 then
+              return 0
+            end
+            redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+            redis.call('ZADD', KEYS[2], ARGV[3], ARGV[1])
+            return 1
+            """, Long.class);
+
+    private static final RedisScript<List> CLAIM_SCRIPT = new DefaultRedisScript<>("""
+            local ids = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, ARGV[3])
+            local claimed = {}
+            for _, id in ipairs(ids) do
+              if redis.call('ZREM', KEYS[1], id) == 1 then
+                redis.call('ZADD', KEYS[2], ARGV[2], id)
+                table.insert(claimed, id)
+              end
+            end
+            return claimed
+            """, List.class);
+
+    private static final RedisScript<Long> COMPLETE_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('ZREM', KEYS[1], ARGV[1]) == 1 then
+              redis.call('HDEL', KEYS[2], ARGV[1])
+              return 1
+            end
+            return 0
+            """, Long.class);
+
+    private static final RedisScript<Long> FAIL_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('ZREM', KEYS[1], ARGV[1]) == 0 then
+              return 0
+            end
+            redis.call('HSET', KEYS[4], ARGV[1], ARGV[2])
+            if tonumber(ARGV[5]) >= tonumber(ARGV[6]) then
+              redis.call('ZADD', KEYS[3], ARGV[3], ARGV[1])
+            else
+              redis.call('ZADD', KEYS[2], ARGV[4], ARGV[1])
+            end
+            return 1
+            """, Long.class);
+
+    private static final RedisScript<Long> RECOVER_SCRIPT = new DefaultRedisScript<>("""
+            local ids = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, ARGV[2])
+            local moved = 0
+            for _, id in ipairs(ids) do
+              if redis.call('ZREM', KEYS[1], id) == 1 then
+                local raw = redis.call('HGET', KEYS[4], id)
+                if raw then
+                  local entry = cjson.decode(raw)
+                  local failCount = tonumber(entry['failCount'] or 0) + 1
+                  entry['failCount'] = failCount
+                  redis.call('HSET', KEYS[4], id, cjson.encode(entry))
+                  if failCount >= tonumber(ARGV[3]) then
+                    redis.call('ZADD', KEYS[3], ARGV[1], id)
+                  else
+                    local exponent = math.min(failCount, 17)
+                    local delay = math.min(tonumber(ARGV[5]), tonumber(ARGV[4]) * (2 ^ exponent))
+                    redis.call('ZADD', KEYS[2], tostring(tonumber(ARGV[1]) + delay), id)
+                  end
+                else
+                  redis.call('ZADD', KEYS[3], ARGV[1], id)
+                end
+                moved = moved + 1
+              end
+            end
+            return moved
+            """, Long.class);
+
+    private static final RedisScript<Long> REDELIVER_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('HEXISTS', KEYS[4], ARGV[1]) == 0 then
+              return 0
+            end
+            local removed = redis.call('ZREM', KEYS[1], ARGV[1])
+            if removed == 0 then
+              removed = redis.call('ZREM', KEYS[3], ARGV[1])
+            end
+            if removed == 0 then
+              return 0
+            end
+            local raw = redis.call('HGET', KEYS[4], ARGV[1])
+            local entry = cjson.decode(raw)
+            entry['failCount'] = 0
+            redis.call('HSET', KEYS[4], ARGV[1], cjson.encode(entry))
+            redis.call('ZADD', KEYS[2], ARGV[2], ARGV[1])
+            return 1
+            """, Long.class);
+
+    private static final RedisScript<Long> MOVE_TO_DEAD_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('ZREM', KEYS[1], ARGV[1]) == 1 then
+              redis.call('ZADD', KEYS[2], ARGV[2], ARGV[1])
+              return 1
+            end
+            return 0
+            """, Long.class);
+
+    private static final RedisScript<Long> MIGRATE_SCRIPT = new DefaultRedisScript<>("""
+            if redis.call('ZREM', KEYS[1], ARGV[1]) == 1 then
+              if redis.call('HEXISTS', KEYS[2], ARGV[2]) == 0 then
+                redis.call('HSET', KEYS[2], ARGV[2], ARGV[3])
+              end
+              redis.call('ZADD', KEYS[3], ARGV[4], ARGV[2])
+              return 1
+            end
+            return 0
+            """, Long.class);
 
     private final StringRedisTemplate redisTemplate;
     private final RabbitTemplate rabbitTemplate;
     private final ObjectMapper objectMapper;
-    private final ReturnedMessageMarker returnedMessageMarker;
 
-    /** 投递失败的消息入队，score 取当前时间表示立即可以被补投扫描到 */
+    /** 投递失败时同步写入持久暂存；同一 submissionId 重复调用不会生成第二条。 */
     public void save(AnswerSubmitMessage message) {
+        String submissionId = message.getSubmissionId();
+        if (!StringUtils.hasText(submissionId)) {
+            throw new IllegalArgumentException("交卷暂存缺少 submissionId");
+        }
         SpoolEntry entry = new SpoolEntry();
-        entry.setSpoolId(UUID.randomUUID().toString());
+        entry.setSpoolId(submissionId);
+        entry.setSubmissionId(submissionId);
         entry.setUserId(message.getUserId());
         entry.setQuestionnaireId(message.getQuestionnaireId());
         entry.setAnswers(message.getAnswers());
         entry.setFirstFailAt(System.currentTimeMillis());
-        try {
-            redisTemplate.opsForZSet().add(SPOOL_KEY, objectMapper.writeValueAsString(entry),
-                    System.currentTimeMillis());
-        } catch (JsonProcessingException e) {
-            log.error("交卷消息暂存 Redis 序列化失败，消息可能丢失。userId={}, questionnaireId={}",
-                    message.getUserId(), message.getQuestionnaireId(), e);
+
+        Long saved = redisTemplate.execute(SAVE_SCRIPT, List.of(PAYLOAD_KEY, SPOOL_KEY),
+                submissionId, toJson(entry), String.valueOf(System.currentTimeMillis()));
+        if (Long.valueOf(1L).equals(saved)) {
+            log.warn("交卷消息已进入 Redis 暂存。submissionId={}, userId={}, questionnaireId={}",
+                    submissionId, message.getUserId(), message.getQuestionnaireId());
         }
     }
 
     @Scheduled(fixedDelay = SCAN_INTERVAL_MILLIS)
     public void redeliver() {
-        long now = System.currentTimeMillis();
-        Set<String> dueEntries = redisTemplate.opsForZSet().rangeByScore(SPOOL_KEY, 0, now, 0, BATCH_SIZE);
-        if (dueEntries == null || dueEntries.isEmpty()) {
-            return;
+        try {
+            migrateLegacy();
+        } catch (RuntimeException e) {
+            log.error("交卷旧版暂存迁移失败，下轮重试", e);
         }
-        for (String json : dueEntries) {
-            if (redisTemplate.opsForZSet().remove(SPOOL_KEY, json) == 0) {
-                continue;
+        try {
+            recoverExpired();
+        } catch (RuntimeException e) {
+            log.error("交卷 processing 租约回收失败，下轮重试", e);
+        }
+        try {
+            List<String> claimed = claimDue();
+            for (String submissionId : claimed) {
+                try {
+                    processClaimed(submissionId);
+                } catch (RuntimeException e) {
+                    log.error("交卷暂存补投异常，等待租约回收。submissionId={}", submissionId, e);
+                }
             }
-            SpoolEntry entry;
-            try {
-                entry = objectMapper.readValue(json, SpoolEntry.class);
-            } catch (JsonProcessingException e) {
-                log.error("暂存消息解析失败，转死信 ZSET。raw={}", json, e);
-                redisTemplate.opsForZSet().add(DEAD_KEY, json, now);
-                continue;
-            }
-            if (resend(entry)) {
-                continue;
-            }
-            int failCount = entry.getFailCount() + 1;
-            entry.setFailCount(failCount);
-            if (failCount >= MAX_RETRY) {
-                log.error("交卷消息补投{}次仍失败，转死信 ZSET 待人工处理。userId={}, questionnaireId={}",
-                        failCount, entry.getUserId(), entry.getQuestionnaireId());
-                redisTemplate.opsForZSet().add(DEAD_KEY, toJson(entry), now);
-                continue;
-            }
-            log.warn("交卷消息补投失败，{}毫秒后第{}次重试。userId={}, questionnaireId={}",
-                    backoffMillis(failCount), failCount, entry.getUserId(), entry.getQuestionnaireId());
-            redisTemplate.opsForZSet().add(SPOOL_KEY, toJson(entry), now + backoffMillis(failCount));
+        } catch (RuntimeException e) {
+            log.error("交卷暂存扫描失败，下轮重试", e);
         }
     }
 
-    /** 管理端列表：两个 ZSET 全量读出合并（条目规模天然小），按状态过滤后内存分页 */
+    /** 管理端列表：三态 ZSET 合并，payload 单独读取，按需内存分页。 */
     public AnswerSpoolPageVO list(AnswerSpoolQueryDTO query) {
+        Map<String, SpoolEntry> payloads = loadAllPayloads();
         List<AnswerSpoolVO> all = new ArrayList<>();
-        collect(all, SPOOL_KEY, "spool");
-        collect(all, DEAD_KEY, "dead");
+        collect(all, payloads, SPOOL_KEY, "spool");
+        collect(all, payloads, PROCESSING_KEY, "processing");
+        collect(all, payloads, DEAD_KEY, "dead");
         all.sort(Comparator.comparing(AnswerSpoolVO::getNextRetryAt,
                 Comparator.nullsLast(Comparator.naturalOrder())));
         List<AnswerSpoolVO> filtered = query.getStatus() == null
@@ -145,39 +243,94 @@ public class AnswerSubmitSpool {
         return new AnswerSpoolPageVO(filtered.size(), filtered.subList(from, to));
     }
 
-    /** 手动重新投递：从任一 ZSET 摘除立即补投；失败则计数清零重排（人工干预视为新一轮） */
+    /**
+     * 手动重新投递：先从 pending/dead 原子认领到 processing，再同步等 confirm。
+     * 失败时按普通补投规则重新排队；processing 中的条目不允许人工抢占。
+     */
     public boolean redeliver(String spoolId) {
-        SpoolLocation location = locate(spoolId);
-        if (location == null) {
+        if (!StringUtils.hasText(spoolId)) {
             return false;
         }
-        // locate 的读可能来自只读副本：主节点 ZREM 返回 0 说明已被别的实例或定时扫描领走，不能再投一份
-        if (redisTemplate.opsForZSet().remove(location.key(), location.json()) == 0) {
+        long now = System.currentTimeMillis();
+        Long claimed = redisTemplate.execute(REDELIVER_SCRIPT,
+                List.of(SPOOL_KEY, PROCESSING_KEY, DEAD_KEY, PAYLOAD_KEY),
+                spoolId, String.valueOf(now + PROCESSING_LEASE_MILLIS));
+        if (!Long.valueOf(1L).equals(claimed)) {
             return false;
         }
-        location.entry().setFailCount(0);
-        if (resend(location.entry())) {
+        SpoolEntry entry = loadEntry(spoolId);
+        if (entry == null) {
+            redisTemplate.opsForZSet().remove(PROCESSING_KEY, spoolId);
+            return false;
+        }
+        boolean sent = false;
+        try {
+            sent = resend(entry);
+        } catch (RuntimeException e) {
+            log.error("手动补投发送异常。submissionId={}", spoolId, e);
+        }
+        if (sent) {
+            complete(spoolId);
             return true;
         }
-        redisTemplate.opsForZSet().add(SPOOL_KEY, toJson(location.entry()), System.currentTimeMillis());
+        fail(entry);
         return false;
     }
 
-    /** 手动转死信：只对待补投队列生效 */
+    /** 手动转死信：只对 pending 生效，processing 由租约自动恢复。 */
     public boolean moveToDead(String spoolId) {
-        SpoolLocation location = locate(spoolId);
-        if (location == null || DEAD_KEY.equals(location.key())) {
+        if (!StringUtils.hasText(spoolId)) {
             return false;
         }
-        return Boolean.TRUE.equals(redisTemplate.execute(MOVE_TO_DEAD_SCRIPT, List.of(SPOOL_KEY, DEAD_KEY),
-                location.json(), String.valueOf(System.currentTimeMillis())));
+        return Long.valueOf(1L).equals(redisTemplate.execute(MOVE_TO_DEAD_SCRIPT,
+                List.of(SPOOL_KEY, DEAD_KEY), spoolId, String.valueOf(System.currentTimeMillis())));
     }
 
-    /** 同步等 confirm 的补投：worker / 管理端是后台线程，不怕阻塞 */
+    private List<String> claimDue() {
+        long now = System.currentTimeMillis();
+        List<?> result = redisTemplate.execute(CLAIM_SCRIPT, List.of(SPOOL_KEY, PROCESSING_KEY),
+                String.valueOf(now), String.valueOf(now + PROCESSING_LEASE_MILLIS),
+                String.valueOf(CLAIM_BATCH_SIZE));
+        if (result == null || result.isEmpty()) {
+            return List.of();
+        }
+        List<String> ids = new ArrayList<>(result.size());
+        for (Object value : result) {
+            ids.add(String.valueOf(value));
+        }
+        return ids;
+    }
+
+    private void recoverExpired() {
+        Long recovered = redisTemplate.execute(RECOVER_SCRIPT,
+                List.of(PROCESSING_KEY, SPOOL_KEY, DEAD_KEY, PAYLOAD_KEY),
+                String.valueOf(System.currentTimeMillis()), String.valueOf(CLAIM_BATCH_SIZE),
+                String.valueOf(MAX_RETRY), String.valueOf(BASE_BACKOFF_MILLIS),
+                String.valueOf(MAX_BACKOFF_MILLIS));
+        if (recovered != null && recovered > 0) {
+            log.error("发现{}条交卷消息 processing 租约过期，已重新入队或转死信", recovered);
+        }
+    }
+
+    private void processClaimed(String submissionId) {
+        SpoolEntry entry = loadEntry(submissionId);
+        if (entry == null) {
+            log.error("交卷暂存 payload 缺失，移除 processing 条目。submissionId={}", submissionId);
+            redisTemplate.opsForZSet().remove(PROCESSING_KEY, submissionId);
+            return;
+        }
+        boolean sent = resend(entry);
+        if (sent) {
+            complete(submissionId);
+            return;
+        }
+        fail(entry);
+    }
+
     private boolean resend(SpoolEntry entry) {
-        CorrelationData correlation = new CorrelationData(UUID.randomUUID().toString());
-        AnswerSubmitMessage message = new AnswerSubmitMessage(
-                entry.getUserId(), entry.getQuestionnaireId(), entry.getAnswers());
+        CorrelationData correlation = new CorrelationData(java.util.UUID.randomUUID().toString());
+        AnswerSubmitMessage message = new AnswerSubmitMessage(entry.getSubmissionId(), entry.getUserId(),
+                entry.getQuestionnaireId(), entry.getAnswers());
         rabbitTemplate.convertAndSend(RabbitMqConfig.SUBMIT_EXCHANGE, RabbitMqConfig.SUBMIT_ROUTING_KEY,
                 message, correlation);
         CorrelationData.Confirm confirm;
@@ -189,50 +342,128 @@ public class AnswerSubmitSpool {
         } catch (ExecutionException | TimeoutException e) {
             return false;
         }
-        return confirm != null && confirm.isAck() && !returnedMessageMarker.consume(correlation.getId());
+        return confirm != null && confirm.isAck() && correlation.getReturned() == null;
     }
 
-    private void collect(List<AnswerSpoolVO> target, String key, String status) {
+    private void complete(String submissionId) {
+        try {
+            redisTemplate.execute(COMPLETE_SCRIPT, List.of(PROCESSING_KEY, PAYLOAD_KEY), submissionId);
+        } catch (RuntimeException e) {
+            // MQ 已确认但清理失败：租约到期后会重投，消费端 submissionId 幂等兜底。
+            log.error("MQ 已确认，但清理 Redis processing 失败，等待租约回收。submissionId={}",
+                    submissionId, e);
+        }
+    }
+
+    private void fail(SpoolEntry entry) {
+        int failCount = entry.getFailCount() + 1;
+        entry.setFailCount(failCount);
+        long now = System.currentTimeMillis();
+        long nextRetryAt = now + backoffMillis(failCount);
+        Long moved = redisTemplate.execute(FAIL_SCRIPT,
+                List.of(PROCESSING_KEY, SPOOL_KEY, DEAD_KEY, PAYLOAD_KEY),
+                entry.getSubmissionId(), toJson(entry), String.valueOf(now),
+                String.valueOf(nextRetryAt), String.valueOf(failCount), String.valueOf(MAX_RETRY));
+        if (!Long.valueOf(1L).equals(moved)) {
+            log.warn("交卷暂存租约已被回收，本次失败状态不再覆盖。submissionId={}", entry.getSubmissionId());
+            return;
+        }
+        if (failCount >= MAX_RETRY) {
+            log.error("交卷消息补投{}次仍失败，转死信。submissionId={}, userId={}, questionnaireId={}",
+                    failCount, entry.getSubmissionId(), entry.getUserId(), entry.getQuestionnaireId());
+        } else {
+            log.warn("交卷消息补投失败，{}毫秒后第{}次重试。submissionId={}",
+                    backoffMillis(failCount), failCount, entry.getSubmissionId());
+        }
+    }
+
+    private void migrateLegacy() {
+        migrateLegacyKey(LEGACY_SPOOL_KEY, SPOOL_KEY);
+        migrateLegacyKey(LEGACY_DEAD_KEY, DEAD_KEY);
+    }
+
+    private void migrateLegacyKey(String legacyKey, String targetKey) {
+        Set<ZSetOperations.TypedTuple<String>> tuples = redisTemplate.opsForZSet().rangeWithScores(legacyKey, 0, -1);
+        if (tuples == null || tuples.isEmpty()) {
+            return;
+        }
+        for (ZSetOperations.TypedTuple<String> tuple : tuples) {
+            String raw = tuple.getValue();
+            if (raw == null) {
+                continue;
+            }
+            SpoolEntry entry;
+            try {
+                entry = objectMapper.readValue(raw, SpoolEntry.class);
+            } catch (JsonProcessingException e) {
+                log.error("旧版交卷暂存解析失败，保留原条目待人工处理。key={}, raw={}", legacyKey, raw, e);
+                continue;
+            }
+            String field = StringUtils.hasText(entry.getSubmissionId()) ? entry.getSubmissionId() : entry.getSpoolId();
+            if (!StringUtils.hasText(field)) {
+                log.error("旧版交卷暂存缺少定位 ID，保留原条目待人工处理。key={}, raw={}", legacyKey, raw);
+                continue;
+            }
+            entry.setSpoolId(field);
+            Long migrated = redisTemplate.execute(MIGRATE_SCRIPT, List.of(legacyKey, PAYLOAD_KEY, targetKey),
+                    raw, field, toJson(entry), String.valueOf(tuple.getScore() == null
+                            ? System.currentTimeMillis() : tuple.getScore().longValue()));
+            if (Long.valueOf(1L).equals(migrated)) {
+                log.warn("旧版交卷暂存已迁移。from={}, submissionId={}", legacyKey, field);
+            }
+        }
+    }
+
+    private SpoolEntry loadEntry(String submissionId) {
+        Object raw = redisTemplate.opsForHash().get(PAYLOAD_KEY, submissionId);
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(String.valueOf(raw), SpoolEntry.class);
+        } catch (JsonProcessingException e) {
+            log.error("交卷暂存 payload 解析失败。submissionId={}", submissionId, e);
+            return null;
+        }
+    }
+
+    private Map<String, SpoolEntry> loadAllPayloads() {
+        Map<Object, Object> raw = redisTemplate.opsForHash().entries(PAYLOAD_KEY);
+        Map<String, SpoolEntry> result = new HashMap<>();
+        for (Map.Entry<Object, Object> item : raw.entrySet()) {
+            try {
+                result.put(String.valueOf(item.getKey()),
+                        objectMapper.readValue(String.valueOf(item.getValue()), SpoolEntry.class));
+            } catch (JsonProcessingException e) {
+                log.warn("交卷暂存 payload 解析失败，管理端列表跳过。field={}", item.getKey());
+            }
+        }
+        return result;
+    }
+
+    private void collect(List<AnswerSpoolVO> target, Map<String, SpoolEntry> payloads,
+                         String key, String status) {
         Set<ZSetOperations.TypedTuple<String>> tuples = redisTemplate.opsForZSet().rangeWithScores(key, 0, -1);
         if (tuples == null) {
             return;
         }
         for (ZSetOperations.TypedTuple<String> tuple : tuples) {
-            try {
-                SpoolEntry entry = objectMapper.readValue(tuple.getValue(), SpoolEntry.class);
-                target.add(AnswerSpoolVO.builder()
-                        .spoolId(entry.getSpoolId())
-                        .userId(entry.getUserId())
-                        .questionnaireId(entry.getQuestionnaireId())
-                        .failCount(entry.getFailCount())
-                        .firstFailAt(entry.getFirstFailAt())
-                        .nextRetryAt("spool".equals(status) ? tuple.getScore().longValue() : null)
-                        .status(status)
-                        .build());
-            } catch (JsonProcessingException e) {
-                log.warn("暂存消息解析失败，管理端列表跳过该条。raw={}", tuple.getValue());
-            }
-        }
-    }
-
-    private SpoolLocation locate(String spoolId) {
-        for (String key : new String[]{SPOOL_KEY, DEAD_KEY}) {
-            Set<String> members = redisTemplate.opsForZSet().range(key, 0, -1);
-            if (members == null) {
+            String submissionId = tuple.getValue();
+            SpoolEntry entry = submissionId == null ? null : payloads.get(submissionId);
+            if (entry == null) {
                 continue;
             }
-            for (String json : members) {
-                try {
-                    SpoolEntry entry = objectMapper.readValue(json, SpoolEntry.class);
-                    if (spoolId.equals(entry.getSpoolId())) {
-                        return new SpoolLocation(key, json, entry);
-                    }
-                } catch (JsonProcessingException e) {
-                    // 解析损坏的条目交给定时扫描转死信，这里跳过
-                }
-            }
+            Long timestamp = tuple.getScore() == null ? null : tuple.getScore().longValue();
+            target.add(AnswerSpoolVO.builder()
+                    .spoolId(entry.getSpoolId())
+                    .userId(entry.getUserId())
+                    .questionnaireId(entry.getQuestionnaireId())
+                    .failCount(entry.getFailCount())
+                    .firstFailAt(entry.getFirstFailAt())
+                    .nextRetryAt("dead".equals(status) ? null : timestamp)
+                    .status(status)
+                    .build());
         }
-        return null;
     }
 
     private long backoffMillis(int failCount) {
@@ -247,25 +478,25 @@ public class AnswerSubmitSpool {
         }
     }
 
-    private record SpoolLocation(String key, String json, SpoolEntry entry) {
-    }
-
     @Data
     static class SpoolEntry {
-
-        /** 管理端定位用的条目 ID */
+        /** 管理端定位字段，新数据等于 submissionId，旧数据沿用原 spoolId */
         private String spoolId;
 
+        /** 交卷意图稳定 ID；旧版本数据为空 */
+        private String submissionId;
+
+        /** 序列化为字符串，避免 Redis Lua cjson 在租约恢复时把 53 位以上整数转成 double 丢精度 */
+        @JsonSerialize(using = ToStringSerializer.class)
         private Long userId;
 
         private Integer questionnaireId;
 
         private String answers;
 
-        /** 已补投失败次数 */
+        /** 已知失败次数；processing 租约过期也计一次 */
         private int failCount;
 
-        /** 首次投递失败时间戳 */
         private long firstFailAt;
     }
 }

@@ -1,6 +1,5 @@
 package com.guizhou.survey.exam.config;
 
-import com.guizhou.survey.exam.mq.ReturnedMessageMarker;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.DirectExchange;
@@ -10,7 +9,6 @@ import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
-import org.springframework.boot.autoconfigure.amqp.RabbitTemplateCustomizer;
 import org.springframework.boot.autoconfigure.amqp.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -115,17 +113,6 @@ public class RabbitMqConfig {
     @Bean
     public MessageConverter jacksonMessageConverter() {
         return new Jackson2JsonMessageConverter();
-    }
-
-    /**
-     * mandatory 退回的登记：路由不到队列时 broker 触发 Returns 回调，但之后仍会回 confirm ack，
-     * 两个回调不同线程——登记 correlationId，Producer/Spool 在 confirm 里凭登记判"假成功"。
-     * （confirm 开关在 Nacos：publisher-confirm-type=correlated、publisher-returns=true）
-     */
-    @Bean
-    public RabbitTemplateCustomizer returnedMessageCustomizer(ReturnedMessageMarker returnedMessageMarker) {
-        return template -> template.setReturnsCallback(returned ->
-                returnedMessageMarker.mark(returned.getMessage().getMessageProperties().getCorrelationId()));
     }
 
     /**

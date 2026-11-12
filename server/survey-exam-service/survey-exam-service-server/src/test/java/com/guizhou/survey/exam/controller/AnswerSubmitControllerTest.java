@@ -28,6 +28,7 @@ class AnswerSubmitControllerTest {
         item.setQuestionId(1);
         item.setValue("A");
         AnswerSubmitRequestDTO request = new AnswerSubmitRequestDTO();
+        request.setSubmissionId("9f1c2a6b-4a7e-4f3b-a5f7-0d1c2b3a4e5f");
         request.setAnswers(List.of(item));
         return request;
     }

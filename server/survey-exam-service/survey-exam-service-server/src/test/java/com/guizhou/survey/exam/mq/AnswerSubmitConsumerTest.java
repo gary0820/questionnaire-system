@@ -1,38 +1,122 @@
 package com.guizhou.survey.exam.mq;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.guizhou.survey.exam.config.RabbitMqConfig;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.rabbitmq.client.Channel;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class AnswerSubmitConsumerTest {
     private final AnswerMapper answerMapper = mock(AnswerMapper.class);
     private final RabbitTemplate rabbitTemplate = mock(RabbitTemplate.class);
     private final Channel channel = mock(Channel.class);
     private final AnswerSubmitConsumer consumer =
-            new AnswerSubmitConsumer(answerMapper, rabbitTemplate);
+            new AnswerSubmitConsumer(answerMapper, rabbitTemplate, new ObjectMapper());
 
     @Test
-    void repeatedMessagesAppendRepeatedHistoryRows() throws Exception {
-        AnswerSubmitMessage message = new AnswerSubmitMessage(
-                2L, 9, "[{\"questionId\":1,\"value\":\"A\"}]");
-        Message raw = new Message("{}".getBytes(StandardCharsets.UTF_8), new MessageProperties());
+    void repeatedMessageUsesSameDeterministicPrimaryKeyAndDuplicateIsAcked() throws Exception {
+        AnswerSubmitMessage message = message("9f1c2a6b-4a7e-4f3b-a5f7-0d1c2b3a4e5f");
+        Message raw = message();
+        when(answerMapper.insert(any(Answer.class))).thenReturn(1).thenThrow(new DuplicateKeyException("duplicate"));
+        Answer existing = entity(message);
+        existing.setAnswers("[ {\"questionId\": 1, \"value\": \"A\"} ]");
+        when(answerMapper.selectById(anyLong())).thenReturn(existing);
 
         consumer.onMessage(message, raw, channel, 1L);
         consumer.onMessage(message, raw, channel, 2L);
 
-        verify(answerMapper, times(2)).insert(any(Answer.class));
+        ArgumentCaptor<Answer> inserts = ArgumentCaptor.forClass(Answer.class);
+        verify(answerMapper, times(2)).insert(inserts.capture());
+        assertEquals(inserts.getAllValues().get(0).getId(), inserts.getAllValues().get(1).getId());
         verify(channel).basicAck(1L, false);
         verify(channel).basicAck(2L, false);
+        verify(rabbitTemplate, never()).convertAndSend(any(String.class), any(String.class), any(Object.class));
+    }
+
+    @Test
+    void legacyMessageWithoutSubmissionIdStillInserts() throws Exception {
+        AnswerSubmitMessage message = new AnswerSubmitMessage(null, 2L, 9,
+                "[{\"questionId\":1,\"value\":\"A\"}]");
+
+        consumer.onMessage(message, message(), channel, 3L);
+
+        verify(answerMapper).insert(any(Answer.class));
+        verify(channel).basicAck(3L, false);
+    }
+
+    @Test
+    void duplicateWithDifferentContentGoesToDeadLetter() throws Exception {
+        AnswerSubmitMessage message = message("9f1c2a6b-4a7e-4f3b-a5f7-0d1c2b3a4e5f");
+        when(answerMapper.insert(any(Answer.class))).thenThrow(new DuplicateKeyException("duplicate"));
+        Answer existing = entity(message);
+        existing.setAnswers("[{\"questionId\":1,\"value\":\"B\"}]");
+        when(answerMapper.selectById(anyLong())).thenReturn(existing);
+
+        consumer.onMessage(message, message(), channel, 7L);
+
+        verify(rabbitTemplate).convertAndSend(RabbitMqConfig.DEAD_EXCHANGE,
+                RabbitMqConfig.DEAD_ROUTING_KEY, message);
+        verify(channel).basicAck(7L, false);
+    }
+
+    @Test
+    void transientInsertFailureIsRejectedForRetry() throws Exception {
+        when(answerMapper.insert(any(Answer.class))).thenThrow(new IllegalStateException("db down"));
+
+        consumer.onMessage(message("submission-transient"), message(), channel, 9L);
+
+        verify(channel).basicReject(9L, false);
+        verify(channel, never()).basicAck(9L, false);
+    }
+
+    @Test
+    void exhaustedRetriesGoToDeadLetterWithoutInsert() throws Exception {
+        Message raw = message();
+        raw.getMessageProperties().setHeader("x-death",
+                List.of(Map.of("queue", RabbitMqConfig.SUBMIT_QUEUE, "count", RabbitMqConfig.MAX_RETRY_COUNT)));
+        AnswerSubmitMessage message = message("submission-exhausted");
+
+        consumer.onMessage(message, raw, channel, 11L);
+
+        verify(answerMapper, never()).insert(any(Answer.class));
+        verify(rabbitTemplate).convertAndSend(RabbitMqConfig.DEAD_EXCHANGE,
+                RabbitMqConfig.DEAD_ROUTING_KEY, message);
+        verify(channel).basicAck(11L, false);
+    }
+
+    private AnswerSubmitMessage message(String submissionId) {
+        return new AnswerSubmitMessage(submissionId, 2L, 9,
+                "[{\"questionId\":1,\"value\":\"A\"}]");
+    }
+
+    private Message message() {
+        return new Message("{}".getBytes(StandardCharsets.UTF_8), new MessageProperties());
+    }
+
+    private Answer entity(AnswerSubmitMessage message) {
+        Answer answer = new Answer();
+        answer.setUserId(message.getUserId());
+        answer.setQuestionnaireId(message.getQuestionnaireId());
+        answer.setAnswers(message.getAnswers());
+        return answer;
     }
 }

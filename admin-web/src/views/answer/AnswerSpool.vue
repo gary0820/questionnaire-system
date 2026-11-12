@@ -6,6 +6,7 @@
       <el-form-item label="状态">
         <el-select v-model="query.status" size="small" placeholder="全部" style="width: 140px" clearable>
           <el-option label="待补投" value="spool" />
+          <el-option label="处理中" value="processing" />
           <el-option label="死信" value="dead" />
         </el-select>
       </el-form-item>
@@ -33,22 +34,28 @@
       <el-table-column label="首次失败时间" width="170">
         <template #default="{ row }">{{ fmtTime(row.firstFailAt) }}</template>
       </el-table-column>
-      <el-table-column label="下次补投时间" width="170">
+      <el-table-column label="下次处理时间" width="170">
         <template #default="{ row }">{{ row.status === 'dead' ? '—' : fmtTime(row.nextRetryAt) }}</template>
       </el-table-column>
       <el-table-column label="状态" width="90" align="center">
         <template #default="{ row }">
-          <el-tag size="mini" :type="row.status === 'dead' ? 'danger' : 'info'">
-            {{ row.status === 'dead' ? '死信' : '待补投' }}
+          <el-tag size="mini" :type="statusTagType(row.status)">
+            {{ statusText(row.status) }}
           </el-tag>
         </template>
       </el-table-column>
       <el-table-column label="操作" min-width="150" fixed="right">
         <template #default="{ row }">
-          <el-button v-permission="'survey:spool:retry'" size="mini" type="text" @click="redeliver(row)">重新投递</el-button>
+          <el-button
+            v-permission="'survey:spool:retry'"
+            size="mini"
+            type="text"
+            :disabled="row.status === 'processing'"
+            @click="redeliver(row)"
+          >重新投递</el-button>
           <el-button
             v-permission="'survey:spool:dead'"
-            v-if="row.status !== 'dead'"
+            v-if="row.status === 'spool'"
             size="mini"
             type="text"
             class="danger"
@@ -67,8 +74,8 @@
 /**
  * 交卷补投
  *
- * 后端链路：Producer 发布确认失败 → Redis ZSET（exam:mq:spool:answer-submit）→
- * 后台定时补投 → 20 次失败转死信 ZSET（exam:mq:dead:answer-submit）。
+ * 后端链路：Producer 未获持久化确认 → Redis pending → processing(租约) →
+ * MQ 确认后删除；失败退避重排，20 次后转死信。processing 租约到期会自动恢复。
  * 接口：src/api/answerSpool.js → GET/POST /api/exam/answer-spool。
  */
 import PageHeader from '@/components/base/PageHeader.vue'
@@ -155,6 +162,16 @@ export default {
       await moveSpoolToDead(row.spoolId).catch(() => {})
       this.$message.success('已处理')
       this.load()
+    },
+
+    statusText (status) {
+      return { spool: '待补投', processing: '处理中', dead: '死信' }[status] || status
+    },
+
+    statusTagType (status) {
+      if (status === 'dead') return 'danger'
+      if (status === 'processing') return 'warning'
+      return 'info'
     },
 
     fmtTime (ts) {

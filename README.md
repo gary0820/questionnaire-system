@@ -20,7 +20,7 @@
 | 限流熔断 | **Sentinel** | 网关按路由做总额限流 + 慢调用熔断；规则存 Nacos，改完即时生效 |
 | 数据库 | MySQL **8.4** | 库名 `survey_db_new`，字符集 `utf8mb4`（**一个库，服务边界靠约定**） |
 | 缓存 | Redis | 端口 6379，存登录会话（网关统一校验） |
-| 队列 | RabbitMQ | 阶段 3.4 起用于提交异步落库，**目前尚未接入** |
+| 队列 | RabbitMQ | 交卷先获得持久化 publisher confirm，失败转 Redis 暂存补投，消费端按 submissionId 幂等落库 |
 | 答卷端 | Vue **2.6.14** + Element UI 2.15.14 | `exam-web`，端口 **8090** |
 | 管理端 | Vue **2.6.14** + Element UI + ECharts 5 | `admin-web`，端口 **8091** |
 

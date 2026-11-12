@@ -38,6 +38,10 @@ function page (fetchQuestionPaper, questionnaireId = fixture.id, submitPaper = a
     '@/components/exam/QuestionList.vue': {},
     '@/components/exam/QuestionNavigator.vue': {},
     '@/components/exam/SubmitConfirmDialog.vue': {},
+    '@/utils/submission': {
+      getOrCreateSubmissionId: (userId, questionnaireId) => 'submission-' + userId + '-' + questionnaireId,
+      clearSubmissionIntent: () => {}
+    },
     '@shared/question': {
       clearDraft: () => {},
       evaluateRules: (questions, rules, answers) => ({
@@ -55,7 +59,7 @@ function page (fetchQuestionPaper, questionnaireId = fixture.id, submitPaper = a
   }).default
   const vm = new Vue(component)
   const redirects = []
-  vm.$store = { state: { profile: { questionnaireId } }, getters: {} }
+  vm.$store = { state: { profile: { userId: '1001', questionnaireId } }, getters: {} }
   vm.$router = { replace: target => redirects.push(target) }
   return { vm, redirects }
 }
@@ -65,11 +69,18 @@ test('取题API使用公开路径和已选问卷参数，不调用内部接口�
   const expected = paper()
   const api = loadModule(readFileSync(path.join(__dirname, '../src/api/exam.js'), 'utf8'), {
     '@/utils/request': {
-      get: (...args) => { calls.push(args); return Promise.resolve(expected) }
+      get: (...args) => { calls.push(args); return Promise.resolve(expected) },
+      post: (...args) => { calls.push(args); return Promise.resolve({}) }
     }
   })
   assert.deepEqual(await api.fetchQuestionPaper(fixture.id), expected)
   assert.deepEqual(calls, [['/question/paper', { params: { questionnaireId: fixture.id } }]])
+
+  await api.submitAnswers([{ questionId: 1, value: 'A' }], 'submission-id')
+  assert.deepEqual(calls[1], ['/exam/answer/submit', {
+    submissionId: 'submission-id',
+    answers: [{ questionId: 1, value: 'A' }]
+  }])
 })
 
 test('页面模板编译通过，并接入题目列表和答题卡', () => {
@@ -208,8 +219,8 @@ test('答题卡按渲染器真实锚点定位题目', () => {
 
 test('未触发规则时按可见题目提交，并进入成功状态', async () => {
   const submitted = []
-  const { vm } = page(async () => paper(), fixture.id, async answers => {
-    submitted.push(answers)
+  const { vm } = page(async () => paper(), fixture.id, async (answers, submissionId) => {
+    submitted.push({ answers, submissionId })
   })
   await vm.start()
   vm.onAnswer({ id: String(fixture.questions[0].id), value: 'A' })
@@ -217,7 +228,8 @@ test('未触发规则时按可见题目提交，并进入成功状态', async ()
   await vm.confirmSubmit()
   assert.equal(vm.submitted, true)
   assert.equal(submitted.length, 1)
-  assert.equal(submitted[0][0].questionId, Number(fixture.questions[0].id))
+  assert.equal(submitted[0].answers[0].questionId, Number(fixture.questions[0].id))
+  assert.equal(submitted[0].submissionId, 'submission-1001-' + fixture.id)
 
   vm.retryAnswering()
   assert.equal(vm.submitted, false)

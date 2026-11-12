@@ -18,6 +18,9 @@ public class AnswerSubmitMessage implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    /** 一次交卷意图的稳定 UUID；重投和补投必须原样保留 */
+    private String submissionId;
+
     /** 答卷者 exam_user.id */
     private Long userId;
 

@@ -29,9 +29,12 @@ export function fetchQuestionPaper (questionnaireId) {
   return request.get('/question/paper', { params: { questionnaireId } })
 }
 
-/** 正式交卷；每次成功请求都由后端新增一条答卷记录。 */
-export function submitAnswers (answers) {
-  return request.post('/exam/answer/submit', { answers })
+/**
+ * 正式交卷。submissionId 表示一次用户交卷意图：
+ * 超时/断网重试必须复用，用户主动再次填写时重新生成。
+ */
+export function submitAnswers (answers, submissionId) {
+  return request.post('/exam/answer/submit', { submissionId, answers })
 }
 
 /**

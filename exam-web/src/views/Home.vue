@@ -75,6 +75,7 @@ import SubmitConfirmDialog from '@/components/exam/SubmitConfirmDialog.vue'
 import ExamLayout from '@/components/ExamLayout.vue'
 import GradientButton from '@/components/GradientButton.vue'
 import { clearDraft, evaluateRules, initAnswers, toPayload, validateAll } from '@shared/question'
+import { clearSubmissionIntent, getOrCreateSubmissionId } from '@/utils/submission'
 
 export default {
   name: 'ExamHomeView',
@@ -215,11 +216,15 @@ export default {
       if (!result.ok) return
       this.submitting = true
       this.submitError = ''
+      const payload = toPayload(this.visibleQuestions, this.answers)
+      const questionnaireId = this.paper.questionnaire.id
+      const submissionId = getOrCreateSubmissionId(this.profile.userId, questionnaireId, payload)
       try {
-        await submitAnswers(toPayload(this.visibleQuestions, this.answers))
+        await submitAnswers(payload, submissionId)
         this.submitDialogVisible = false
         this.submitted = true
-        if (this.paper) clearDraft(this.paper.questionnaire.id)
+        clearDraft(questionnaireId)
+        clearSubmissionIntent(this.profile.userId, questionnaireId)
       } catch (error) {
         this.submitError = error.message || '交卷失败，请稍后重试'
       } finally {

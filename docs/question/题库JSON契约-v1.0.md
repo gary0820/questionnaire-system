@@ -147,7 +147,8 @@
 ## 6. 交卷契约
 
 - 实际接口：`POST /api/exam/answer/submit`。
-- 请求仅有 `answers` 数组；问卷和用户身份取可信会话，不允许客户端指定 userId、questionnaireId。
+- 请求包含稳定 `submissionId`（UUID）与 `answers` 数组；问卷和用户身份取可信会话，不允许客户端指定 userId、questionnaireId。
+- 同一次交卷意图的超时/刷新重试必须复用 `submissionId`；消费端据此保证故障重投只落一行。
 - 每项为 `{"questionId": 正整数, "value": 题型对应值}`，同一 questionId 不得重复。
 - 未答题没有条目，不使用 null、空字符串、空数组或空对象占位；多选中的重复值也应拒绝。
 - 必答、选项合法性、题目归属和跳转可见性应由 exam 提交前校验；数据库能存 JSON 不代表内容合法。

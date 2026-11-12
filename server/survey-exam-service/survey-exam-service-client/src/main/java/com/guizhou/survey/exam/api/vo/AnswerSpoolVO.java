@@ -14,7 +14,7 @@ import lombok.Data;
 @Schema(description = "交卷消息暂存条目")
 public class AnswerSpoolVO {
 
-    /** 条目 ID（ZSET member 内的 uuid），手动补投/转死信按它定位 */
+    /** 条目 ID（新数据为 submissionId），手动补投/转死信按它定位 */
     @Schema(description = "条目 ID，手动补投/转死信按它定位")
     private String spoolId;
 
@@ -33,11 +33,11 @@ public class AnswerSpoolVO {
     @Schema(description = "首次投递失败时间戳（毫秒）")
     private Long firstFailAt;
 
-    /** 下次补投时间戳；死信为 null */
-    @Schema(description = "下次补投时间戳（毫秒）；死信为 null")
+    /** 待补投的下次重试时间；处理中是租约到期时间；死信为 null */
+    @Schema(description = "待补投的下次重试时间；处理中是租约到期时间；死信为 null（毫秒）")
     private Long nextRetryAt;
 
-    /** spool=待补投，dead=死信 */
-    @Schema(description = "状态：spool=待补投，dead=死信", example = "spool")
+    /** spool=待补投，processing=处理中，dead=死信 */
+    @Schema(description = "状态：spool=待补投，processing=处理中，dead=死信", example = "spool")
     private String status;
 }

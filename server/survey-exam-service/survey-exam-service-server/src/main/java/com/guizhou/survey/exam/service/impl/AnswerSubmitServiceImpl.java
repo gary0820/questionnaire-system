@@ -17,7 +17,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-/** 每次合法交卷都投递一条新记录，不执行 allowMultiple 拦截。 */
+/** 每次用户主动交卷意图都投递一条消息；同一 submissionId 的故障重投由消费端幂等。 */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -49,8 +49,8 @@ public class AnswerSubmitServiceImpl implements AnswerSubmitService {
         }
         validator.validate(paper, request.getAnswers());
 
-        AnswerSubmitMessage message = new AnswerSubmitMessage(user.getUserId(), user.getQuestionnaireId(),
-                objectMapper.valueToTree(request.getAnswers()).toString());
+        AnswerSubmitMessage message = new AnswerSubmitMessage(request.getSubmissionId(), user.getUserId(),
+                user.getQuestionnaireId(), objectMapper.valueToTree(request.getAnswers()).toString());
         producer.send(message);
     }
 }

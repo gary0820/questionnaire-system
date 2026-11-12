@@ -9,6 +9,7 @@ import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerItemDTO;
 import com.guizhou.survey.exam.api.dto.AnswerSubmitRequestDTO;
+import com.guizhou.survey.exam.mq.AnswerSubmitMessage;
 import com.guizhou.survey.exam.mq.AnswerSubmitProducer;
 import com.guizhou.survey.exam.support.AnswerSubmissionValidator;
 import com.guizhou.survey.question.api.client.QuestionClient;
@@ -16,6 +17,7 @@ import com.guizhou.survey.question.api.dto.QuestionDTO;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,7 +51,11 @@ class AnswerSubmitServiceImplTest {
         service.submit(request());
 
         verify(validator).validate(any(), any());
-        verify(producer).send(any());
+        ArgumentCaptor<AnswerSubmitMessage> message = ArgumentCaptor.forClass(AnswerSubmitMessage.class);
+        verify(producer).send(message.capture());
+        assertEquals("9f1c2a6b-4a7e-4f3b-a5f7-0d1c2b3a4e5f", message.getValue().getSubmissionId());
+        assertEquals(2L, message.getValue().getUserId());
+        assertEquals(9, message.getValue().getQuestionnaireId());
     }
 
     @Test
@@ -111,6 +117,7 @@ class AnswerSubmitServiceImplTest {
         answer.setQuestionId(1);
         answer.setValue("A");
         AnswerSubmitRequestDTO request = new AnswerSubmitRequestDTO();
+        request.setSubmissionId("9f1c2a6b-4a7e-4f3b-a5f7-0d1c2b3a4e5f");
         request.setAnswers(List.of(answer));
         return request;
     }

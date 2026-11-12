@@ -34,7 +34,7 @@ public class AdminAnswerSpoolController {
     private final AdminAnswerSpoolService spoolService;
 
     @GetMapping
-    @Operation(summary = "交卷补投列表", description = "合并待补投与死信两个 ZSET，按 nextRetryAt 升序（死信排最后），内存分页")
+    @Operation(summary = "交卷补投列表", description = "合并待补投、处理中与死信三个 ZSET，按 nextRetryAt 升序（死信排最后），内存分页")
     public Result<AnswerSpoolPageVO> list(@Valid AnswerSpoolQueryDTO query) {
         return Result.ok(spoolService.list(query));
     }
@@ -42,13 +42,13 @@ public class AdminAnswerSpoolController {
     @PostMapping("/{spoolId}/redeliver")
     @RequirePermission(PermissionCodes.SPOOL_RETRY)
     @Operation(summary = "手动重新投递",
-            description = "摘除条目后立即同步等 confirm 补投；失败时计数清零重新排队并返回业务错误码（人工干预视为新一轮）")
+            description = "原子认领后立即同步等 confirm 补投；失败时按普通规则重新排队并返回业务错误码")
     public Result<Void> redeliver(
             @Parameter(description = "条目 ID", example = "9f1c2a6b")
             @PathVariable String spoolId) {
         return spoolService.redeliver(spoolId)
                 ? Result.ok()
-                : Result.fail(ResultCode.BIZ_ERROR, "补投失败：条目不存在，或 MQ 仍不可达（已重新排队）");
+                : Result.fail(ResultCode.BIZ_ERROR, "补投失败：条目不存在、正在处理，或 MQ 仍不可达（已重新排队）");
     }
 
     @PostMapping("/{spoolId}/dead")
