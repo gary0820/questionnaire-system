@@ -44,8 +44,8 @@
       </el-col>
     </el-row>
 
-    <chart-panel v-if="questionnaires.length" title="提交趋势" desc="按小时聚合，垂直陡升通常是统一组织填报">
-      <trend-line-chart :points="trend" :height="260" />
+    <chart-panel v-if="questionnaires.length" title="提交趋势" :desc="trendDescription">
+      <trend-line-chart :points="trendView.points" :height="260" />
     </chart-panel>
 
     <section-card v-if="questionnaires.length" title="辖区明细">
@@ -117,6 +117,7 @@ import TrendLineChart from '@/components/chart/TrendLineChart.vue'
 import { getReportDashboard, getScopedQuestionnaires } from '@/api/report'
 import { protectedDownload } from '@/utils/protectedDownload'
 import { withReportRowKeys } from '@/utils/reportRows.mjs'
+import { buildAdaptiveTrend } from '@/utils/trendBuckets.mjs'
 import EmptyState from '@/components/base/EmptyState.vue'
 
 export default {
@@ -143,9 +144,18 @@ export default {
   },
 
   computed: {
-    /** 趋势的粒度：全省看小时更直观，改成 day 只需换这一个字面量 */
+    /** 先取最细的小时数据，再由 trendView 按实际跨度自适应聚合。 */
     bucket () {
       return 'hour'
+    },
+
+    /** 长周期自动收敛到天/周/月，避免几千个小时点挤在坐标轴上。 */
+    trendView () {
+      return buildAdaptiveTrend(this.trend)
+    },
+
+    trendDescription () {
+      return `${this.trendView.unitLabel}聚合，垂直陡升通常是统一组织填报`
     }
   },
 

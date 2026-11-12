@@ -10,7 +10,7 @@
  *   · 正常曲线是开考后 30 分钟陡升、之后缓慢爬升；
  *   · 如果某一小时突然垂直上去，通常是"老师统一代填"；
  *   · 如果全天几乎为零，说明通知没到位或账号发错了。
- * 所以 x 轴按时间顺序原样铺，不做聚合、不排序 —— 排序会把这个信号抹掉。
+ * 调用方会按时间跨度选择小时/天/周/月粒度；本组件保留时间顺序原样展示。
  */
 import BaseChart from './BaseChart.vue'
 
@@ -29,6 +29,10 @@ export default {
   computed: {
     list () {
       return (this.points || []).filter(p => p && p.time !== undefined)
+    },
+
+    labelInterval () {
+      return Math.max(0, Math.ceil(this.list.length / 8) - 1)
     },
 
     option () {
@@ -50,8 +54,9 @@ export default {
           axisLabel: {
             color: '#909399',
             fontSize: 11,
-            // 时间点多时自动隔几个标一个，避免标签重叠成黑块
-            interval: 'auto'
+            // 最多保留约 8 个时间标签，避免长周期文字重叠。
+            interval: this.labelInterval,
+            hideOverlap: true
           }
         },
         yAxis: {
