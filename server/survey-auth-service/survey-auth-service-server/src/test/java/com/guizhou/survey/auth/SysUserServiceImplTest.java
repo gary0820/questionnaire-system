@@ -2,6 +2,7 @@ package com.guizhou.survey.auth;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
@@ -12,6 +13,9 @@ import com.guizhou.survey.auth.entity.SysOrg;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.auth.support.AdminAccountCredentialService;
+import com.guizhou.survey.auth.support.AdminLoginSnapshotCache;
+import com.guizhou.survey.auth.support.AdminLoginSnapshotSyncManager;
+import com.guizhou.survey.auth.support.AfterCommitExecutor;
 import com.guizhou.survey.auth.service.impl.SysUserServiceImpl;
 import com.guizhou.survey.auth.service.RbacService;
 import com.guizhou.survey.common.api.BizException;
@@ -30,21 +34,22 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.dao.DuplicateKeyException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 后台账号的提权防护、密码加密与「停用不许停自己」。
+ * 后台账号的提权防护、明文密码与「停用不许停自己」。
  *
  * @author auth @since 2026-11-02
  */
@@ -53,8 +58,6 @@ class SysUserServiceImplTest {
 
     @Mock
     private SysUserMapper sysUserMapper;
-    @Mock
-    private PasswordEncoder passwordEncoder;
     @Mock
     private SessionRevoker sessionRevoker;
     @Mock
@@ -65,6 +68,12 @@ class SysUserServiceImplTest {
     private RbacService rbacService;
     @Mock
     private AdminAccountCredentialService credentialService;
+    @Mock
+    private AdminLoginSnapshotCache adminLoginSnapshotCache;
+    @Mock
+    private AdminLoginSnapshotSyncManager adminLoginSnapshotSyncManager;
+    @Mock
+    private AfterCommitExecutor afterCommitExecutor;
     @Spy
     private com.guizhou.survey.auth.support.InitialPasswordPolicy initialPasswordPolicy =
             new com.guizhou.survey.auth.support.InitialPasswordPolicy();
@@ -84,6 +93,10 @@ class SysUserServiceImplTest {
                 .superAdmin(true).permissions(java.util.List.of(PermissionCodes.ALL)).build());
         org.mockito.Mockito.lenient().when(rbacService.requireEnabledRole(any()))
                 .thenAnswer(call -> role((Long) call.getArgument(0), 4));
+        lenient().doAnswer(invocation -> {
+            invocation.<Runnable>getArgument(0).run();
+            return null;
+        }).when(afterCommitExecutor).execute(any(Runnable.class));
     }
 
     @AfterEach
@@ -124,12 +137,9 @@ class SysUserServiceImplTest {
 
     @Test
     void create_usesGeneratedUsernameAndDefaultPassword() {
-        // sys_user 的密码列是 BCrypt 密文，与 exam_user 的懒加密不同，必须入库前加密
         when(sysUserMapper.selectCount(any())).thenReturn(0L);
         when(credentialService.generateUnique()).thenReturn(
                 new AdminAccountCredentialService.GeneratedCredential("ab12cd34ef", "Aa123456"));
-        when(passwordEncoder.encode("Aa123456")).thenReturn(
-                "$2a$10$fakehashfakehashfakehashfakehashfakehashfakehashfak");
 
         service.create(createDto());
 
@@ -137,8 +147,7 @@ class SysUserServiceImplTest {
         verify(sysUserMapper).insert(captor.capture());
         SysUser saved = captor.getValue();
         assertEquals("ab12cd34ef", saved.getUsername());
-        assertNotEquals("Aa123456", saved.getPassword());
-        assertTrue(saved.getPassword().startsWith("$2a$"));
+        assertEquals("Aa123456", saved.getPassword());
         assertEquals(Roles.ADMIN, saved.getRole());
         assertEquals(2L, saved.getRoleId());
         // 新账号默认启用
@@ -166,11 +175,19 @@ class SysUserServiceImplTest {
     @Test
     void updateStatus_revokesSessionsWhenDisabled() {
         // 网关只读 Redis 不查库：不删会话，旧 token 在过期前照样能进管理端
+        SysUser existing = new SysUser();
+        existing.setId(2L);
+        existing.setUsername("viewer");
+        existing.setRole(Roles.ADMIN);
+        existing.setRoleId(2L);
+        existing.setStatus(1);
+        when(sysUserMapper.selectById(2L)).thenReturn(existing);
         when(sysUserMapper.update(isNull(), any())).thenReturn(1);
 
         service.updateStatus(2L, 0);
 
         verify(sysUserMapper).update(isNull(), any());
+        verify(adminLoginSnapshotCache).put(argThat(snapshot -> snapshot.getStatus() == 0));
         verify(sessionRevoker).revokeAdminSessions(2L);
     }
 
@@ -195,12 +212,66 @@ class SysUserServiceImplTest {
 
     @Test
     void resetPasswordRevokesExistingSessions() {
-        when(passwordEncoder.encode("newpass123")).thenReturn("$2a$10$newhash");
+        SysUser existing = new SysUser();
+        existing.setId(2L);
+        existing.setUsername("viewer");
+        existing.setPassword("oldpass");
+        existing.setRole(Roles.ADMIN);
+        existing.setRoleId(2L);
+        existing.setStatus(1);
+        when(sysUserMapper.selectById(2L)).thenReturn(existing);
         when(sysUserMapper.update(isNull(), any())).thenReturn(1);
 
         service.resetPassword(2L, "newpass123");
 
+        ArgumentCaptor<LambdaUpdateWrapper<SysUser>> updateCaptor =
+                ArgumentCaptor.forClass(LambdaUpdateWrapper.class);
+        verify(sysUserMapper).update(isNull(), updateCaptor.capture());
+        assertTrue(updateCaptor.getValue().getParamNameValuePairs().containsValue("newpass123"));
         verify(sessionRevoker).revokeAdminSessions(2L);
+    }
+
+    @Test
+    void create_cachesPlaintextSnapshotAfterInsert() {
+        when(sysUserMapper.selectCount(any())).thenReturn(0L);
+        when(credentialService.generateUnique()).thenReturn(
+                new AdminAccountCredentialService.GeneratedCredential("ab12cd34ef", "Aa123456"));
+
+        service.create(createDto());
+
+        verify(adminLoginSnapshotCache).put(argThat(snapshot ->
+                "ab12cd34ef".equals(snapshot.getUsername())
+                        && "Aa123456".equals(snapshot.getPassword())));
+    }
+
+    @Test
+    void resetPassword_cachesNewPlaintextAfterDatabaseUpdate() {
+        SysUser existing = new SysUser();
+        existing.setId(2L);
+        existing.setUsername("viewer");
+        existing.setPassword("oldpass");
+        existing.setStatus(1);
+        existing.setRoleId(2L);
+        when(sysUserMapper.selectById(2L)).thenReturn(existing);
+        when(sysUserMapper.update(isNull(), any())).thenReturn(1);
+
+        service.resetPassword(2L, "newpass123");
+
+        verify(adminLoginSnapshotCache).put(argThat(snapshot ->
+                "viewer".equals(snapshot.getUsername())
+                        && "newpass123".equals(snapshot.getPassword())));
+        verify(sessionRevoker).revokeAdminSessions(2L);
+    }
+
+    @Test
+    void startLoginSnapshotSync_delegatesToAsyncManager() {
+        com.guizhou.survey.auth.api.vo.LoginSyncTaskVO task =
+                new com.guizhou.survey.auth.api.vo.LoginSyncTaskVO();
+        task.setTaskId("task-1");
+        when(adminLoginSnapshotSyncManager.start()).thenReturn(task);
+
+        assertEquals("task-1", service.startLoginSnapshotSync().getTaskId());
+        verify(adminLoginSnapshotSyncManager).start();
     }
 
     @Test
@@ -279,6 +350,7 @@ class SysUserServiceImplTest {
     void batchDeleteRemovesRegularAccountsAndRevokesSessions() {
         SysUser user = new SysUser();
         user.setId(2L);
+        user.setUsername("viewer");
         user.setRoleId(2L);
         when(sysUserMapper.selectList(any())).thenReturn(java.util.List.of(user));
         when(rbacService.findRole(2L)).thenReturn(role(2L, 3));
@@ -287,6 +359,7 @@ class SysUserServiceImplTest {
         assertEquals(1, service.batchDelete(java.util.List.of(2L)));
 
         verify(sysUserMapper).deleteBatchIds(any());
+        verify(adminLoginSnapshotCache).deleteAll(java.util.List.of("viewer"));
         verify(sessionRevoker).revokeAdminSessions(2L);
     }
 

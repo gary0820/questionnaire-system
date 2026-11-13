@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
+import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
@@ -18,6 +19,9 @@ import com.guizhou.survey.auth.service.OrgScopeService;
 import com.guizhou.survey.auth.service.OrgCatalogService;
 import com.guizhou.survey.auth.service.RbacService;
 import com.guizhou.survey.auth.support.AdminAccountCredentialService;
+import com.guizhou.survey.auth.support.AdminLoginSnapshotCache;
+import com.guizhou.survey.auth.support.AdminLoginSnapshotSyncManager;
+import com.guizhou.survey.auth.support.AfterCommitExecutor;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.auth.support.InitialPasswordPolicy;
 import com.guizhou.survey.auth.support.RoleOrgPolicy;
@@ -33,7 +37,6 @@ import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.util.UuidUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.dao.DuplicateKeyException;
@@ -54,7 +57,7 @@ import java.util.stream.Collectors;
  *
  * <p>全部是单表操作，按项目规约走 MyBatis-Plus，不写 XML、不写注解 SQL。
  *
- * <p>唯一涉及 Redis 的是"停用后吊销会话"，原因见 {@link #updateStatus}。
+ * <p>账号写操作会在数据库事务提交后维护登录快照；停用、改密和权限变化还会吊销会话。
  */
 @Slf4j
 @Service
@@ -71,13 +74,15 @@ public class SysUserServiceImpl implements SysUserService {
     private static final Integer STATUS_DISABLED = 0;
 
     private final SysUserMapper sysUserMapper;
-    private final PasswordEncoder passwordEncoder;
     private final SessionRevoker sessionRevoker;
     private final OrgScopeService orgScopeService;
     private final OrgCatalogService orgCatalog;
     private final InitialPasswordPolicy initialPasswordPolicy;
     private final RbacService rbacService;
     private final AdminAccountCredentialService credentialService;
+    private final AdminLoginSnapshotCache adminLoginSnapshotCache;
+    private final AdminLoginSnapshotSyncManager adminLoginSnapshotSyncManager;
+    private final AfterCommitExecutor afterCommitExecutor;
 
     @Override
     public List<SysUserVO> list() {
@@ -140,6 +145,19 @@ public class SysUserServiceImpl implements SysUserService {
     }
 
     @Override
+    public LoginSyncTaskVO startLoginSnapshotSync() {
+        PermissionChecker.require(PermissionCodes.USER_SYNC);
+        return adminLoginSnapshotSyncManager.start();
+    }
+
+    @Override
+    public LoginSyncTaskVO getLoginSnapshotSyncTask(String taskId) {
+        PermissionChecker.require(PermissionCodes.USER_SYNC);
+        return adminLoginSnapshotSyncManager.get(taskId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public SysUserCreateResultVO create(SysUserCreateRequestDTO dto) {
         PermissionChecker.require(PermissionCodes.USER_ADD);
         SysRole role = rbacService.requireEnabledRole(dto.getRoleId());
@@ -156,9 +174,8 @@ public class SysUserServiceImpl implements SysUserService {
         user.setUsername(credential.username());
         // 姓名可空：空白一律存 NULL，不存空串（否则前端会渲染出一行空白而不是"—"）
         user.setRealName(StringUtils.hasText(dto.getRealName()) ? dto.getRealName().trim() : null);
-        // sys_user 的密码列是 BCrypt 密文，与 exam_user 的"明文 + 首次登录懒升级"不同，
-        // 这里必须当场加密 —— 后台账号没有懒加密那一步
-        user.setPassword(passwordEncoder.encode(credential.password()));
+        // 业务要求密码明文存储，新增后台账号不再生成 BCrypt 密文。
+        user.setPassword(credential.password());
         user.setRole(Roles.ADMIN);
         user.setRoleId(role.getId());
         user.setStatus(STATUS_ENABLED);
@@ -169,6 +186,8 @@ public class SysUserServiceImpl implements SysUserService {
         catch (DuplicateKeyException exception) {
             throw new BizException(ResultCode.BIZ_ERROR, "登录名已存在，或该机构已分配账号");
         }
+        afterCommitExecutor.execute(() -> adminLoginSnapshotCache.put(
+                AdminLoginSnapshotCache.snapshotOf(user)));
         log.info("[后台账号新增] username={} roleId={}", user.getUsername(), role.getId());
         return new SysUserCreateResultVO(user.getId(), user.getUsername(), credential.password());
     }
@@ -202,9 +221,18 @@ public class SysUserServiceImpl implements SysUserService {
             throw new BizException(ResultCode.BIZ_ERROR, "该机构已分配相同角色账号，请选择其他机构或角色");
         }
         ensureUpdated(updated);
-        if (!role.getId().equals(existing.getRoleId()) || !java.util.Objects.equals(orgId, existing.getOrgId())) {
-            sessionRevoker.revokeAdminSessions(id);
-        }
+        boolean scopeChanged = !role.getId().equals(existing.getRoleId())
+                || !Objects.equals(orgId, existing.getOrgId());
+        existing.setRealName(StringUtils.hasText(dto.getRealName()) ? dto.getRealName().trim() : null);
+        existing.setRole(Roles.ADMIN);
+        existing.setRoleId(role.getId());
+        existing.setOrgId(orgId);
+        afterCommitExecutor.execute(() -> {
+            adminLoginSnapshotCache.put(AdminLoginSnapshotCache.snapshotOf(existing));
+            if (scopeChanged) {
+                sessionRevoker.revokeAdminSessions(id);
+            }
+        });
         log.info("[后台账号编辑] id={} roleId={}", id, role.getId());
     }
 
@@ -224,14 +252,18 @@ public class SysUserServiceImpl implements SysUserService {
             throw new BizException(ResultCode.BIZ_ERROR, "不能停用当前登录的账号");
         }
 
+        SysUser user = requireUser(id);
         int updated = sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, id)
                 .set(SysUser::getStatus, status));
         ensureUpdated(updated);
-
-        if (STATUS_DISABLED.equals(status)) {
-            sessionRevoker.revokeAdminSessions(id);
-        }
+        user.setStatus(status);
+        afterCommitExecutor.execute(() -> {
+            adminLoginSnapshotCache.put(AdminLoginSnapshotCache.snapshotOf(user));
+            if (STATUS_DISABLED.equals(status)) {
+                sessionRevoker.revokeAdminSessions(id);
+            }
+        });
         log.info("[后台账号启停] id={} status={}", id, status);
     }
 
@@ -239,13 +271,22 @@ public class SysUserServiceImpl implements SysUserService {
     @Transactional(rollbackFor = Exception.class)
     public void resetPassword(Long id, String rawPassword) {
         PermissionChecker.require(PermissionCodes.USER_RESET);
+        SysUser user = requireUser(id);
+        int mustChangePassword = initialPasswordPolicy.initialFlag();
+        java.time.LocalDateTime changedAt = java.time.LocalDateTime.now();
         int updated = sysUserMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, id)
-                .set(SysUser::getPassword, passwordEncoder.encode(rawPassword))
-                .set(SysUser::getMustChangePassword, initialPasswordPolicy.initialFlag())
-                .set(SysUser::getPasswordChangedAt, java.time.LocalDateTime.now()));
+                .set(SysUser::getPassword, rawPassword)
+                .set(SysUser::getMustChangePassword, mustChangePassword)
+                .set(SysUser::getPasswordChangedAt, changedAt));
         ensureUpdated(updated);
-        sessionRevoker.revokeAdminSessions(id);
+        user.setPassword(rawPassword);
+        user.setMustChangePassword(mustChangePassword);
+        user.setPasswordChangedAt(changedAt);
+        afterCommitExecutor.execute(() -> {
+            adminLoginSnapshotCache.put(AdminLoginSnapshotCache.snapshotOf(user));
+            sessionRevoker.revokeAdminSessions(id);
+        });
         // 只记 id，不记密码：日志会被收集、转发、长期留存
         log.info("[后台账号重置密码] id={}", id);
     }
@@ -282,7 +323,11 @@ public class SysUserServiceImpl implements SysUserService {
             }
         }
         int deleted = sysUserMapper.deleteBatchIds(uniqueIds);
-        uniqueIds.forEach(sessionRevoker::revokeAdminSessions);
+        List<String> usernames = users.stream().map(SysUser::getUsername).toList();
+        afterCommitExecutor.execute(() -> {
+            adminLoginSnapshotCache.deleteAll(usernames);
+            uniqueIds.forEach(sessionRevoker::revokeAdminSessions);
+        });
         log.info("[后台账号批量删除] actor={} count={}", currentUserId, deleted);
         return deleted;
     }
@@ -294,7 +339,7 @@ public class SysUserServiceImpl implements SysUserService {
         Map<Long, SysOrg> byId = organizations.stream()
                 .collect(Collectors.toMap(SysOrg::getId, org -> org));
         List<SysUser> users = sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
-                // 只取导出需要的列；避免把 BCrypt 密码等无关字段搬进导出链路。
+                // 只取导出需要的列；避免把密码等无关字段搬进导出链路。
                 .select(SysUser::getId, SysUser::getOrgId, SysUser::getRoleId,
                         SysUser::getUsername)
                 .orderByAsc(SysUser::getOrgId).orderByAsc(SysUser::getUsername));

@@ -44,7 +44,7 @@ public class AdminAuthController {
 
     private final AdminAuthService adminAuthService;
 
-    @Operation(summary = "管理端登录", description = "免登录。登录名 + 密码（BCrypt 比对）")
+    @Operation(summary = "管理端登录", description = "免登录。登录名 + 明文密码比对")
     @PostMapping("/login")
     public Result<LoginVO> login(@Valid @RequestBody AdminLoginRequestDTO request) {
         return Result.ok(adminAuthService.login(request));

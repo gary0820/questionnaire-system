@@ -32,7 +32,7 @@ try {
   await api('GET', '/questionnaire/list', undefined, 401, false)
   const login = await api('POST', '/auth/login', {
     username: process.env.QUESTION_ADMIN_USERNAME || 'admin',
-    password: process.env.QUESTION_ADMIN_PASSWORD || 'admin123'
+    password: process.env.QUESTION_ADMIN_PASSWORD || '242200211999'
   }, 0, false)
   token = login.token
   await api('GET', '/auth/me')

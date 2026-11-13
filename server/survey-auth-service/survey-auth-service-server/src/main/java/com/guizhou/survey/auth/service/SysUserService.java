@@ -3,6 +3,7 @@ package com.guizhou.survey.auth.service;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
+import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
@@ -36,8 +37,14 @@ public interface SysUserService {
     /** 后台账号服务端分页，支持机构子树和关键字筛选。 */
     SysUserPageVO page(SysUserPageRequestDTO dto);
 
+    /** 提交后台账号登录快照全量同步任务，立即返回任务信息。 */
+    LoginSyncTaskVO startLoginSnapshotSync();
+
+    /** 查询后台账号登录快照同步任务进度。 */
+    LoginSyncTaskVO getLoginSnapshotSyncTask(String taskId);
+
     /**
-     * 新增后台账号。密码在入库前 BCrypt 加密。
+     * 新增后台账号。密码明文入库。
      *
      * <p>登录名唯一性只能应用层挡 —— 库里的 {@code uk_username} 是规划，实际只有主键。
      *
@@ -68,7 +75,7 @@ public interface SysUserService {
     void updateStatus(Long id, Integer status);
 
     /**
-     * 重置密码。sys_user 的密码列是 BCrypt 密文，写入前必须加密，并吊销旧会话。
+     * 重置密码。sys_user 的密码列保持明文，并吊销旧会话。
      *
      * @param id          账号 id
      * @param rawPassword 新密码明文（长度由 DTO 的 Bean Validation 卡住）

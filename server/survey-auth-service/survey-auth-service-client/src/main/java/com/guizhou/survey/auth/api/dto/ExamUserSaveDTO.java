@@ -44,6 +44,6 @@ public class ExamUserSaveDTO {
     @NotNull(message = "请选择角色")
     private Integer roleId;
 
-    @Schema(description = "初始密码；留空则用默认 123456，首次登录后自动升级为 BCrypt")
+    @Schema(description = "初始密码；留空则用默认 123456，明文存储")
     private String password;
 }

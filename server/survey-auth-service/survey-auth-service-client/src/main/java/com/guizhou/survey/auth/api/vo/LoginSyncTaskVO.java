@@ -15,7 +15,7 @@ import lombok.NoArgsConstructor;
  */
 @Data
 @NoArgsConstructor
-@Schema(description = "登录快照异步同步任务")
+@Schema(description = "账号登录快照异步同步任务")
 public class LoginSyncTaskVO {
 
     @Schema(description = "任务 id，用于轮询进度")
@@ -24,7 +24,7 @@ public class LoginSyncTaskVO {
     @Schema(description = "任务状态：PENDING / RUNNING / SUCCESS / FAILED")
     private LoginSyncTaskStatus status;
 
-    @Schema(description = "名单总行数；任务刚开始时可能为 0")
+    @Schema(description = "待同步账号总行数；任务刚开始时可能为 0")
     private Long total;
 
     @Schema(description = "已扫描行数")

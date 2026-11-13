@@ -105,7 +105,7 @@
       <artifactId>spring-cloud-starter-openfeign</artifactId>
     </dependency>
 
-    <!-- 只引 BCrypt 工具，不引 spring-boot-starter-security（会强行装配整条过滤器链） -->
+    <!-- 仅用于校验历史 BCrypt 密文；新密码始终明文入库，不再生成密文 -->
     <dependency>
       <groupId>org.springframework.security</groupId>
       <artifactId>spring-security-crypto</artifactId>

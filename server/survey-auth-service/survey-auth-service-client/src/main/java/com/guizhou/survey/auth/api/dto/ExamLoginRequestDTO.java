@@ -26,11 +26,10 @@ public class ExamLoginRequestDTO {
     private String username;
 
     /**
-     * 登录密码。初始密码统一 123456（导入时写入），
-     * 首次登录成功后服务端会用 BCrypt 加密写回 —— 所以库里这一列
-     * 可能是明文也可能是 {@code $2a$...} 密文，两种形态都要能比对上。
+     * 登录密码。初始密码统一 123456（导入时写入），数据库始终保存明文。
+     * 历史 BCrypt 数据只做一次兼容校验，成功后回写明文。
      */
-    @Schema(description = "密码。初始密码统一 123456，首次登录成功后自动升级为 BCrypt", example = "123456")
+    @Schema(description = "密码。初始密码统一 123456，明文存储", example = "123456")
     @NotBlank(message = "密码不能为空")
     @Size(max = 64, message = "密码长度不能超过 64")
     private String password;

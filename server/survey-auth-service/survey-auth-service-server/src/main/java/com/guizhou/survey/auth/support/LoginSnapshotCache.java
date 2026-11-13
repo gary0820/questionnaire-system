@@ -27,7 +27,7 @@ import java.util.Map;
  * <p><b>为什么读写都吞异常</b>：Redis 只是加速器。读失败返回 null（= 未命中，走库）；
  * 写失败只记日志 —— 缓存写不进去，登录照样成立。
  *
- * <p><b>⚠️ 存的是密码原文/BCrypt 密文，与 exam_user 表同权</b>：
+ * <p><b>⚠️ 存的是密码明文（历史 BCrypt 兼容值），与 exam_user 表同权</b>：
  * 只在服务内部网络可达的 Redis 里，别再往外导。
  *
  * @author auth
@@ -75,7 +75,7 @@ public class LoginSnapshotCache {
 
         private Long id;
 
-        /** 明文初始密码或 BCrypt 密文，与库里的值一致（懒加密升级后同步刷新） */
+        /** 明文密码；历史 BCrypt 成功登录后会同步回写为明文 */
         private String password;
 
         /** 1 启用 / 0 停用 */
@@ -130,7 +130,7 @@ public class LoginSnapshotCache {
         }
     }
 
-    /** 登录成功后回填（未命中查询、或明文密码升级成 BCrypt 后刷新） */
+    /** 登录成功后回填（未命中查询、或历史 BCrypt 回写明文后刷新） */
     public void put(Snapshot snapshot) {
         try {
             redis.opsForHash().put(KEY, snapshot.getUsername(), objectMapper.writeValueAsString(snapshot));

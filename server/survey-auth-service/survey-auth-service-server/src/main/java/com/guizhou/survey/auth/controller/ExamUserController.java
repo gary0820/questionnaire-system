@@ -161,7 +161,7 @@ public class ExamUserController {
 
     @Operation(summary = "新增答卷者",
             description = "账号由 uk_username 唯一索引兜底，应用层预检查返回友好错误；"
-                    + "密码留空默认 123456，明文入库、首次登录后自动升级 BCrypt")
+                    + "密码留空默认 123456，明文入库")
     @PostMapping("/api/user")
     @RequirePermission(PermissionCodes.ROSTER_ADD)
     public Result<Long> create(@Valid @RequestBody ExamUserSaveDTO dto) {
@@ -200,11 +200,11 @@ public class ExamUserController {
      * 重置密码。考生忘了密码由管理员在名单页设一个新的，**不需要旧密码**。
      *
      * <p>为什么不放在编辑接口里：编辑用的 {@code ExamUserSaveDTO} 一律不碰 password ——
-     * 库里可能已是升级过的 BCrypt 密文，被一个空值覆盖就废了。两者分开，
+     * 密码只能走独立重置接口，避免被编辑资料时的空值覆盖。两者分开，
      * 各自只有一个入口，不会互相误伤。
      */
     @Operation(summary = "重置答卷者密码",
-            description = "管理员直接设新密码，不需要旧密码；明文入库，该账号首次登录成功后自动升级为 BCrypt")
+            description = "管理员直接设新密码，不需要旧密码；密码明文入库")
     @PutMapping("/api/user/{id}/password")
     @RequirePermission(PermissionCodes.ROSTER_RESET)
     public Result<Void> resetPassword(@PathVariable("id") Long id,

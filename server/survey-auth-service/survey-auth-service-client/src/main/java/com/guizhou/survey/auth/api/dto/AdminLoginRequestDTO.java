@@ -23,7 +23,7 @@ public class AdminLoginRequestDTO {
     @Size(max = 64, message = "登录名长度不能超过 64")
     private String username;
 
-    @Schema(description = "密码（BCrypt 比对，不明文传输以外不做额外处理）", example = "admin123")
+    @Schema(description = "密码（明文比对）", example = "admin123")
     @NotBlank(message = "请输入密码")
     @Size(max = 64, message = "密码长度不能超过 64")
     private String password;

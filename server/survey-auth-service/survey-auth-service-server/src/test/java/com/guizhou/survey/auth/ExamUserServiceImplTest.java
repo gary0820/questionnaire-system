@@ -25,8 +25,8 @@ import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
-import com.guizhou.survey.auth.support.ExamineePasswordEncoder;
 import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
+import com.guizhou.survey.auth.support.PasswordVerifier;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.support.RegionCountsCache;
 import java.util.Map;
@@ -104,7 +104,7 @@ class ExamUserServiceImplTest {
     @Mock
     private ObjectMapper objectMapper;
     @Mock
-    private ExamineePasswordEncoder examineePasswordEncoder;
+    private PasswordVerifier passwordVerifier;
     @Mock
     private SessionRevoker sessionRevoker;
     @Mock
@@ -629,14 +629,12 @@ class ExamUserServiceImplTest {
 
     @Test
     void resetPassword_writesPlainPassword() {
-        // exam_user 是"明文 + 首次登录懒升级"，所以这里绝不能先算一次哈希
         when(examUserMapper.update(isNull(), any())).thenReturn(1);
         when(examUserMapper.selectById(7L)).thenReturn(user(7L, "stu07", 1));
 
         service.resetPassword(7L, "newpass123");
 
         verify(examUserMapper).update(isNull(), any());
-        verify(examineePasswordEncoder, never()).encode(any());
         // 密码变了就必须吊销旧会话，否则手上还有没过期 token 的人照样能用
         verify(sessionRevoker).revokeExamineeSessions(7L);
         // 快照里存着密码：必须换成新密码，删掉的话这个人会被判成"账号不存在"
@@ -858,10 +856,10 @@ class ExamUserServiceImplTest {
     @Test
     void login_命中快照就不查库() {
         // 管理员点过「同步到 Redis」之后，登录只该有一次 HGET，不再 selectOne + selectById
-        String bcrypt = "$2a$10$" + "A".repeat(53);
         when(loginSnapshotCache.get("stu01")).thenReturn(new LoginSnapshotCache.Snapshot(
-                "stu01", 7L, bcrypt, 1, 1, "student_primary", "小学生", "张伟", "一中", "八年级"));
-        when(examineePasswordEncoder.matches("123456", bcrypt)).thenReturn(true);
+                "stu01", 7L, "123456", 1, 1, "student_primary", "小学生", "张伟", "一中", "八年级"));
+        when(passwordVerifier.matches("123456", "123456")).thenReturn(true);
+        when(passwordVerifier.isLegacyHash("123456")).thenReturn(false);
         stubSession("stu01", 7L, "tk");
 
         ExamLoginVO vo = service.login(loginRequest("stu01", "123456"));
@@ -873,23 +871,41 @@ class ExamUserServiceImplTest {
     }
 
     @Test
-    void login_未命中快照时查库并回写() {
+    void login_未命中快照时查库但明文不再改写() {
         when(loginSnapshotCache.get("stu02")).thenReturn(null);
         ExamUser person = user(8L, "stu02", 1);
         person.setPassword("123456");
         person.setRealName("李静");
         when(examUserMapper.selectOne(any())).thenReturn(person);
-        // 明文密码 → 登录时就地升级 BCrypt
-        when(examineePasswordEncoder.encode("123456")).thenReturn("$2a$10$" + "B".repeat(53));
+        when(passwordVerifier.matches("123456", "123456")).thenReturn(true);
+        when(passwordVerifier.isLegacyHash("123456")).thenReturn(false);
         when(examRoleMapper.selectById(1)).thenReturn(role(1, "student_primary", "小学生"));
         stubSession("stu02", 8L, "tk2");
 
         ExamLoginVO vo = service.login(loginRequest("stu02", "123456"));
 
         assertEquals("tk2", vo.getToken());
-        verify(examUserMapper).updateById(any(ExamUser.class));
-        // 回写的快照里应当是升级后的密文，不能是明文
+        verify(examUserMapper, never()).updateById(any(ExamUser.class));
+        // 快照仍保存明文密码
         verify(loginSnapshotCache).put(any(LoginSnapshotCache.Snapshot.class));
+    }
+
+    @Test
+    void login_历史BCrypt成功后回写明文() {
+        String legacyHash = "$2a$10$" + "B".repeat(53);
+        when(loginSnapshotCache.get("stu03")).thenReturn(new LoginSnapshotCache.Snapshot(
+                "stu03", 9L, legacyHash, 1, 1, "student_primary", "小学生", "王芳", "一中", "五年级"));
+        when(passwordVerifier.matches("123456", legacyHash)).thenReturn(true);
+        when(passwordVerifier.isLegacyHash(legacyHash)).thenReturn(true);
+        stubSession("stu03", 9L, "tk3");
+
+        ExamLoginVO vo = service.login(loginRequest("stu03", "123456"));
+
+        assertEquals("tk3", vo.getToken());
+        ArgumentCaptor<ExamUser> userCaptor = ArgumentCaptor.forClass(ExamUser.class);
+        verify(examUserMapper).updateById(userCaptor.capture());
+        assertEquals("123456", userCaptor.getValue().getPassword());
+        verify(loginSnapshotCache).put(argThat(snapshot -> "123456".equals(snapshot.getPassword())));
     }
 
     @Test

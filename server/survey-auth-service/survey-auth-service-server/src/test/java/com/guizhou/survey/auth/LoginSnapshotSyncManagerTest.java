@@ -50,8 +50,8 @@ class LoginSnapshotSyncManagerTest {
     @Test
     void start_returnsImmediatelyAndRunsSyncInBackground() {
         LoginSyncTaskVO task = pendingTask("task-1");
-        when(taskStore.begin()).thenReturn(new LoginSnapshotSyncTaskStore.StartResult(task, true));
-        when(taskStore.find("task-1")).thenReturn(task);
+        when(taskStore.begin("exam")).thenReturn(new LoginSnapshotSyncTaskStore.StartResult(task, true));
+        when(taskStore.find("exam", "task-1")).thenReturn(task);
         when(examUserMapper.selectCount(isNull())).thenReturn(2L);
         when(examRoleMapper.selectList(isNull())).thenReturn(List.of(role()));
         when(examUserMapper.selectList(any())).thenReturn(List.of(user(11L), user(22L)));
@@ -77,14 +77,14 @@ class LoginSnapshotSyncManagerTest {
         assertEquals(100, task.getProgress());
         assertTrue(task.getTrusted());
         verify(loginSnapshotCache).clear();
-        verify(taskStore).finish(task);
+        verify(taskStore).finish("exam", task);
     }
 
     @Test
     void start_whenTaskAlreadyRunning_returnsExistingTaskWithoutSchedulingAnother() {
         LoginSyncTaskVO running = pendingTask("task-running");
         running.setStatus(LoginSyncTaskStatus.RUNNING);
-        when(taskStore.begin()).thenReturn(new LoginSnapshotSyncTaskStore.StartResult(running, false));
+        when(taskStore.begin("exam")).thenReturn(new LoginSnapshotSyncTaskStore.StartResult(running, false));
 
         LoginSyncTaskVO result = manager.start();
 

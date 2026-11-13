@@ -31,9 +31,9 @@ import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.auth.service.OrgScopeService;
 import com.guizhou.survey.auth.support.AdminOnly;
 import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
-import com.guizhou.survey.auth.support.ExamineePasswordEncoder;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
 import com.guizhou.survey.auth.support.LoginSnapshotSyncManager;
+import com.guizhou.survey.auth.support.PasswordVerifier;
 import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.support.RegionCountsCache;
 import com.guizhou.survey.auth.support.SessionRevoker;
@@ -106,10 +106,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     /** exam_user.status / exam_role.status：1 启用 */
     private static final Integer STATUS_ENABLED = 1;
 
-    /** BCrypt 密文的固定特征：$2a$ / $2b$ / $2y$ 开头，全长 60 */
-    private static final int BCRYPT_LENGTH = 60;
-
-    /** 新增时的默认初始密码。明文入库，首次登录成功后由登录逻辑升级为 BCrypt */
+    /** 新增时的默认初始密码。密码全程明文入库。 */
     private static final String DEFAULT_PASSWORD = "123456";
 
     /**
@@ -154,8 +151,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     private final ExamRoleMapper examRoleMapper;
     private final ExamRoleQuestionnaireMapper roleQuizMapper;
     private final QuestionClient questionClient;
-    /** 考生专用（cost 8）：集中登录时吞吐是 cost 10 的 4 倍，见 {@code AuthConfig} */
-    private final ExamineePasswordEncoder examineePasswordEncoder;
+    private final PasswordVerifier passwordVerifier;
     private final SessionRevoker sessionRevoker;
     private final RegionCountCache regionCountCache;
     private final LoginSnapshotCache loginSnapshotCache;
@@ -374,8 +370,8 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.FORBIDDEN, "该账号还没有配置角色，请联系管理员");
         }
 
-        // 首次登录把明文升级成 BCrypt 后，快照里的密码要跟着换，
-        // 否则缓存里会一直躺着明文，和库里对不上
+        // 历史 BCrypt 数据校验成功后回写为明文，快照也要同步降级，
+        // 避免缓存里长期保留旧密文。
         if (!Objects.equals(effectivePassword, snapshot.getPassword())) {
             snapshot.setPassword(effectivePassword);
             loginSnapshotCache.put(snapshot);
@@ -421,7 +417,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     }
 
     /**
-     * 名单行 + 角色 → 快照。密码单独传：懒加密可能刚把它换成 BCrypt。
+     * 名单行 + 角色 → 快照。密码单独传：历史 BCrypt 可能刚被回写为明文。
      *
      * <p>{@code role} 允许为 null：角色被删或停用的人也要进快照，否则他在快照里"不存在"，
      * 登录会被当成账号不存在（401），而他真正该看到的是"请联系管理员配置角色"（403）。
@@ -570,18 +566,11 @@ public class ExamUserServiceImpl implements ExamUserService {
     }
 
     /**
-     * 校验密码 —— 懒加密的实现就在这里。
+     * 校验密码。密码按业务要求全程明文存储。
      *
-     * <p>库里的 password 列可能是两种形态：
-     * <ul>
-     *   <li><b>明文</b>（批量导入的统一初始密码 123456）：字符串直接比，
-     *       通过后<b>立刻加密写回库</b>，这个人下次登录起就走 BCrypt 分支；</li>
-     *   <li><b>BCrypt 密文</b>：走 {@code matches}。</li>
-     * </ul>
-     *
-     * <p>为什么不"首次登录强制改密"：27 万中小学生集中答题，
-     * 强制改密会制造大量"忘了自己改的是什么"的工单。
-     * 加密写回对用户完全透明 —— 他仍然用 123456 登录，只是库里不再是明文。
+     * <p>历史数据可能是 BCrypt 密文。为了不锁死已经登录过的账号，
+     * 旧密文仍允许校验一次；成功后立即回写明文，后续只比较明文。
+     * 新导入、新增、重置密码均不会再生成任何密文。
      */
     private String verifyPassword(Long userId, String stored, String rawPassword) {
         // 库里没密码（历史数据 / 导入漏了）一律拒绝。
@@ -590,34 +579,26 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.UNAUTHORIZED, "账号或密码错误");
         }
 
-        if (stored.length() == BCRYPT_LENGTH && stored.startsWith("$2")) {
-            if (!examineePasswordEncoder.matches(rawPassword, stored)) {
-                throw new BizException(ResultCode.UNAUTHORIZED, "账号或密码错误");
-            }
-            return stored;
-        }
-
-        // 走到这里说明还是明文初始密码
-        if (!stored.equals(rawPassword)) {
+        if (!passwordVerifier.matches(rawPassword, stored)) {
             throw new BizException(ResultCode.UNAUTHORIZED, "账号或密码错误");
         }
 
-        // 就地升级成 BCrypt。只 new 一个带 id + password 的壳去 updateById ——
-        // MyBatis-Plus 默认只更新非 null 字段，不会误伤 real_name / role_id；
-        // createTime / updateTime 标了 updateStrategy = NEVER，不会被拼进 UPDATE。
-        String encoded = examineePasswordEncoder.encode(rawPassword);
+        if (!passwordVerifier.isLegacyHash(stored)) {
+            return stored;
+        }
+
+        // 旧 BCrypt 记录首次成功登录后降级为明文。只更新 password，不误伤其它字段。
         try {
             ExamUser patch = new ExamUser();
             patch.setId(userId);
-            patch.setPassword(encoded);
+            patch.setPassword(rawPassword);
             examUserMapper.updateById(patch);
         } catch (Exception e) {
-            // 升级失败不影响本次登录 —— 密码本身是对的，大不了下次再走一遍明文比对
-            log.warn("[答卷端登录] 密码升级为 BCrypt 失败 userId={}", userId, e);
+            // 回写失败不影响本次登录，下次登录仍可按旧密文兼容校验。
+            log.warn("[答卷端登录] 历史密码回写明文失败 userId={}", userId, e);
             return stored;
         }
-        // 返回新值：调用方要拿它刷新登录快照，别让缓存里留着明文
-        return encoded;
+        return rawPassword;
     }
 
     /**
@@ -733,7 +714,7 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.BIZ_ERROR, gradeReason);
         }
 
-        // 4. 落库。id 服务端生成（UuidUtils），密码存明文（懒加密会处理），status 固定 1
+        // 4. 落库。id 服务端生成（UuidUtils），密码存明文，status 固定 1
         ExamUser user = new ExamUser();
         user.setId(UuidUtils.nextId());
         user.setUsername(dto.getUsername().trim());
@@ -775,7 +756,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         // 用 LambdaUpdateWrapper 显式 set，而不是 updateById 传实体：
         // 实体走 NOT_NULL 策略，null 字段会被跳过 —— 那"把姓名删空"这种操作就永远不生效。
         // 这里空白转 null 后照样写进去，才能真正清空。
-        // ⛔ 不 set username（改账号等于换人）、不 set password（可能是已升级的 BCrypt）、
+        // ⛔ 不 set username（改账号等于换人）、⛔ 不 set password（密码走独立重置接口）、
         //    不 set status（状态走 updateStatus，一个入口只干一件事）
         int updated = examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
                 .eq(ExamUser::getId, id)
@@ -845,7 +826,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         ExamUser user = requireUser(id);
         requireUserInScope(user, currentSchoolScopes());
         // 只 set password：不碰 status（那是 updateStatus 的事）、不碰资料。
-        // 明文写入是有意的 —— 懒加密在登录成功时才升级成 BCrypt，
+        // 明文写入是有意的 —— 系统不再生成 BCrypt 密文，
         // 所以这里绝不能先算一次哈希，否则和 create 的语义就不一致了。
         int updated = examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
                 .eq(ExamUser::getId, id)
@@ -993,7 +974,7 @@ public class ExamUserServiceImpl implements ExamUserService {
                 ExamUser user = new ExamUser();
                 user.setId(UuidUtils.nextId());
                 user.setUsername(row.getUsername().trim());
-                // 密码只对新建行生效：留空用默认 123456，首次登录成功后升级 BCrypt
+                // 密码只对新建行生效：留空用默认 123456，明文保存
                 user.setPassword(StringUtils.hasText(row.getPassword()) ? row.getPassword() : DEFAULT_PASSWORD);
                 user.setRealName(trimToNull(row.getRealName()));
                 user.setSchoolName(trimToNull(row.getSchoolName()));
@@ -1011,7 +992,7 @@ public class ExamUserServiceImpl implements ExamUserService {
                 result.setSkipped(result.getSkipped() + 1);
             } else {
                 // 覆盖：只写名单带来的字段，空白一律 null —— 空单元格不能把库里已有值清空。
-                // ⛔ 不带 password（可能已升级成 BCrypt）、⛔ 不带 status（管理员手动停用的开关）、
+                // ⛔ 不带 password（密码走独立重置接口）、⛔ 不带 status（管理员手动停用的开关）、
                 // ⛔ 不带 username（改账号等于换人，answer.user_id 会对不上历史答卷）
                 ExamUser patch = new ExamUser();
                 patch.setId(exists.getId());

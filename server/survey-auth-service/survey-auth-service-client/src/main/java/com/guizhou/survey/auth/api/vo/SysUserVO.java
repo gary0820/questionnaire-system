@@ -14,7 +14,7 @@ import java.time.LocalDateTime;
  * 后台账号（管理端登录用，来自 sys_user）。
  *
  * <p>⛔ 没有 password 字段：VO 是唯一会流到前端的结构，
- * 哪怕是 BCrypt 密文也不该出现在这里。
+ * 密码也不该出现在这里。
  *
  * <p>⚠️ {@code @NoArgsConstructor} 不能删：MyBatis 反射建对象需要无参构造。
  */

@@ -17,6 +17,9 @@ public final class RedisKeys {
         return TOKEN_PREFIX + token;
     }
 
+    /** 后台账号登录快照：Hash，field = username，value = 登录所需账号字段（含明文密码）。 */
+    public static final String ADMIN_LOGIN_SNAPSHOT = "survey:auth:admin-login-snapshot";
+
     /** 后台权限版本，不与答卷者同号ID混用。 */
     public static String adminVersion(Long userId) {
         return "survey:admin:version:" + userId;

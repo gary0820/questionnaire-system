@@ -42,11 +42,13 @@ class LoginSnapshotSyncTaskStoreTest {
         when(valueOperations.setIfAbsent(anyString(), anyString(), any(Duration.class))).thenReturn(true);
         when(objectMapper.writeValueAsString(any())).thenReturn("{}");
 
-        LoginSnapshotSyncTaskStore.StartResult result = store.begin();
+        LoginSnapshotSyncTaskStore.StartResult result = store.begin("exam");
 
         assertTrue(result.started());
         assertEquals(LoginSyncTaskStatus.PENDING, result.task().getStatus());
-        verify(valueOperations).set(startsWith("survey:auth:login-snapshot:sync-task:"), eq("{}"), any(Duration.class));
+        verify(valueOperations).set(startsWith("survey:auth:login-snapshot:exam:sync-task:"), eq("{}"), any(Duration.class));
+        verify(valueOperations).setIfAbsent(eq("survey:auth:login-snapshot:exam:sync-lock"),
+                anyString(), any(Duration.class));
     }
 
     @Test
@@ -59,7 +61,7 @@ class LoginSnapshotSyncTaskStoreTest {
         when(valueOperations.get(anyString())).thenReturn("active-task", "{\"status\":\"RUNNING\"}");
         when(objectMapper.readValue(anyString(), eq(LoginSyncTaskVO.class))).thenReturn(running);
 
-        LoginSnapshotSyncTaskStore.StartResult result = store.begin();
+        LoginSnapshotSyncTaskStore.StartResult result = store.begin("exam");
 
         assertFalse(result.started());
         assertEquals("active-task", result.task().getTaskId());

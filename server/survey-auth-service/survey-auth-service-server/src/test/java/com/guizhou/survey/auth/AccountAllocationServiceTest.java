@@ -14,8 +14,11 @@ import com.guizhou.survey.auth.service.OrgCatalogService;
 import com.guizhou.survey.auth.service.OrgScopeService;
 import com.guizhou.survey.auth.service.RbacService;
 import com.guizhou.survey.auth.support.AdminAccountCredentialService;
+import com.guizhou.survey.auth.support.AdminLoginSnapshotCache;
+import com.guizhou.survey.auth.support.AfterCommitExecutor;
 import com.guizhou.survey.auth.support.AllocationCipher;
 import com.guizhou.survey.auth.support.InitialPasswordPolicy;
+import com.guizhou.survey.auth.support.PasswordVerifier;
 import com.guizhou.survey.common.auth.AdminPermissions;
 import com.guizhou.survey.common.auth.DataScope;
 import com.guizhou.survey.common.auth.LoginUser;
@@ -27,7 +30,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -36,6 +38,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -45,15 +48,18 @@ class AccountAllocationServiceTest {
     private final OrgScopeService scope = mock(OrgScopeService.class);
     private final OrgCatalogService orgCatalog = mock(OrgCatalogService.class);
     private final AllocationCipher cipher = mock(AllocationCipher.class);
-    private final PasswordEncoder encoder = mock(PasswordEncoder.class);
+    private final PasswordVerifier passwordVerifier = mock(PasswordVerifier.class);
     private final ObjectMapper json = new ObjectMapper();
     private final InitialPasswordPolicy initialPasswordPolicy = mock(InitialPasswordPolicy.class);
     private final RbacService rbacService = mock(RbacService.class);
     private final AdminAccountCredentialService credentialService = mock(AdminAccountCredentialService.class);
+    private final AdminLoginSnapshotCache adminLoginSnapshotCache = mock(AdminLoginSnapshotCache.class);
+    private final AfterCommitExecutor afterCommitExecutor = mock(AfterCommitExecutor.class);
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
     private final AccountAllocationService service = new AccountAllocationService(
-            userMapper, batchMapper, scope, orgCatalog, cipher, encoder, json,
-            initialPasswordPolicy, rbacService, credentialService, redis);
+            userMapper, batchMapper, scope, orgCatalog, cipher, passwordVerifier, json,
+            initialPasswordPolicy, rbacService, credentialService, adminLoginSnapshotCache,
+            afterCommitExecutor, redis);
 
     @BeforeAll
     static void initTableInfo() {
@@ -63,6 +69,10 @@ class AccountAllocationServiceTest {
 
     @BeforeEach
     void setUp() {
+        doAnswer(invocation -> {
+            invocation.<Runnable>getArgument(0).run();
+            return null;
+        }).when(afterCommitExecutor).execute(any(Runnable.class));
         UserContext.set(LoginUser.builder()
                 .userId(1L)
                 .role(Roles.ADMIN)

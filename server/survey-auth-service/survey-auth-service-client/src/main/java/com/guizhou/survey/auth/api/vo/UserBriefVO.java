@@ -13,7 +13,7 @@ import lombok.NoArgsConstructor;
  * 出参一旦带上 roleId、status、createTime，每份答卷（几万行）都要多传
  * 几十字节，而报表一行都不看 —— 批量接口的体积是"行数 × 字段数"，省不得。
  *
- * <p>⛔ 永远不会有 password：哪怕是 BCrypt 哈希，出现在跨服务契约里也是安全事故。
+ * <p>⛔ 永远不会有 password：密码不得出现在跨服务契约里。
  */
 @Data
 @NoArgsConstructor

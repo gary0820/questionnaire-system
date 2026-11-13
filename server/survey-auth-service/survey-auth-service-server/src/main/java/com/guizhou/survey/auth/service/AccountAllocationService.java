@@ -11,7 +11,10 @@ import com.guizhou.survey.auth.mapper.*;
 import com.guizhou.survey.auth.service.RbacService;
 import com.guizhou.survey.auth.support.AllocationCipher;
 import com.guizhou.survey.auth.support.AdminAccountCredentialService;
+import com.guizhou.survey.auth.support.AdminLoginSnapshotCache;
+import com.guizhou.survey.auth.support.AfterCommitExecutor;
 import com.guizhou.survey.auth.support.InitialPasswordPolicy;
+import com.guizhou.survey.auth.support.PasswordVerifier;
 import com.guizhou.survey.auth.support.RoleOrgPolicy;
 import com.guizhou.survey.common.api.*;
 import com.guizhou.survey.common.auth.*;
@@ -19,7 +22,6 @@ import com.guizhou.survey.common.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
@@ -39,11 +41,13 @@ public class AccountAllocationService {
     private final OrgScopeService scope;
     private final OrgCatalogService orgCatalog;
     private final AllocationCipher cipher;
-    private final PasswordEncoder encoder;
+    private final PasswordVerifier passwordVerifier;
     private final ObjectMapper json;
     private final InitialPasswordPolicy initialPasswordPolicy;
     private final RbacService rbacService;
     private final AdminAccountCredentialService credentialService;
+    private final AdminLoginSnapshotCache adminLoginSnapshotCache;
+    private final AfterCommitExecutor afterCommitExecutor;
     private final org.springframework.data.redis.core.StringRedisTemplate redis;
 
     /** 预览与执行都验证机构，不信任预览结果作为执行授权。 */
@@ -94,6 +98,7 @@ public class AccountAllocationService {
         List<AccountAllocationVO.Item> items = preview(dto);
         Long batchId = UuidUtils.nextId();
         int created = 0;
+        List<SysUser> createdUsers = new ArrayList<>();
         List<AccountAllocationVO.Item> storedItems = new ArrayList<>(items.size());
         Set<String> plannedUsernames = new HashSet<>();
         StringBuilder csv = new StringBuilder("\uFEFF机构,人员类型,登录账号,初始密码,说明\r\n");
@@ -108,7 +113,7 @@ public class AccountAllocationService {
             user.setId(UuidUtils.nextId());
             user.setUsername(username);
             user.setRealName(item.getOrgName().substring(0, Math.min(64, item.getOrgName().length())));
-            user.setPassword(encoder.encode(password));
+            user.setPassword(password);
             user.setRole(Roles.ADMIN);
             user.setRoleId(role.getId());
             user.setOrgId(item.getOrgId());
@@ -121,6 +126,7 @@ public class AccountAllocationService {
             } catch (org.springframework.dao.DuplicateKeyException exception) {
                 throw new BizException(ResultCode.BIZ_ERROR, "该学校已分配相同角色账号");
             }
+            createdUsers.add(user);
             csv.append(CsvUtils.cell(item.getOrgName()))
                     .append(',').append(CsvUtils.cell(role.getRoleName()))
                     .append(',').append(CsvUtils.cell(username))
@@ -143,6 +149,10 @@ public class AccountAllocationService {
         batch.setExpiresAt(LocalDateTime.now().plusHours(24));
         batch.setDownloadCount(0);
         batchMapper.insert(batch);
+        if (!createdUsers.isEmpty()) {
+            afterCommitExecutor.execute(() -> adminLoginSnapshotCache.writeBatch(
+                    createdUsers.stream().map(AdminLoginSnapshotCache::snapshotOf).toList()));
+        }
         log.info("[账号分配] actor={} batch={} created={} skipped={}", actor, batchId, created, items.size() - created);
         return toResult(batch);
     }
@@ -160,8 +170,16 @@ public class AccountAllocationService {
         if (attempts == null || attempts > 5L) {
             throw new BizException(ResultCode.FORBIDDEN, "二次认证尝试过多，请5分钟后重试");
         }
-        if (!encoder.matches(password, admin.getPassword())) {
+        if (!passwordVerifier.matches(password, admin.getPassword())) {
             throw new BizException(ResultCode.FORBIDDEN, "管理员密码不正确");
+        }
+        if (passwordVerifier.isLegacyHash(admin.getPassword())) {
+            userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                    .eq(SysUser::getId, admin.getId())
+                    .set(SysUser::getPassword, password));
+            admin.setPassword(password);
+            afterCommitExecutor.execute(() -> adminLoginSnapshotCache.put(
+                    AdminLoginSnapshotCache.snapshotOf(admin)));
         }
         redis.delete(attemptKey);
         AccountAllocation batch = batchMapper.selectById(id);

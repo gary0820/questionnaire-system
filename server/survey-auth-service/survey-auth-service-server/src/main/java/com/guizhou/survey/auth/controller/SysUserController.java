@@ -5,6 +5,7 @@ import com.guizhou.survey.auth.api.dto.SysUserBatchDeleteRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPasswordRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
+import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
@@ -70,11 +71,28 @@ public class SysUserController {
         return Result.ok(sysUserService.page(dto));
     }
 
+    /** 提交后台账号登录快照全量同步任务，立即返回 taskId。 */
+    @Operation(summary = "提交后台账号登录快照同步任务",
+            description = "异步执行：立即返回 taskId，后台分批同步，通过任务状态接口查询进度")
+    @PostMapping("/api/user/admin/sync-login-snapshot")
+    @RequirePermission(PermissionCodes.USER_SYNC)
+    public Result<LoginSyncTaskVO> startLoginSnapshotSync() {
+        return Result.ok(sysUserService.startLoginSnapshotSync());
+    }
+
+    /** 查询后台账号登录快照同步任务进度。 */
+    @Operation(summary = "查询后台账号登录快照同步任务", description = "按 taskId 查询后台同步进度与最终结果")
+    @GetMapping("/api/user/admin/sync-login-snapshot/{taskId}")
+    @RequirePermission(PermissionCodes.USER_SYNC)
+    public Result<LoginSyncTaskVO> getLoginSnapshotSyncTask(@PathVariable("taskId") String taskId) {
+        return Result.ok(sysUserService.getLoginSnapshotSyncTask(taskId));
+    }
+
     /**
-     * 新增后台账号。密码入库前 BCrypt 加密。
+     * 新增后台账号。密码明文入库。
      */
     @Operation(summary = "新增后台账号",
-            description = "登录名创建后不可修改；初始密码入库前 BCrypt 加密；仅 admin 可调用")
+            description = "登录名创建后不可修改；初始密码明文入库；仅 admin 可调用")
     @PostMapping("/api/user/admin")
     @RequirePermission(PermissionCodes.USER_ADD)
     public Result<SysUserCreateResultVO> create(@Valid @RequestBody SysUserCreateRequestDTO dto) {
@@ -124,10 +142,10 @@ public class SysUserController {
     }
 
     /**
-     * 重置密码。sys_user 存的是 BCrypt 密文，写入前必须加密。
+     * 重置密码。sys_user 保持明文密码。
      */
     @Operation(summary = "重置后台账号密码",
-            description = "新密码入库前 BCrypt 加密；立即吊销该账号已有会话；仅 admin 可调用")
+            description = "新密码明文入库；立即吊销该账号已有会话；仅 admin 可调用")
     @PutMapping("/api/user/admin/{id}/password")
     @RequirePermission(PermissionCodes.USER_RESET)
     public Result<Void> resetPassword(@PathVariable("id") Long id,

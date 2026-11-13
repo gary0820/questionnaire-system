@@ -21,7 +21,8 @@ import java.util.UUID;
  * 登录快照同步任务的 Redis 状态存储。
  *
  * <p>任务状态不放在 JVM 内存里：auth 服务多实例部署时，提交和轮询可能落到不同实例。
- * 同一时间只允许一个全量同步任务，使用 Redis 分布式锁做跨实例互斥。
+ * 同一命名空间同一时间只允许一个全量同步任务，使用 Redis 分布式锁做跨实例互斥；
+ * 名单（exam）与后台账号（admin）使用独立任务 key 和锁。
  *
  * @author auth
  * @since 2026-11-12
@@ -31,8 +32,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class LoginSnapshotSyncTaskStore {
 
-    private static final String TASK_KEY_PREFIX = "survey:auth:login-snapshot:sync-task:";
-    private static final String LOCK_KEY = "survey:auth:login-snapshot:sync-lock";
+    private static final String TASK_KEY_PREFIX = "survey:auth:login-snapshot:";
+    private static final String TASK_KEY_SUFFIX = ":sync-task:";
+    private static final String LOCK_KEY_SUFFIX = ":sync-lock";
     private static final Duration TASK_TTL = Duration.ofHours(24);
     private static final Duration LOCK_TTL = Duration.ofHours(2);
     private static final RedisScript<Long> RELEASE_LOCK_SCRIPT = new DefaultRedisScript<>(
@@ -51,17 +53,17 @@ public class LoginSnapshotSyncTaskStore {
      *
      * <p>重复点击是幂等的：已有 PENDING/RUNNING 任务时返回原任务，不重复清空和重扫。
      */
-    public StartResult begin() {
+    public StartResult begin(String namespace) {
         String taskId = UUID.randomUUID().toString().replace("-", "");
         Boolean acquired;
         try {
-            acquired = redis.opsForValue().setIfAbsent(LOCK_KEY, taskId, LOCK_TTL);
+            acquired = redis.opsForValue().setIfAbsent(lockKey(namespace), taskId, LOCK_TTL);
         } catch (Exception e) {
             log.error("[登录快照同步] 获取任务锁失败", e);
             throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "同步任务提交失败：Redis 暂不可用");
         }
         if (!Boolean.TRUE.equals(acquired)) {
-            return attachRunningTask();
+            return attachRunningTask(namespace);
         }
 
         LoginSyncTaskVO task = new LoginSyncTaskVO();
@@ -73,21 +75,21 @@ public class LoginSnapshotSyncTaskStore {
         task.setProgress(0);
         task.setMessage("同步任务已提交，等待后台执行");
         try {
-            save(task);
+            save(namespace, task);
         } catch (RuntimeException e) {
-            releaseLock(taskId);
+            releaseLock(namespace, taskId);
             throw e;
         }
         return new StartResult(task, true);
     }
 
     /** 读取任务；不存在或已过期时返回 null。 */
-    public LoginSyncTaskVO find(String taskId) {
-        if (!StringUtils.hasText(taskId)) {
+    public LoginSyncTaskVO find(String namespace, String taskId) {
+        if (!StringUtils.hasText(namespace) || !StringUtils.hasText(taskId)) {
             return null;
         }
         try {
-            String json = redis.opsForValue().get(taskKey(taskId));
+            String json = redis.opsForValue().get(taskKey(namespace, taskId));
             return json == null ? null : objectMapper.readValue(json, LoginSyncTaskVO.class);
         } catch (Exception e) {
             log.warn("[登录快照同步] 读取任务失败 taskId={}", taskId, e);
@@ -96,8 +98,8 @@ public class LoginSnapshotSyncTaskStore {
     }
 
     /** 读取任务；不存在时抛业务异常。 */
-    public LoginSyncTaskVO get(String taskId) {
-        LoginSyncTaskVO task = find(taskId);
+    public LoginSyncTaskVO get(String namespace, String taskId) {
+        LoginSyncTaskVO task = find(namespace, taskId);
         if (task == null) {
             throw new BizException(ResultCode.NOT_FOUND, "同步任务不存在或已过期");
         }
@@ -105,30 +107,30 @@ public class LoginSnapshotSyncTaskStore {
     }
 
     /** 持久化进度。 */
-    public void update(LoginSyncTaskVO task) {
-        save(task);
+    public void update(String namespace, LoginSyncTaskVO task) {
+        save(namespace, task);
     }
 
     /** 持久化终态并释放任务锁。 */
-    public void finish(LoginSyncTaskVO task) {
+    public void finish(String namespace, LoginSyncTaskVO task) {
         try {
-            save(task);
+            save(namespace, task);
         } catch (Exception e) {
             log.error("[登录快照同步] 保存任务终态失败 taskId={}", task.getTaskId(), e);
         } finally {
-            releaseLock(task.getTaskId());
+            releaseLock(namespace, task.getTaskId());
         }
     }
 
     /** 任务状态丢失或已被处理时，仅释放自己持有的锁。 */
-    public void abandon(String taskId) {
-        releaseLock(taskId);
+    public void abandon(String namespace, String taskId) {
+        releaseLock(namespace, taskId);
     }
 
-    private StartResult attachRunningTask() {
+    private StartResult attachRunningTask(String namespace) {
         try {
-            String activeTaskId = redis.opsForValue().get(LOCK_KEY);
-            LoginSyncTaskVO active = find(activeTaskId);
+            String activeTaskId = redis.opsForValue().get(lockKey(namespace));
+            LoginSyncTaskVO active = find(namespace, activeTaskId);
             if (active != null && active.getStatus() != null && !active.getStatus().isTerminal()) {
                 return new StartResult(active, false);
             }
@@ -138,9 +140,9 @@ public class LoginSnapshotSyncTaskStore {
         throw new BizException(ResultCode.BIZ_ERROR, "已有同步任务正在启动，请稍后重试");
     }
 
-    private void save(LoginSyncTaskVO task) {
+    private void save(String namespace, LoginSyncTaskVO task) {
         try {
-            redis.opsForValue().set(taskKey(task.getTaskId()),
+            redis.opsForValue().set(taskKey(namespace, task.getTaskId()),
                     objectMapper.writeValueAsString(task), TASK_TTL);
         } catch (Exception e) {
             log.error("[登录快照同步] 保存任务状态失败 taskId={}", task.getTaskId(), e);
@@ -148,15 +150,19 @@ public class LoginSnapshotSyncTaskStore {
         }
     }
 
-    private void releaseLock(String taskId) {
+    private void releaseLock(String namespace, String taskId) {
         try {
-            redis.execute(RELEASE_LOCK_SCRIPT, List.of(LOCK_KEY), taskId);
+            redis.execute(RELEASE_LOCK_SCRIPT, List.of(lockKey(namespace)), taskId);
         } catch (Exception e) {
             log.warn("[登录快照同步] 释放任务锁失败 taskId={}，等待锁自动过期", taskId, e);
         }
     }
 
-    private static String taskKey(String taskId) {
-        return TASK_KEY_PREFIX + taskId;
+    private static String taskKey(String namespace, String taskId) {
+        return TASK_KEY_PREFIX + namespace + TASK_KEY_SUFFIX + taskId;
+    }
+
+    private static String lockKey(String namespace) {
+        return TASK_KEY_PREFIX + namespace + LOCK_KEY_SUFFIX;
     }
 }

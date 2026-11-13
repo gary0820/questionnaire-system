@@ -114,13 +114,8 @@ SELECT
 FROM exam_user
 WHERE username = 'bulk_exam_20261102_00000001';
 
--- 登录成功后，若 password 仍是明文，会就地升级为 BCrypt。
--- 来源：ExamUserServiceImpl.verifyPassword
-/*
-UPDATE exam_user
-SET password = '$2a$10$REPLACE_WITH_BCRYPT_HASH'
-WHERE id = 1000000000000000001;
-*/
+-- 密码保持明文；历史 BCrypt 仅在成功登录时兼容校验一次并回写明文。
+-- 来源：ExamUserServiceImpl.verifyPassword / PasswordVerifier
 
 -- 登录、选卷、刷新档案、管理员编辑前，均会按主键查询用户。
 -- 来源：ExamUserServiceImpl.listMyQuestionnaires/selectQuestionnaire/profile/requireUser

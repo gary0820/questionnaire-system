@@ -44,6 +44,7 @@ public final class PermissionCodes {
     public static final String USER_ALLOCATE = "system:user:allocate";
     public static final String USER_HISTORY = "system:user:history";
     public static final String USER_DOWNLOAD = "system:user:download";
+    public static final String USER_SYNC = "system:user:sync";
     public static final String ORG_VIEW = "system:org:view";
     public static final String ORG_SYNC = "system:org:sync";
     public static final String ROLE_VIEW = "system:role:view";

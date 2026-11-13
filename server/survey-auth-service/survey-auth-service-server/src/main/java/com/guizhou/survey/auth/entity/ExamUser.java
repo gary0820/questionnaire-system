@@ -18,10 +18,8 @@ import java.time.LocalDateTime;
  * 这里不存在这个字段 —— 能答哪些卷由 {@code roleId} 加上
  * {@link ExamRoleQuestionnaire} 的映射决定。加一套卷只需改映射表，不用 UPDATE 几万人。
  *
- * <p>密码策略 = 懒加密：
- * 批量导入时写明文初始密码（统一 123456），本人首次登录成功后由服务端
- * BCrypt 加密写回。原因很实在 —— 27 万条 × 100ms ≈ 7 小时，导入阶段跑不完。
- * 所以这个字段的长度按 BCrypt 的 60 位预留到了 255。
+ * <p>密码策略 = 明文存储：导入、新增、重置和登录后回写都保持明文，
+ * 系统不再生成新的 BCrypt 密文。
  */
 @Data
 @TableName("exam_user")
@@ -34,7 +32,7 @@ public class ExamUser {
     /** 登录账号：学号 / 教师编号 / 学校账号，uk_username 唯一 */
     private String username;
 
-    /** 明文（导入期）或 BCrypt 密文（首次登录后） */
+    /** 明文密码；历史 BCrypt 仅在首次成功登录时兼容校验并回写明文 */
     private String password;
 
     private String realName;

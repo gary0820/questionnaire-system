@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
  * <p>字段说明：
  * <ul>
  *   <li>role —— admin 全权 / viewer 只读，取值与 {@code com.guizhou.survey.common.auth.Roles} 一致</li>
- *   <li>password —— BCrypt 密文，绝不明文；登录用 {@code PasswordEncoder.matches} 校验</li>
+ *   <li>password —— 明文密码；历史 BCrypt 仅做一次兼容校验，成功后回写明文</li>
  *   <li>createTime —— 库里 DEFAULT CURRENT_TIMESTAMP 生成，写入时完全不拼这一列
  *       （{@code FieldStrategy.NEVER}），避免"创建时间被改成了今天"</li>
  * </ul>
@@ -37,7 +37,7 @@ public class SysUser {
 
     private String realName;
 
-    /** BCrypt 密文 */
+    /** 明文密码；历史 BCrypt 会在成功登录后自动回写为明文 */
     private String password;
 
     /** admin / viewer */

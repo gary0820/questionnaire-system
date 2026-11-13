@@ -34,6 +34,8 @@ public class LoginSnapshotSyncManager {
 
     /** 5000 行一批：单批 MySQL 扫描与 Redis HSET 都保持在秒级。 */
     private static final int BATCH_SIZE = 5000;
+    /** 与后台账号全量同步共用任务存储，但任务和锁互相隔离。 */
+    private static final String NAMESPACE = "exam";
     private static final Integer STATUS_ENABLED = 1;
 
     private final ExamUserMapper examUserMapper;
@@ -44,7 +46,7 @@ public class LoginSnapshotSyncManager {
 
     /** 提交任务；已有任务运行时直接返回原任务，前端可以继续轮询进度。 */
     public LoginSyncTaskVO start() {
-        LoginSnapshotSyncTaskStore.StartResult result = taskStore.begin();
+        LoginSnapshotSyncTaskStore.StartResult result = taskStore.begin(NAMESPACE);
         if (!result.started()) {
             return result.task();
         }
@@ -60,20 +62,20 @@ public class LoginSnapshotSyncManager {
 
     /** 查询任务进度。 */
     public LoginSyncTaskVO get(String taskId) {
-        return taskStore.get(taskId);
+        return taskStore.get(NAMESPACE, taskId);
     }
 
     private void run(String taskId) {
-        LoginSyncTaskVO task = taskStore.find(taskId);
+        LoginSyncTaskVO task = taskStore.find(NAMESPACE, taskId);
         if (task == null || task.getStatus() == null || task.getStatus().isTerminal()) {
-            taskStore.abandon(taskId);
+            taskStore.abandon(NAMESPACE, taskId);
             return;
         }
 
         task.setStatus(LoginSyncTaskStatus.RUNNING);
         task.setStartedAt(System.currentTimeMillis());
         task.setMessage("正在同步登录快照");
-        taskStore.update(task);
+        taskStore.update(NAMESPACE, task);
 
         long scanned = 0L;
         long cached = 0L;
@@ -81,7 +83,7 @@ public class LoginSnapshotSyncManager {
             // 先记总数用于进度条；随后清空旧快照，任何中断都会让登录回查数据库兜底。
             Long total = examUserMapper.selectCount(null);
             task.setTotal(total == null ? 0L : total);
-            taskStore.update(task);
+            taskStore.update(NAMESPACE, task);
             loginSnapshotCache.clear();
 
             // 角色字典通常只有十几行，一次查全，避免每个用户再查一次角色表。
@@ -113,7 +115,7 @@ public class LoginSnapshotSyncManager {
                 task.setScanned(scanned);
                 task.setCached(cached);
                 task.setProgress(progress(scanned, task.getTotal()));
-                taskStore.update(task);
+                taskStore.update(NAMESPACE, task);
 
                 if (batch.size() < BATCH_SIZE) {
                     break;
@@ -153,11 +155,11 @@ public class LoginSnapshotSyncManager {
         task.setTrusted(false);
         task.setFinishedAt(System.currentTimeMillis());
         task.setMessage("同步任务启动失败：" + safeMessage(failure));
-        taskStore.finish(task);
+        taskStore.finish(NAMESPACE, task);
     }
 
     private void finish(LoginSyncTaskVO task) {
-        taskStore.finish(task);
+        taskStore.finish(NAMESPACE, task);
     }
 
     private static int progress(long scanned, Long total) {

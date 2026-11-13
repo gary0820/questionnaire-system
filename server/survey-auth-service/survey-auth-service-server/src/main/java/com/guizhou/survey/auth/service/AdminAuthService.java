@@ -10,7 +10,7 @@ import com.guizhou.survey.auth.api.vo.LoginVO;
 public interface AdminAuthService {
 
     /**
-     * 后台登录：校验密码 → 签发 JWT → 写 Redis 会话。
+     * 后台登录：先读 Redis 账号快照，miss 回查数据库；校验密码后签发 JWT 并写会话。
      *
      * @return token + 身份快照；前端把 token 存 localStorage，其余字段进 Vuex
      */
