@@ -65,7 +65,7 @@
         <template #default="{ row }">{{ display(row.regionName) }}</template>
       </el-table-column>
       <el-table-column label="问卷" min-width="160" show-overflow-tooltip>
-        <template #default="{ row }">{{ questionnaireName(row.questionnaireId) }}</template>
+        <template #default="{ row }">{{ questionnaireName(row) }}</template>
       </el-table-column>
       <el-table-column label="提交时间" width="165">
         <template #default="{ row }">{{ display(row.createTime) }}</template>
@@ -226,9 +226,12 @@ export default {
       return value === null || value === undefined || value === '' ? '—' : value
     },
 
-    questionnaireName (id) {
-      const item = this.questionnaires.find(q => q.id === id)
-      return item ? item.name : `问卷 #${id}`
+    questionnaireName (row) {
+      // 行上带的是 exam 服务按 question 题库换来的名字，最准；
+      // 问卷下拉列表只是当前辖区「有应填名单」的选项，可能不包含这条历史答卷的问卷。
+      if (row.questionnaireName) return row.questionnaireName
+      const item = this.questionnaires.find(q => q.id === row.questionnaireId)
+      return item ? item.name : `问卷 #${row.questionnaireId}`
     },
 
     async loadQuestionnaires () {

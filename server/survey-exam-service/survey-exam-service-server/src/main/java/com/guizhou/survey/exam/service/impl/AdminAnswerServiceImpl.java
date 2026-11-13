@@ -36,6 +36,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -161,10 +162,21 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
         // 用户可能在 auth 侧被删除，取不到就保留该行、字段留空，属于正常数据而非异常。
         List<Long> userIds = records.stream().map(Answer::getUserId).distinct().toList();
         Map<Long, UserBriefVO> userById = querySupport.usersByIds(userIds);
+        // 问卷名以 question 服务为准，不依赖前端另行按角色映射拼出来的问卷选项。
+        // 换名失败只影响显示，不能让整页答卷查不出来，前端会退回「问卷 #id」。
+        List<Integer> questionnaireIds = records.stream()
+                .map(Answer::getQuestionnaireId).distinct().toList();
+        Map<Integer, String> questionnaireNames = new HashMap<>();
+        try {
+            questionnaireNames.putAll(querySupport.questionnaireNames(questionnaireIds));
+        } catch (RuntimeException e) {
+            log.warn("问卷名称读取失败，答卷列表按问卷编号展示：{}", e.getMessage());
+        }
 
         List<AnswerPageVO.Item> rows = records.stream().map(answer -> {
             AnswerPageVO.Item item = new AnswerPageVO.Item(
                     answer.getId(), answer.getUserId(), answer.getQuestionnaireId(), answer.getCreateTime());
+            item.setQuestionnaireName(questionnaireNames.get(answer.getQuestionnaireId()));
             UserBriefVO brief = userById.get(answer.getUserId());
             if (brief != null) {
                 item.setAccount(brief.getUsername());

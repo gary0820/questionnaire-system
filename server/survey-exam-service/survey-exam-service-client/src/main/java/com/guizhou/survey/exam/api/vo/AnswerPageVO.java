@@ -43,6 +43,10 @@ public class AnswerPageVO {
         @Schema(description = "问卷 ID")
         private Integer questionnaireId;
 
+        /** 问卷名由 question 服务实时换取；取不到时为 null，前端按「问卷 #id」兜底。 */
+        @Schema(description = "问卷名称；取不到时为 null，前端用「问卷 #id」兜底显示")
+        private String questionnaireName;
+
         @Schema(description = "提交时间", example = "2026-10-22 20:00:00")
         private LocalDateTime createTime;
 

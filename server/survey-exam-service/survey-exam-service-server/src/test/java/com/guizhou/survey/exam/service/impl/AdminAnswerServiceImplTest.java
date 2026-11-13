@@ -84,6 +84,7 @@ class AdminAnswerServiceImplTest {
     @Test
     void enrichesUsersInOneBatchAndKeepsRowsWithMissingProfiles() {
         stubGlobalPage(List.of(answer(1, 10), answer(2, 10), answer(3, 20)), 3);
+        when(questionClient.names(List.of(7))).thenReturn(Result.ok(List.of()));
         when(auth.listByIds(List.of(10L, 20L))).thenReturn(Result.ok(List.of(
                 new UserBriefVO(10L, "account", "姓名", "学校", "市", "县"))));
 
@@ -97,6 +98,21 @@ class AdminAnswerServiceImplTest {
         assertNull(result.getRows().get(2).getName());
         assertNull(result.getRows().get(2).getRegionName());
         verify(auth).listByIds(List.of(10L, 20L));
+    }
+
+    @Test
+    void fillsQuestionnaireNameFromQuestionService() {
+        stubGlobalPage(List.of(answer(1, 10)), 1);
+        when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of()));
+        QuestionnaireBriefDTO brief = new QuestionnaireBriefDTO();
+        brief.setId(7);
+        brief.setName("贵州省2025年义务教育质量监测教师问卷-体育教师（小学）");
+        when(questionClient.names(List.of(7))).thenReturn(Result.ok(List.of(brief)));
+
+        AnswerPageVO result = service.page(new AnswerPageRequestDTO());
+
+        assertEquals("贵州省2025年义务教育质量监测教师问卷-体育教师（小学）",
+                result.getRows().getFirst().getQuestionnaireName());
     }
 
     @Test
@@ -146,6 +162,7 @@ class AdminAnswerServiceImplTest {
         when(mapper.selectLatestIdsDescending(null, null, 10L, 10))
                 .thenReturn(List.of(1L));
         when(mapper.selectList(any())).thenReturn(List.of(answer(1, 10)));
+        when(questionClient.names(List.of(7))).thenReturn(Result.ok(List.of()));
         when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of()));
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setPage(2);
@@ -163,6 +180,7 @@ class AdminAnswerServiceImplTest {
         when(latestAnswerCountService.count(null, null)).thenReturn(30L);
         when(mapper.selectLatestIdsAscending(null, null, 0L, 10)).thenReturn(List.of(1L, 2L));
         when(mapper.selectList(any())).thenReturn(List.of(answer(1, 10), answer(2, 10)));
+        when(questionClient.names(List.of(7))).thenReturn(Result.ok(List.of()));
         when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of()));
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
         query.setPage(3);
@@ -194,6 +212,7 @@ class AdminAnswerServiceImplTest {
                 null, null, null, null, null, null, scopes, 0L, 1))
                 .thenReturn(List.of(1L));
         when(mapper.selectList(any())).thenReturn(List.of(answer(1, 10)));
+        when(questionClient.names(List.of(7))).thenReturn(Result.ok(List.of()));
         when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of(
                 new UserBriefVO(10L, "student10", "张伟",
                         "六盘水市钟山区第80中学", "六盘水市", "钟山区"))));
