@@ -62,5 +62,7 @@ knife4j:
         survey-auth-service-server:
           # auth 在网关里有两个路由（auth-exam-endpoints 精确路径 + auth 通配），
           # knife4j 取第一个匹配路由的 Path 当前缀，会推导出 /api/exam/login 这种错误地址；
-          # 显式指定后分组地址回到 /api/auth/v3/api-docs
+          # 显式指定后分组地址回到 /api/auth/v3/api-docs。
+          # group-name 必须给：knife4j 按 groupName 排序分组，缺省为 null 会触发 NPE 启动失败
+          group-name: survey-auth-service-server
           context-path: /api/auth
