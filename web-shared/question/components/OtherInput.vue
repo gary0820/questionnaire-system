@@ -38,4 +38,13 @@ export default {
   max-width: 100%;
   display: inline-block;
 }
+
+@media (max-width: 640px) {
+  .other-input {
+    width: 100%;
+  }
+  .other-input ::v-deep .el-input__inner {
+    font-size: 16px;
+  }
+}
 </style>

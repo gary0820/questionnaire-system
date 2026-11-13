@@ -100,8 +100,20 @@ export default {
 
 /* 手机上两项一行，避免文字被压成竖排 */
 @media (max-width: 640px) {
+  .q-scale {
+    padding-left: 0;
+  }
   .q-scale__item {
     width: calc(50% - 8px);
+    min-width: 0;
+    padding: 11px 6px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* 窄屏一项一行，避免按钮只占半行、右侧留出难以理解的空白。 */
+  .q-scale__item {
+    width: calc(100% - 8px);
   }
 }
 </style>

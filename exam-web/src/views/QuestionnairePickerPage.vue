@@ -245,4 +245,42 @@ export default {
   font-size: 12px;
   color: #a5b0c2;
 }
+
+@media (max-width: 640px) {
+  .item {
+    margin-bottom: 10px !important;
+    border-radius: 12px !important;
+  }
+  .item-body {
+    padding: 13px 13px 13px 0;
+  }
+  .item-badge {
+    flex-basis: 36px;
+    height: 36px;
+    margin: 0 10px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+  .item-title {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .item-role {
+    line-height: 1.5;
+  }
+  .item-check {
+    margin-left: 8px;
+  }
+}
+
+/* 触屏设备上 :hover 会粘住，避免点过卡片后它一直保持上浮状态。 */
+@media (hover: none) {
+  .item:hover {
+    transform: none;
+    box-shadow: none;
+  }
+  .item.is-checked:hover {
+    box-shadow: 0 10px 26px rgba(47, 107, 255, 0.18);
+  }
+}
 </style>

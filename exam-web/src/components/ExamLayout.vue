@@ -137,6 +137,7 @@ export default {
 .brand {
   font-size: 15px;
   font-weight: 600;
+  color: #24457e;
   background: linear-gradient(90deg, #24457e, #1f8fa8);
   -webkit-background-clip: text;
   background-clip: text;
@@ -220,14 +221,20 @@ export default {
 @media (max-width: 640px) {
   .topbar {
     height: auto;
-    min-height: 60px;
+    min-height: 56px;
     padding: 8px 12px;
+    padding: max(8px, env(safe-area-inset-top)) 12px 8px;
   }
   .brand {
     flex: 1;
     min-width: 0;
+    font-size: 13px;
     line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
+  .brand-dot { flex: none; }
   .right {
     flex: none;
     margin-left: 8px;
@@ -237,6 +244,37 @@ export default {
   }
   .logout {
     white-space: nowrap;
+  }
+  .body {
+    padding: 18px 12px;
+    padding: 18px 12px max(18px, env(safe-area-inset-bottom));
+    min-height: calc(100vh - 56px);
+  }
+  .hero {
+    margin-bottom: 18px;
+  }
+  .hero-icon {
+    width: 52px;
+    height: 52px;
+    margin-bottom: 10px;
+    border-radius: 16px;
+  }
+  .hero-icon i {
+    font-size: 27px;
+  }
+  .hero-title {
+    font-size: 21px;
+    line-height: 1.35;
+    letter-spacing: 0;
+  }
+  .hero-sub {
+    font-size: 13px;
+    line-height: 1.6;
+    padding: 0 6px;
+  }
+  .exam-card {
+    padding: 18px 14px;
+    border-radius: 14px;
   }
 }
 

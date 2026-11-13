@@ -4,7 +4,7 @@
 
 <script>
 /**
- * 提交趋势（折线 + 面积）
+ * 提交人数趋势（折线 + 面积）
  *
  * 用途不是"好看"，而是**发现异常**：
  *   · 正常曲线是开考后 30 分钟陡升、之后缓慢爬升；
@@ -23,7 +23,7 @@ export default {
     /** [{ time: '10-20 09:00', count: 120 }] */
     points: { type: Array, default: () => [] },
     height: { type: [String, Number], default: 300 },
-    name: { type: String, default: '提交量' }
+    name: { type: String, default: '提交人数' }
   },
 
   computed: {
@@ -42,7 +42,7 @@ export default {
           trigger: 'axis',
           formatter: params => {
             const p = params[0]
-            return p.name + '<br/>' + this.name + '：' + p.value + ' 份'
+            return p.name + '<br/>' + this.name + '：' + p.value + ' 人'
           }
         },
         xAxis: {
@@ -61,7 +61,7 @@ export default {
         },
         yAxis: {
           type: 'value',
-          name: '份',
+          name: '人',
           nameTextStyle: { color: '#909399', fontSize: 12 },
           axisLine: { show: false },
           axisTick: { show: false },

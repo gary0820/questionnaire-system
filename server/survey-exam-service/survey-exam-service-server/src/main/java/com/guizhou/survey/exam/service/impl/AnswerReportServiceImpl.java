@@ -46,8 +46,9 @@ public class AnswerReportServiceImpl implements AnswerReportService {
     private static final int PROFILE_USER_PAGE_SIZE = 20_000;
     private static final int PROFILE_AGGREGATION_PARALLELISM = 8;
     private static final Duration PROFILE_CACHE_TTL = Duration.ofMinutes(5);
+    /** 有效名单口径升级后使用新 key，部署时无需人工清理旧缓存。 */
     private static final String PROFILE_CACHE_PREFIX =
-            "survey:exam:report:profile-counts:";
+            "survey:exam:report:eligible-profile-counts:v1:";
 
     private final AnswerReportMapper answerReportMapper;
     private final AuthUserClient authUserClient;

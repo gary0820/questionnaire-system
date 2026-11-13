@@ -114,6 +114,7 @@ export default {
   padding: 14px 16px;
   border-radius: 6px;
   transition: background-color 0.2s;
+  scroll-margin-top: 76px;
 }
 
 /* 校验失败：左侧红条 + 浅红底，比只把字变红更容易在长表单里被看到 */
@@ -131,5 +132,15 @@ export default {
   font-size: 12px;
   color: #f56c6c;
   line-height: 1.6;
+}
+
+@media (max-width: 640px) {
+  .question-renderer {
+    padding: 13px 9px;
+    scroll-margin-top: 68px;
+  }
+  .qr-error {
+    margin-left: 0;
+  }
 }
 </style>

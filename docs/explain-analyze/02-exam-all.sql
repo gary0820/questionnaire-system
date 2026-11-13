@@ -445,9 +445,10 @@ LIMIT 500;
 
 -- ============================================================================
 -- 10. 参与人数统计：整卷，不按地区筛用户
--- 来源：AnswerReportMapper.xml selectParticipants
+-- 来源：AnswerReportMapper.xml selectQuestionnaireAggregate
 --
--- 参数 userIds=null 时执行这条。
+-- 先按用户聚合答卷，再关联 survey_auth 的当前有效名单。
+-- exam_user.id 是主键，uk_role_questionnaire 保证角色问卷映射唯一，JOIN 不放大行数。
 -- ============================================================================
 
 EXPLAIN ANALYZE
@@ -463,10 +464,16 @@ FROM (
     COUNT(*) AS submit_count,
     MIN(a.create_time) AS first_submit_time,
     MAX(a.create_time) AS last_submit_time
-  FROM answer AS a
+  FROM answer AS a FORCE INDEX(idx_questionnaire_user_time)
   WHERE a.questionnaire_id = 10
   GROUP BY a.user_id
-) AS t;
+) AS t
+JOIN survey_auth.exam_user AS u
+  ON u.id = t.user_id
+ AND u.status = 1
+JOIN survey_auth.exam_role_questionnaire AS m
+  ON m.role_id = u.role_id
+ AND m.questionnaire_id = 10;
 
 -- ============================================================================
 -- 11. 参与人数统计：按地区筛出的 userIds
@@ -512,95 +519,81 @@ FROM (
 
 -- 城市/区县报表使用的键集分页版本：每页最多 5000 个去重用户。
 -- idx_questionnaire_user(questionnaire_id, user_id) 让这一页走覆盖索引范围扫描。
+-- 过滤条件必须与应填人数一致，停用账号和已脱离问卷角色的人不能进入地区分子。
 EXPLAIN ANALYZE
 SELECT DISTINCT a.user_id
-FROM answer AS a
+FROM answer AS a FORCE INDEX(idx_questionnaire_user)
+JOIN survey_auth.exam_user AS u
+  ON u.id = a.user_id
+ AND u.status = 1
+JOIN survey_auth.exam_role_questionnaire AS m
+  ON m.role_id = u.role_id
+ AND m.questionnaire_id = 10
 WHERE a.questionnaire_id = 10
   AND a.user_id > 0
 ORDER BY a.user_id
 LIMIT 5000;
 
 -- ============================================================================
--- 13. 提交趋势：按小时
+-- 13. 提交人数趋势：按小时
 -- 来源：AnswerReportMapper.xml selectTrendByHour
+--
+-- 每人先取最新一次提交时间，再关联当前有效名单；一个人最多贡献一个点。
+-- from/to 都传时使用下方完整条件；只传一侧时删掉另一侧条件。
 -- ============================================================================
 
--- from/to 都不传：
 EXPLAIN ANALYZE
 SELECT
-  DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00') AS bucket,
+  DATE_FORMAT(latest.latest_time, '%Y-%m-%d %H:00') AS bucket,
   COUNT(*) AS submit_count
-FROM answer AS a
-WHERE a.questionnaire_id = 10
-GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00')
-ORDER BY MIN(a.create_time);
-
--- from/to 都传：
-EXPLAIN ANALYZE
-SELECT
-  DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00') AS bucket,
-  COUNT(*) AS submit_count
-FROM answer AS a
-WHERE a.questionnaire_id = 10
-  AND a.create_time >= '2026-10-01 00:00:00'
-  AND a.create_time <= '2026-11-02 23:59:59'
-GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00')
-ORDER BY MIN(a.create_time);
-
--- 只传 from：
-EXPLAIN ANALYZE
-SELECT
-  DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00') AS bucket,
-  COUNT(*) AS submit_count
-FROM answer AS a
-WHERE a.questionnaire_id = 10
-  AND a.create_time >= '2026-10-01 00:00:00'
-GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d %H:00')
-ORDER BY MIN(a.create_time);
+FROM (
+  SELECT a.user_id, MAX(a.create_time) AS latest_time
+  FROM answer AS a FORCE INDEX(idx_questionnaire_user_time)
+  WHERE a.questionnaire_id = 10
+  GROUP BY a.user_id
+) AS latest
+JOIN survey_auth.exam_user AS u
+  ON u.id = latest.user_id
+ AND u.status = 1
+JOIN survey_auth.exam_role_questionnaire AS m
+  ON m.role_id = u.role_id
+ AND m.questionnaire_id = 10
+WHERE latest.latest_time >= '2026-10-01 00:00:00'
+  AND latest.latest_time <= '2026-11-02 23:59:59'
+GROUP BY DATE_FORMAT(latest.latest_time, '%Y-%m-%d %H:00')
+ORDER BY MIN(latest.latest_time);
 
 -- ============================================================================
--- 14. 提交趋势：按天
+-- 14. 提交人数趋势：按天
 -- 来源：AnswerReportMapper.xml selectTrendByDay
 -- ============================================================================
 
--- from/to 都不传：
 EXPLAIN ANALYZE
 SELECT
-  DATE_FORMAT(a.create_time, '%Y-%m-%d') AS bucket,
+  DATE_FORMAT(latest.latest_time, '%Y-%m-%d') AS bucket,
   COUNT(*) AS submit_count
-FROM answer AS a
-WHERE a.questionnaire_id = 10
-GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d')
-ORDER BY MIN(a.create_time);
-
--- from/to 都传：
-EXPLAIN ANALYZE
-SELECT
-  DATE_FORMAT(a.create_time, '%Y-%m-%d') AS bucket,
-  COUNT(*) AS submit_count
-FROM answer AS a
-WHERE a.questionnaire_id = 10
-  AND a.create_time >= '2026-10-01 00:00:00'
-  AND a.create_time <= '2026-11-02 23:59:59'
-GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d')
-ORDER BY MIN(a.create_time);
-
--- 只传 to：
-EXPLAIN ANALYZE
-SELECT
-  DATE_FORMAT(a.create_time, '%Y-%m-%d') AS bucket,
-  COUNT(*) AS submit_count
-FROM answer AS a
-WHERE a.questionnaire_id = 10
-  AND a.create_time <= '2026-11-02 23:59:59'
-GROUP BY DATE_FORMAT(a.create_time, '%Y-%m-%d')
-ORDER BY MIN(a.create_time);
+FROM (
+  SELECT a.user_id, MAX(a.create_time) AS latest_time
+  FROM answer AS a FORCE INDEX(idx_questionnaire_user_time)
+  WHERE a.questionnaire_id = 10
+  GROUP BY a.user_id
+) AS latest
+JOIN survey_auth.exam_user AS u
+  ON u.id = latest.user_id
+ AND u.status = 1
+JOIN survey_auth.exam_role_questionnaire AS m
+  ON m.role_id = u.role_id
+ AND m.questionnaire_id = 10
+WHERE latest.latest_time >= '2026-10-01 00:00:00'
+  AND latest.latest_time <= '2026-11-02 23:59:59'
+GROUP BY DATE_FORMAT(latest.latest_time, '%Y-%m-%d')
+ORDER BY MIN(latest.latest_time);
 
 -- ============================================================================
 -- 15. exam 调 auth 的用户 SQL
 -- ============================================================================
 
--- 本文件只包含 exam 本地 answer 表的 SQL。
+-- 本文件包含 exam 本地 answer 表 SQL，以及报表所需的 survey_auth 只读关联。
 -- 下列 exam 调用链实际在 survey_auth 库执行，完整语句见 01-auth-exam-user.sql：
 --
 -- AdminAnswerServiceImpl.page

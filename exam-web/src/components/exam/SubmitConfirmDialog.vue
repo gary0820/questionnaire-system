@@ -129,4 +129,21 @@ export default {
 .submit-confirm-dialog {
   max-width: calc(100vw - 32px);
 }
+
+@media (max-width: 640px) {
+  .submit-confirm-dialog {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px);
+    margin-top: 8vh !important;
+  }
+  .submit-confirm-dialog .el-dialog__header {
+    padding: 16px 18px 8px;
+  }
+  .submit-confirm-dialog .el-dialog__body {
+    padding: 12px 18px;
+  }
+  .submit-confirm-dialog .el-dialog__footer {
+    padding: 8px 18px 16px;
+  }
+}
 </style>

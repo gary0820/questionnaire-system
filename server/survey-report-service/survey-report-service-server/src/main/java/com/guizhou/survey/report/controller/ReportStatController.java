@@ -75,8 +75,8 @@ public class ReportStatController {
     }
 
     @GetMapping("/api/report/trend")
-    @Operation(summary = "提交趋势",
-            description = "按提交动作计数，不按人去重；bucket 只支持 hour（默认）/ day")
+    @Operation(summary = "提交人数趋势",
+            description = "每人取最新一次提交时间、最多计一次；bucket 只支持 hour（默认）/ day")
     @SentinelResource(value = "reportTrend", blockHandler = "blockTrend")
     public Result<List<TrendPointVO>> trend(@RequestParam("questionnaireId") @Positive Integer questionnaireId,
                                             @RequestParam(value = "from", required = false) String from,

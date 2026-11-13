@@ -1,6 +1,6 @@
 <template>
   <div class="q-matrix">
-    <table class="qm-table">
+    <table class="qm-table qm-desktop">
       <thead>
         <tr>
           <th class="qm-corner"></th>
@@ -24,6 +24,19 @@
         </tr>
       </tbody>
     </table>
+
+    <!-- 手机上把二维表改成逐行卡片：列标题直接显示在选项里，不需要横向拖动表格。 -->
+    <div class="qm-mobile">
+      <div v-for="row in rows" :key="row.key" class="qm-mobile-row">
+        <div class="qm-mobile-label">{{ row.label }}</div>
+        <el-radio-group :value="rowValue(row.key)" :disabled="disabled" class="qm-mobile-options"
+          @input="onPick(row.key, $event)">
+          <el-radio v-for="col in cols" :key="col.key" :label="col.key" class="qm-mobile-option">
+            {{ col.label }}
+          </el-radio>
+        </el-radio-group>
+      </div>
+    </div>
 
     <p v-if="!rows.length || !cols.length" class="qm-empty">
       本题的行列配置为空，请联系管理员检查题库。
@@ -139,13 +152,62 @@ export default {
   margin: 8px 0 0;
 }
 
+.qm-mobile {
+  display: none;
+}
+
 @media (max-width: 640px) {
+  .q-matrix {
+    padding-left: 0;
+    overflow-x: visible;
+  }
+  .qm-desktop {
+    display: none;
+  }
+  .qm-mobile {
+    display: block;
+  }
   .qm-corner {
     width: 96px;
   }
 
   .qm-cell {
     width: 56px;
+  }
+  .qm-mobile-row {
+    margin-bottom: 10px;
+    padding: 12px;
+    border: 1px solid #ebeef5;
+    border-radius: 8px;
+    background: #fbfcfe;
+  }
+  .qm-mobile-row:last-child {
+    margin-bottom: 0;
+  }
+  .qm-mobile-label {
+    margin-bottom: 4px;
+    color: #303133;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.55;
+  }
+  .qm-mobile-options {
+    display: block;
+  }
+  .qm-mobile-option {
+    display: flex;
+    align-items: flex-start;
+    width: 100%;
+    min-height: 36px;
+    margin: 0;
+    padding: 5px 0;
+    white-space: normal;
+  }
+  .qm-mobile-option ::v-deep .el-radio__label {
+    padding-left: 6px;
+    font-size: 14px;
+    line-height: 1.55;
+    white-space: normal;
   }
 }
 </style>

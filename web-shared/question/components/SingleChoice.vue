@@ -105,4 +105,20 @@ export default {
 .q-other {
   margin: 2px 0 8px 24px;
 }
+
+@media (max-width: 640px) {
+  .q-single {
+    padding-left: 0;
+  }
+  .q-option {
+    min-height: 34px;
+    padding: 4px 0;
+  }
+  .q-option ::v-deep .el-radio__label {
+    font-size: 15px;
+  }
+  .q-other {
+    margin-left: 22px;
+  }
+}
 </style>

@@ -112,6 +112,12 @@
   </select>
 
   <select id="selectQuestionnaireAggregate" resultMap="participantAggregateMap">
+    <!--
+      先按问卷把答卷聚合成「每人一行」，再关联当前有效名单。
+      exam_user.id 是主键；exam_role_questionnaire 对 (role_id, questionnaire_id)
+      有唯一键，所以这里的 JOIN 不会把同一个人放大成多行。
+      停用账号、已脱离当前问卷角色或不存在的答卷者都不会进入首页统计。
+    -->
     SELECT
       COALESCE(SUM(t.submit_count), 0) AS submitted_rows,
       COUNT(*) AS submitted_people,
@@ -128,11 +134,24 @@
       WHERE a.questionnaire_id = #{questionnaireId}
       GROUP BY a.user_id
     ) AS t
+    JOIN survey_auth.exam_user AS u
+      ON u.id = t.user_id
+     AND u.status = 1
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
   </select>
 
   <select id="selectSubmittedUserIdsPage" resultType="java.lang.Long">
+    <!-- 地区报表的游标分页也必须使用与应填人数相同的有效名单口径。 -->
     SELECT DISTINCT a.user_id
-    FROM answer AS a
+    FROM answer AS a FORCE INDEX(idx_questionnaire_user)
+    JOIN survey_auth.exam_user AS u
+      ON u.id = a.user_id
+     AND u.status = 1
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
     WHERE a.questionnaire_id = #{questionnaireId}
       <choose>
         <when test="afterId != null">
@@ -147,15 +166,22 @@
   </select>
 
   <select id="selectTrendByHour" resultMap="trendPointMap">
+    <!-- 趋势是人数趋势：每人取最新一次提交时间，一个人最多贡献一个点。 -->
     SELECT
       DATE_FORMAT(latest.latest_time, '%Y-%m-%d %H:00') AS bucket,
       COUNT(*) AS submit_count
     FROM (
       SELECT a.user_id, MAX(a.create_time) AS latest_time
-      FROM answer AS a
+      FROM answer AS a FORCE INDEX(idx_questionnaire_user_time)
       WHERE a.questionnaire_id = #{questionnaireId}
       GROUP BY a.user_id
     ) AS latest
+    JOIN survey_auth.exam_user AS u
+      ON u.id = latest.user_id
+     AND u.status = 1
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
     <where>
       <if test="from != null">AND latest.latest_time &gt;= #{from}</if>
       <if test="to != null">AND latest.latest_time &lt;= #{to}</if>
@@ -165,15 +191,22 @@
   </select>
 
   <select id="selectTrendByDay" resultMap="trendPointMap">
+    <!-- 与小时趋势同口径：仅当前有效名单，每人取最新一次提交。 -->
     SELECT
       DATE_FORMAT(latest.latest_time, '%Y-%m-%d') AS bucket,
       COUNT(*) AS submit_count
     FROM (
       SELECT a.user_id, MAX(a.create_time) AS latest_time
-      FROM answer AS a
+      FROM answer AS a FORCE INDEX(idx_questionnaire_user_time)
       WHERE a.questionnaire_id = #{questionnaireId}
       GROUP BY a.user_id
     ) AS latest
+    JOIN survey_auth.exam_user AS u
+      ON u.id = latest.user_id
+     AND u.status = 1
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
     <where>
       <if test="from != null">AND latest.latest_time &gt;= #{from}</if>
       <if test="to != null">AND latest.latest_time &lt;= #{to}</if>

@@ -155,7 +155,7 @@ class AnswerReportServiceImplTest {
 
     @Test
     void countByCityUsesSharedProfileCache() {
-        when(valueOperations.get("survey:exam:report:profile-counts:1")).thenReturn(
+        when(valueOperations.get("survey:exam:report:eligible-profile-counts:v1:1")).thenReturn(
                 "{\"totalPeople\":3,\"regionCounts\":["
                         + "{\"city\":\"贵阳市\",\"county\":\"云岩区\",\"count\":2},"
                         + "{\"city\":\"遵义市\",\"county\":\"红花岗区\",\"count\":1}]}");

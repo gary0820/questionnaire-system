@@ -96,7 +96,7 @@ GET /inner/answers/count-by-city?questionnaireId=1
 
 ---
 
-### 接口 3　提交趋势（总览「提交趋势」折线）
+### 接口 3　提交人数趋势（总览「提交人数趋势」折线）
 
 ```
 GET /inner/answers/trend?questionnaireId=1&from=&to=&bucket=hour
@@ -113,8 +113,9 @@ GET /inner/answers/trend?questionnaireId=1&from=&to=&bucket=hour
 ```
 
 - `bucket` 只支持 `hour`（默认）/ `day`，不做通用聚合
-- `from` / `to` 不传时默认「该卷最早提交 → 现在」
-- 按 `create_time` 分桶，**这里不按人去重**（看的是提交动作数）
+- `from` / `to` 分别限制每人最新一次提交时间；不传表示该侧不限
+- 先按 `user_id` 取 `MAX(create_time)`，再按时间分桶，**每人最多计一次**
+- 只统计 `status=1` 且角色仍关联当前问卷的当前有效名单
 
 ---
 
@@ -174,7 +175,7 @@ DTO/VO 放 client 的 `api/dto`、`api/vo`（和现有 `AnswerPageVO` 同目录�
 ```
 GET    /api/report/overview?questionnaireId=      总览四个指标（拼 1 + auth 应填数）
 GET    /api/report/region?questionnaireId=        各市州（拼 2 + auth 按市州应填数）
-GET    /api/report/trend?questionnaireId=         提交趋势（拼 3）
+GET    /api/report/trend?questionnaireId=         提交人数趋势（拼 3）
 ```
 
 > 设计文档 8.2 里写的是 `/api/report/unsubmitted` + `/api/report/export/task`，但导出已归 exam 侧，report 不再提供导出接口；

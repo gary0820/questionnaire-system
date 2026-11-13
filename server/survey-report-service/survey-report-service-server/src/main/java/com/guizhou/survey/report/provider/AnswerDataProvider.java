@@ -58,10 +58,10 @@ public interface AnswerDataProvider {
     List<CityCountySubmittedDTO> countByCounty(Integer questionnaireId);
 
     /**
-     * 提交趋势 —— 对应 exam 的 {@code GET /inner/answers/trend}。
+     * 提交人数趋势 —— 对应 exam 的 {@code GET /inner/answers/trend}。
      *
-     * <p>按提交动作计数，<b>不按人去重</b>：这里看的是「什么时候交的」，
-     * 一个人交两次就是两个动作。
+     * <p>每人每卷只取最新一次提交时间：一个人交两次也只贡献一个点。
+     * 统计人群与「已提交」一致，只包含当前启用且仍关联该问卷的答卷者。
      *
      * @param from   起始时间，null 表示该卷最早一次提交
      * @param to     结束时间，null 表示现在

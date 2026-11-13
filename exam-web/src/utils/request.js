@@ -1,7 +1,39 @@
 import axios from 'axios'
-import { Message } from 'element-ui'
+// 走 lib 子路径，避免 `import { Message } from 'element-ui'` 把 1.2 MB 全量包
+// 重新拖回主包，抵消 src/element.js 的按需引入。
+import Message from 'element-ui/lib/message'
 import { getToken, removeToken } from './auth'
 import { apiBase, loginUrl } from './deployment'
+
+let lastToastMessage = ''
+let lastToastAt = 0
+let recentToastAt = []
+
+/**
+ * 全站提示的唯一出口：同文案 5 秒去重 + 1 秒内最多 3 条。
+ *
+ * <p>网络饱和或旧电脑运行异常时，失败请求可能成批到达。Element 的 Message 是
+ * 叠加式 DOM 动画，几十条同时存在会明显卡顿；这里保留不同错误的信息，但限制
+ * 同时涌入的提示数量。
+ */
+export function toastOnce (type, message) {
+  const text = String(message || '')
+  const now = new Date().getTime()
+  if (text === lastToastMessage && now - lastToastAt < 5000) return
+
+  recentToastAt = recentToastAt.filter(function (at) { return now - at < 1000 })
+  if (recentToastAt.length >= 3) {
+    if (typeof Message.closeAll === 'function') {
+      try { Message.closeAll() } catch (e) { /* 清场失败不应影响错误处理 */ }
+    }
+    recentToastAt = []
+  }
+
+  lastToastMessage = text
+  lastToastAt = now
+  recentToastAt.push(now)
+  Message({ type: type || 'info', message: text, showClose: true })
+}
 
 // 本地 /api 走开发代理；生产 /survey-api 与原考试系统隔离。
 const service = axios.create({
@@ -20,7 +52,7 @@ function kickToLogin () {
   }
   kicked = true
   removeToken()
-  Message.warning('登录已过期，请重新登录')
+  toastOnce('warning', '登录已过期，请重新登录')
 
   // 这里刻意不用 router.push，三个理由：
   // ① request.js 若 import router，会形成 router → 页面组件 → request.js 的循环依赖，
@@ -69,25 +101,31 @@ service.interceptors.response.use(
     if (res.code === 429) {
       const err = new Error(res.message || '请求过于频繁')
       err.code = 429
+      err.status = 429
       // 服务端给了 Retry-After（秒）就照它来，没给则由调用方按指数退避自己算
       const retryAfter = Number(response.headers && response.headers['retry-after'])
-      err.retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0
+      // 不用 Number.isFinite：IE10 没有该方法，全局 isFinite 已覆盖数字转换后的判断。
+      err.retryAfterMs = isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0
       if (!response.config.retryOn429) {
-        Message.error(err.message)
+        toastOnce('error', err.message)
       }
       return Promise.reject(err)
     }
 
     // 后端 ResultCode.OK 就是 0（不再是 0 或 200）
     if (res.code !== 0) {
-      Message.error(res.message || '请求失败')
-      return Promise.reject(new Error(res.message || 'Error'))
+      toastOnce('error', res.message || '请求失败')
+      const err = new Error(res.message || 'Error')
+      err.code = res.code
+      err.status = response.status
+      return Promise.reject(err)
     }
 
     return res.data
   },
   error => {
-    Message.error(error.message || '网络异常')
+    error.status = error.response ? error.response.status : 0
+    toastOnce('error', error.message || '网络异常')
     return Promise.reject(error)
   }
 )

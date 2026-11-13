@@ -81,4 +81,19 @@ export default {
 .q-text__area {
   max-width: 640px;
 }
+
+@media (max-width: 640px) {
+  .q-text {
+    padding-left: 0;
+  }
+  .q-text__input,
+  .q-text__area {
+    width: 100%;
+    max-width: 100%;
+  }
+  .q-text ::v-deep .el-input__inner,
+  .q-text ::v-deep .el-textarea__inner {
+    font-size: 16px;
+  }
+}
 </style>

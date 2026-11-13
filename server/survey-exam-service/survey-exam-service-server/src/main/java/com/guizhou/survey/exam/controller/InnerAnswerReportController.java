@@ -46,7 +46,8 @@ public class InnerAnswerReportController {
     }
 
     @GetMapping("/trend")
-    @Operation(summary = "提交趋势", description = "按提交动作计数；bucket 支持 hour（默认）和 day")
+    @Operation(summary = "提交人数趋势",
+            description = "每人取最新一次提交时间、最多计一次；只统计当前有效名单；bucket 支持 hour（默认）和 day")
     public Result<List<AnswerTrendVO>> trend(@Valid @ModelAttribute AnswerTrendQueryDTO query) {
         return Result.ok(answerReportService.trend(query));
     }

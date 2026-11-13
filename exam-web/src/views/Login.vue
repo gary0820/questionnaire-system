@@ -269,4 +269,52 @@ export default {
   line-height: 1.7;
   margin-top: 14px;
 }
+
+@media (max-width: 640px) {
+  .login-page {
+    min-height: 100vh;
+    align-items: flex-start;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 16px;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  }
+  .login-card {
+    margin: auto 0;
+    padding: 24px 20px 18px;
+    border-radius: 16px;
+  }
+  .brand-icon {
+    width: 54px;
+    height: 54px;
+    margin-bottom: 14px;
+  }
+  .title {
+    font-size: 19px;
+    letter-spacing: 0;
+  }
+  .subtitle {
+    margin-bottom: 22px;
+  }
+  /* iOS 对小于 16px 的输入框会自动放大页面，移动端统一用 16px。 */
+  .login-card ::v-deep .el-input__inner {
+    height: 48px;
+    font-size: 16px;
+  }
+  .bg-blob {
+    opacity: 0.35;
+    filter: blur(52px);
+  }
+}
+
+@media (max-width: 360px) {
+  .login-page {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .login-card {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
 </style>

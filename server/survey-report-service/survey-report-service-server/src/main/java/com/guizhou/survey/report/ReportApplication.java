@@ -18,7 +18,7 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
  * 在不同包里，不扫就报 "No qualifying bean of type XxxClient"。
  * <ul>
  *   <li>{@code auth} —— 拿按市州应签人数（{@code /inner/user/count-by-city}）</li>
- *   <li>{@code exam} —— 读取参与人数、地区分布和提交趋势聚合</li>
+ *   <li>{@code exam} —— 读取参与人数、地区分布和提交人数趋势聚合</li>
  * </ul>
  *
  * <p><b>不再依赖 question</b>：单题分析已确认不做，总览页只用计数、不需要题目与选项中文。

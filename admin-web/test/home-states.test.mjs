@@ -39,3 +39,11 @@ test('首页刷新会重建问卷范围，并用请求序号防止旧响应覆�
   assert.match(home, /dashboardRequestSequence/)
   assert.match(home, /beforeDestroy \(\)[\s\S]*dashboardRequestSequence \+= 1/)
 })
+
+test('首页明确按当前有效名单去重，并把趋势标为人数趋势', () => {
+  const home = source('views/home/OverviewPanel.vue')
+
+  assert.match(home, /当前有效名单内按人去重/)
+  assert.match(home, /提交人数趋势/)
+  assert.match(home, /每人取最新一次提交时间/)
+})

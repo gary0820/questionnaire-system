@@ -92,6 +92,10 @@ class ScopedRegionReportTest {
         assertEquals(50, dashboard.getOverview().getTotal());
         assertEquals(22, dashboard.getOverview().getSubmitted());
         assertEquals(2, dashboard.getRegions().size());
+        assertEquals(dashboard.getOverview().getTotal(),
+                dashboard.getRegions().stream().mapToInt(RegionStatVO::getTotal).sum());
+        assertEquals(dashboard.getOverview().getSubmitted(),
+                dashboard.getRegions().stream().mapToInt(RegionStatVO::getSubmitted).sum());
         assertEquals("2026-11-12 10:00", dashboard.getTrend().getFirst().getTime());
         verify(scoped, times(1)).summary(1, null, null, "hour");
     }
@@ -132,6 +136,10 @@ class ScopedRegionReportTest {
         assertEquals(25, dashboard.getOverview().getTotal());
         assertEquals(18, dashboard.getOverview().getSubmitted());
         assertEquals(2, dashboard.getOverview().getRepeat());
+        assertEquals(dashboard.getOverview().getTotal(),
+                dashboard.getRegions().stream().mapToInt(RegionStatVO::getTotal).sum());
+        assertEquals(dashboard.getOverview().getSubmitted(),
+                dashboard.getRegions().stream().mapToInt(RegionStatVO::getSubmitted).sum());
         assertEquals(18, dashboard.getRegions().getFirst().getSubmitted());
         verify(auth).countByCounty(1);
         verify(auth, never()).countByCity(any());

@@ -38,7 +38,7 @@
         <!-- 指标卡 -->
         <div class="dashboard__stats">
           <stat-card label="应填人数" :value="overview.total" unit="人" desc="该卷挂的角色下的启用账号" icon="el-icon-user" />
-          <stat-card label="已提交" :value="overview.submitted" unit="份" desc="按人去重，一人多交只算一次" tone="success" icon="el-icon-document-checked" />
+          <stat-card label="已提交" :value="overview.submitted" unit="人" desc="当前有效名单内按人去重，一人多交只算一次" tone="success" icon="el-icon-document-checked" />
           <stat-card label="完成率" :value="overviewRateText" desc="已提交 / 应填" tone="warning" icon="el-icon-pie-chart" />
           <stat-card label="多次提交" :value="overview.repeat" unit="人" desc="提交次数 ≥2 的人，取最新一次" tone="info" icon="el-icon-refresh-left" />
         </div>
@@ -57,7 +57,7 @@
           </el-col>
         </el-row>
 
-        <chart-panel title="提交趋势" :desc="trendDescription">
+        <chart-panel title="提交人数趋势" :desc="trendDescription">
           <trend-line-chart :points="trendView.points" :height="260" />
         </chart-panel>
 
@@ -183,7 +183,7 @@ export default {
     },
 
     trendDescription () {
-      return `${this.trendView.unitLabel}聚合，垂直陡升通常是统一组织填报`
+      return `${this.trendView.unitLabel}聚合，每人取最新一次提交时间`
     },
 
     /**

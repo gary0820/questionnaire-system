@@ -43,10 +43,12 @@ public interface ExamReportClient {
             @RequestParam("questionnaireId") Integer questionnaireId);
 
     /**
-     * 按小时或天统计提交动作趋势。
+     * 按小时或天统计提交人数趋势。
+     *
+     * <p>每人每卷只取最新一次提交时间，因此重复提交不会重复计数。
      *
      * @param query 问卷、时间范围及分桶粒度
-     * @return 每个时间桶内的提交次数
+     * @return 每个时间桶内去重后的提交人数
      */
     @GetMapping("/inner/answers/trend")
     Result<List<AnswerTrendVO>> trend(@SpringQueryMap AnswerTrendQueryDTO query);

@@ -123,13 +123,59 @@ class AnswerLatestRecordQueryXmlTest {
     }
 
     @Test
+    void unscopedTrendUsesLatestRowsAndEligibleRoster() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("questionnaireId", 9);
+        params.put("from", null);
+        params.put("to", null);
+
+        for (String statement : List.of("selectTrendByHour", "selectTrendByDay")) {
+            String sql = boundSql(
+                    "com.guizhou.survey.exam.mapper.AnswerReportMapper." + statement, params);
+            assertThat(sql).contains(
+                    "FORCE INDEX(idx_questionnaire_user_time)",
+                    "MAX(a.create_time)",
+                    "GROUP BY a.user_id",
+                    "JOIN survey_auth.exam_user AS u",
+                    "u.status = 1",
+                    "JOIN survey_auth.exam_role_questionnaire AS m",
+                    "m.questionnaire_id = ?");
+        }
+    }
+
+    @Test
     void participantsUseOneDeduplicatedAggregate() {
         Map<String, Object> params = new HashMap<>();
         params.put("questionnaireId", 9);
         String sql = boundSql(
                 "com.guizhou.survey.exam.mapper.AnswerReportMapper.selectQuestionnaireAggregate", params);
         assertThat(sql).contains("SUM(t.submit_count)", "COUNT(*) AS submitted_people",
-                "CASE WHEN t.submit_count >= 2", "GROUP BY a.user_id");
+                "CASE WHEN t.submit_count >= 2", "GROUP BY a.user_id",
+                "JOIN survey_auth.exam_user AS u", "u.status = 1",
+                "JOIN survey_auth.exam_role_questionnaire AS m", "m.questionnaire_id = ?");
+    }
+
+    @Test
+    void submittedUserIdsPageFiltersEligibleRosterBeforePagination() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("questionnaireId", 9);
+        params.put("afterId", 100L);
+        params.put("limit", 5000);
+
+        String sql = boundSql(
+                "com.guizhou.survey.exam.mapper.AnswerReportMapper.selectSubmittedUserIdsPage", params)
+                .replaceAll("\\s+", " ");
+
+        assertThat(sql).contains(
+                "SELECT DISTINCT a.user_id",
+                "FORCE INDEX(idx_questionnaire_user)",
+                "JOIN survey_auth.exam_user AS u",
+                "u.status = 1",
+                "JOIN survey_auth.exam_role_questionnaire AS m",
+                "m.questionnaire_id = ?",
+                "a.user_id > ?",
+                "ORDER BY a.user_id",
+                "LIMIT ?");
     }
 
     @Test

@@ -126,7 +126,7 @@ Remove-Item Env:SURVEY_ADMIN_PASSWORD
 `exam_user` 建立 `uk_username` 登录唯一索引、`idx_user_count(id)` 窄计数索引，
 以及姓名、学校、市/区县、角色+状态等查询索引；
 `exam_role_questionnaire` 建立角色+问卷唯一索引；`answer` 建立全局时间、问卷计数、
-参与情况、提交趋势和用户筛选索引。
+参与情况、提交人数趋势和用户筛选索引。
 ⚠️ 旧的 `survey_db_new` 单库是 2026-10-22 之前的形态，已不维护；本机备份在 `D:/Question/exports/`。
 
 新空库初始化命令示例（三个都要跑；连接目标请按实际环境指定）：

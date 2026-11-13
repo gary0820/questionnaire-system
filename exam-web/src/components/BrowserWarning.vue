@@ -72,4 +72,24 @@ export default {
 .browser-warning__close:hover {
   color: #8a5a00;
 }
+
+@media (max-width: 640px) {
+  .browser-warning {
+    margin-bottom: 12px;
+    padding: 11px 34px 11px 38px;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .browser-warning__icon {
+    top: 11px;
+    left: 12px;
+    font-size: 16px;
+  }
+  .browser-warning__close {
+    top: 3px;
+    right: 4px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+}
 </style>

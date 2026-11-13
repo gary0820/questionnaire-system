@@ -21,9 +21,9 @@ public interface ReportStatService {
     /** 各市州进度：分子（exam）+ 分母（auth），按市州并集补齐。 */
     List<RegionStatVO> region(Integer questionnaireId);
 
-    /** 提交趋势：直接透传，只改字段名。 */
+    /** 提交人数趋势：每人取最新一次提交，直接透传只改字段名。 */
     List<TrendPointVO> trend(Integer questionnaireId, String from, String to, String bucket);
 
-    /** 首页一次取齐指标、地区和趋势，避免重复执行同一份范围聚合。 */
+    /** 首页一次取齐指标、地区和提交人数趋势，避免重复执行同一份范围聚合。 */
     DashboardVO dashboard(Integer questionnaireId, String from, String to, String bucket);
 }

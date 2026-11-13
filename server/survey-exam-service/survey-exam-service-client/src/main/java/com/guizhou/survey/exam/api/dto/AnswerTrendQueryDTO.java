@@ -6,9 +6,9 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
-/** 报表端提交趋势查询条件。 */
+/** 报表端提交人数趋势查询条件。 */
 @Data
-@Schema(description = "报表端提交趋势查询条件")
+@Schema(description = "报表端提交人数趋势查询条件")
 public class AnswerTrendQueryDTO {
 
     @Schema(description = "问卷 ID", example = "1")

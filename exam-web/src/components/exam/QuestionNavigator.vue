@@ -1,28 +1,37 @@
 <template>
-  <div class="navigator">
+  <div class="navigator" :class="{ 'is-collapsed': collapsed }">
     <div class="navigator__head">
-      答题卡
-      <span class="navigator__count">{{ answeredCount }} / {{ questions.length }}</span>
-    </div>
-
-    <div class="navigator__grid">
-      <button
-        v-for="(q, i) in questions"
-        :key="q.id === undefined || q.id === null ? i : q.id"
-        type="button"
-        class="nav-item"
-        :class="itemClass(q)"
-        :title="'第 ' + (i + 1) + ' 题' + (q.qNo ? '（' + q.qNo + '）' : '')"
-        @click="$emit('jump', String(q.id))"
-      >
-        {{ labelOf(q, i) }}
+      <span class="navigator__title">
+        答题卡
+        <span class="navigator__count">{{ answeredCount }} / {{ questions.length }}</span>
+      </span>
+      <button type="button" class="navigator__toggle" :aria-expanded="collapsed ? 'false' : 'true'"
+        @click="collapsed = !collapsed">
+        {{ collapsed ? '展开' : '收起' }}
+        <i :class="collapsed ? 'el-icon-arrow-down' : 'el-icon-arrow-up'"></i>
       </button>
     </div>
 
-    <div class="navigator__legend">
-      <span><i class="dot dot--answered"></i>已答</span>
-      <span><i class="dot dot--todo"></i>未答</span>
-      <span><i class="dot dot--current"></i>当前</span>
+    <div class="navigator__body" :class="{ 'is-collapsed': collapsed }">
+      <div class="navigator__grid">
+        <button
+          v-for="(q, i) in questions"
+          :key="q.id === undefined || q.id === null ? i : q.id"
+          type="button"
+          class="nav-item"
+          :class="itemClass(q)"
+          :title="'第 ' + (i + 1) + ' 题' + (q.qNo ? '（' + q.qNo + '）' : '')"
+          @click="handleJump(q)"
+        >
+          {{ labelOf(q, i) }}
+        </button>
+      </div>
+
+      <div class="navigator__legend">
+        <span><i class="dot dot--answered"></i>已答</span>
+        <span><i class="dot dot--todo"></i>未答</span>
+        <span><i class="dot dot--current"></i>当前</span>
+      </div>
     </div>
   </div>
 </template>
@@ -50,6 +59,13 @@ export default {
     currentId: { type: String, default: null }
   },
 
+  data () {
+    return {
+      // 手机上默认收起，避免几十道题把第一道题推到屏幕外；桌面端 CSS 始终展开。
+      collapsed: typeof window !== 'undefined' && window.innerWidth <= 768
+    }
+  },
+
   computed: {
     answeredCount () {
       return this.questions.filter(q => isAnswered(q.qType, this.answers[String(q.id)])).length
@@ -66,6 +82,14 @@ export default {
         'is-answered': isAnswered(q.qType, this.answers[String(q.id)]),
         'is-current': this.currentId === String(q.id)
       }
+    },
+
+    handleJump (q) {
+      this.$emit('jump', String(q.id))
+      // 手机端跳题后自动收起答题卡，让目标题目立即进入视口。
+      if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+        this.collapsed = true
+      }
     }
   }
 }
@@ -80,12 +104,32 @@ export default {
 
 .navigator__head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   font-size: 13px;
   font-weight: 600;
   color: #303133;
   margin-bottom: 10px;
+}
+
+.navigator__title {
+  min-width: 0;
+}
+
+.navigator__toggle {
+  display: none;
+  padding: 5px 8px;
+  border: 1px solid #dcdfe6;
+  border-radius: 5px;
+  background: #fff;
+  color: #409eff;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.navigator__toggle i {
+  margin-left: 2px;
 }
 
 .navigator__count {
@@ -170,5 +214,33 @@ export default {
   background: #fff;
   border: 1px solid #409eff;
   box-shadow: 0 0 0 2px rgba(64, 158, 255, 0.3);
+}
+
+@media (max-width: 768px) {
+  .navigator {
+    padding: 10px 12px;
+  }
+  .navigator__head {
+    margin-bottom: 0;
+  }
+  .navigator__toggle {
+    display: inline-block;
+    min-width: 58px;
+    min-height: 32px;
+  }
+  .navigator__body {
+    padding-top: 12px;
+  }
+  .navigator__body.is-collapsed {
+    display: none;
+  }
+  .nav-item {
+    height: 40px;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  .navigator__legend {
+    margin-top: 8px;
+  }
 }
 </style>

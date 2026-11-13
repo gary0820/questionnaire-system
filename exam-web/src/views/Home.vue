@@ -437,6 +437,16 @@ export default {
   .exam-home.is-answering ::v-deep .body {
     padding: 12px;
   }
+  .exam-home.is-answering ::v-deep .hero {
+    margin-bottom: 12px;
+  }
+  .exam-home.is-answering ::v-deep .hero-icon,
+  .exam-home.is-answering ::v-deep .hero-sub {
+    display: none;
+  }
+  .exam-home.is-answering ::v-deep .hero-title {
+    font-size: 19px;
+  }
   .paper-content {
     flex-direction: column-reverse;
   }
@@ -459,6 +469,34 @@ export default {
     flex: 0 0 auto;
     width: 100%;
   }
+  .paper-header ::v-deep .el-card__header {
+    padding: 12px 14px;
+  }
+  .paper-header ::v-deep .el-card__body {
+    padding: 14px;
+  }
+  .paper-heading {
+    align-items: flex-start;
+  }
+  .paper-heading > span {
+    line-height: 1.5;
+  }
+  .paper-heading ::v-deep .el-button {
+    flex: none;
+    margin-left: 8px;
+    padding: 0;
+    white-space: nowrap;
+  }
+  .paper-summary {
+    margin-bottom: 12px;
+    line-height: 1.6;
+  }
+  .paper-actions {
+    padding: 14px;
+  }
+  .submit-success {
+    margin: 20px auto;
+  }
   .submit-success__actions {
     flex-direction: column;
   }
@@ -469,6 +507,38 @@ export default {
 @media (max-width: 600px) {
   .info-cell {
     width: calc(100% - 12px);
+  }
+}
+
+@media (max-width: 480px) {
+  .exam-home.is-answering ::v-deep .body {
+    padding: 8px;
+  }
+  .paper-header {
+    margin-bottom: 10px;
+  }
+  .paper-header ::v-deep .el-card__header {
+    padding: 10px 12px;
+  }
+  .paper-header ::v-deep .el-card__body {
+    padding: 12px;
+  }
+  .paper-heading {
+    flex-direction: column;
+  }
+  .paper-heading ::v-deep .el-button {
+    align-self: flex-start;
+    margin: 6px 0 0;
+  }
+  .paper-summary {
+    font-size: 12px;
+  }
+  .paper-actions {
+    margin-top: 10px;
+    padding: 12px;
+  }
+  .paper-actions > span {
+    font-size: 11px;
   }
 }
 </style>
