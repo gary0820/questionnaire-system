@@ -146,15 +146,15 @@ token CSV：/Users/mac/Documents/java/questionnaire-system/loadtest/generated/ad
 
 各脚本固定参数：
 
-| 脚本 | 线程数 | Ramp-Up | 持续时间 | 思考时间 |
-|---|---:|---:|---:|---:|
-| `auth-login.jmx` | 10 | 10 秒 | 120 秒 | 1000ms |
-| `auth-me.jmx` | 20 | 20 秒 | 300 秒 | 1000ms |
-| `org-questionnaires.jmx` | 20 | 20 秒 | 300 秒 | 1000ms |
-| `report-dashboard.jmx` | 100 | 60 秒 | 600 秒 | 60000ms |
-| `exam-answer-page.jmx` | 20 | 20 秒 | 300 秒 | 3000ms |
-| `exam-answer-unsubmitted.jmx` | 10 | 10 秒 | 180 秒 | 5000ms |
-| `exam-answer-unsubmitted-count.jmx` | 10 | 10 秒 | 180 秒 | 5000ms |
+| 脚本 | 线程数 | Ramp-Up | 持续时间 |
+|---|---:|---:|---:|
+| `auth-login.jmx` | 10 | 10 秒 | 120 秒 |
+| `auth-me.jmx` | 40 | 1 秒 | 300 秒 |
+| `org-questionnaires.jmx` | 20 | 20 秒 | 300 秒 |
+| `report-dashboard.jmx` | 50 | 1 秒 | 600 秒 |
+| `exam-answer-page.jmx` | 20 | 20 秒 | 300 秒 |
+| `exam-answer-unsubmitted.jmx` | 10 | 10 秒 | 180 秒 |
+| `exam-answer-unsubmitted-count.jmx` | 10 | 10 秒 | 180 秒 |
 
 JMX 中保留的 `${...}` 只有账号数据变量：
 
@@ -169,7 +169,7 @@ JMX 中保留的 `${...}` 只有账号数据变量：
 2. 确认已经生成 `loadtest/generated/admin-tokens.csv`。
 3. 在 JMeter 中打开需要测试的 JMX。
 4. 线程组中会直接显示具体线程数、Ramp-Up、持续时间，不会出现配置占位符。
-5. 点击启动按钮运行。
+5. 点击启动按钮后会立即发送请求，没有思考时间等待。
 6. 运行过程中在“聚合报告”中查看吞吐量、平均响应时间和错误率。
 
 每个 JMX 只有一个接口请求，不同接口分开运行，互不影响。
