@@ -99,7 +99,7 @@ public class AdminAnswerController {
     }
 
     @PostMapping("/unsubmitted/export/tasks")
-    @RequirePermission(PermissionCodes.ANSWER_EXPORT)
+    @RequirePermission(PermissionCodes.ANSWER_UNSUBMITTED_EXPORT)
     @Operation(summary = "创建未答卷人员异步导出任务",
             description = "仅 admin；按当前问卷、地区、姓名、学校条件后台生成 ZIP")
     public Result<AnswerExportTaskVO> createUnsubmittedExportTask(
@@ -108,8 +108,8 @@ public class AdminAnswerController {
     }
 
     @GetMapping("/export/tasks/{taskId}")
-    @RequirePermission(PermissionCodes.ANSWER_EXPORT)
-    @Operation(summary = "查询异步导出任务", description = "仅任务创建者或管理员本人可查询")
+    @Operation(summary = "查询异步导出任务",
+            description = "仅任务创建者本人可查询；已答卷和未答卷分别校验各自的导出权限")
     public Result<AnswerExportTaskVO> getExportTask(@PathVariable String taskId) {
         return Result.ok(exportTaskService.get(taskId));
     }

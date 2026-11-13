@@ -40,7 +40,7 @@
             <el-button v-if="countFailed" type="text" size="mini" @click="loadTotal">重试</el-button>
           </span>
           <el-button
-            v-permission="'survey:answer:export'"
+            v-permission="'survey:answer:unsubmitted:export'"
             size="small"
             icon="el-icon-download"
             :loading="exporting"

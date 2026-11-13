@@ -245,6 +245,7 @@ VALUES
   (701, 7, '导出答卷', 'F', NULL, NULL, 'survey:answer:export', NULL, 10, 1, 1),
   (702, 7, '查看答卷详情', 'F', NULL, NULL, 'survey:answer:detail', NULL, 20, 1, 1),
   (703, 7, '未答卷人数', 'F', NULL, NULL, 'survey:answer:unsubmitted', NULL, 30, 1, 1),
+  (704, 7, '导出未答卷人员', 'F', NULL, NULL, 'survey:answer:unsubmitted:export', NULL, 40, 1, 1),
   (8, 30000, '交卷补投', 'C', 'answer-spool', 'AnswerSpool', 'survey:spool:view', 'el-icon-refresh', 40, 1, 1),
   (801, 8, '重新投递', 'F', NULL, NULL, 'survey:spool:retry', NULL, 10, 1, 1),
   (802, 8, '转死信', 'F', NULL, NULL, 'survey:spool:dead', NULL, 20, 1, 1),

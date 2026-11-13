@@ -50,22 +50,23 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
 
     @Override
     public AnswerExportTaskVO createSubmitted(AnswerExportRequestDTO query) {
-        LoginUser user = requireAdmin();
+        LoginUser user = requireExport(PermissionCodes.ANSWER_EXPORT);
         String taskId = createTask(user, AnswerExportJobStore.KIND_SUBMITTED, query);
         return get(taskId);
     }
 
     @Override
     public AnswerExportTaskVO createUnsubmitted(UnsubmittedExportRequestDTO query) {
-        LoginUser user = requireAdmin();
+        LoginUser user = requireExport(PermissionCodes.ANSWER_UNSUBMITTED_EXPORT);
         String taskId = createTask(user, AnswerExportJobStore.KIND_UNSUBMITTED, query);
         return get(taskId);
     }
 
     @Override
     public AnswerExportTaskVO get(String taskId) {
-        LoginUser user = requireAdmin();
+        LoginUser user = UserContext.require();
         StoredJob job = requireOwnedJob(taskId, user);
+        requireExportPermission(user, job.kind());
         if ("SUCCEEDED".equals(job.status())
                 && !Files.isRegularFile(filePath(taskId))) {
             jobStore.expire(taskId);
@@ -161,12 +162,21 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
         return taskId;
     }
 
-    private LoginUser requireAdmin() {
+    private LoginUser requireExport(String permission) {
         LoginUser user = UserContext.require();
-        if (!PermissionChecker.has(user, PermissionCodes.ANSWER_EXPORT)) {
+        if (!PermissionChecker.has(user, permission)) {
             throw new BizException(ResultCode.FORBIDDEN, "仅管理员可导出答卷数据");
         }
         return user;
+    }
+
+    private void requireExportPermission(LoginUser user, String kind) {
+        String permission = AnswerExportJobStore.KIND_UNSUBMITTED.equals(kind)
+                ? PermissionCodes.ANSWER_UNSUBMITTED_EXPORT
+                : PermissionCodes.ANSWER_EXPORT;
+        if (!PermissionChecker.has(user, permission)) {
+            throw new BizException(ResultCode.FORBIDDEN, "仅管理员可导出答卷数据");
+        }
     }
 
     private StoredJob requireOwnedJob(String taskId, LoginUser user) {

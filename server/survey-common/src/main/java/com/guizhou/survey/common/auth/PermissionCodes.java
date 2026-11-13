@@ -33,6 +33,7 @@ public final class PermissionCodes {
     public static final String ANSWER_DETAIL = "survey:answer:detail";
     public static final String ANSWER_EXPORT = "survey:answer:export";
     public static final String ANSWER_UNSUBMITTED = "survey:answer:unsubmitted";
+    public static final String ANSWER_UNSUBMITTED_EXPORT = "survey:answer:unsubmitted:export";
     public static final String SPOOL_VIEW = "survey:spool:view";
     public static final String SPOOL_RETRY = "survey:spool:retry";
     public static final String SPOOL_DEAD = "survey:spool:dead";

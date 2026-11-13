@@ -146,7 +146,7 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_exam.sql
 mysql -uroot -p survey_auth < sql/data/survey_auth_rbac_full.sql
 ```
 
-该文件保存当前全部角色、58 个菜单节点和角色菜单关系，不删除额外创建的业务数据。
+该文件保存当前全部角色、59 个菜单节点和角色菜单关系，不删除额外创建的业务数据。
 
 ### 2. 启动 Redis
 
