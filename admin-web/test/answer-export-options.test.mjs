@@ -22,3 +22,10 @@ test('答卷翻页复用首屏总数，搜索时重新统计', () => {
   assert.match(page, /handlePageChange \(page\)[\s\S]*loadPage\(true\)/)
   assert.match(page, /search \(\)[\s\S]*loadPage\(\)/)
 })
+
+test('未答卷人数只保留顶部标签，工具栏不再重复入口', () => {
+  assert.match(page, /v-if="canViewUnsubmitted" label="未答卷人数"/)
+  assert.equal((page.match(/label="未答卷人数"/g) || []).length, 1)
+  assert.doesNotMatch(page, /showUnsubmitted/)
+  assert.doesNotMatch(page, />未答卷人数<\/el-button>/)
+})

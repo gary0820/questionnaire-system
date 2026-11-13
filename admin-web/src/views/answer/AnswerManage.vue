@@ -43,13 +43,6 @@
           <span class="query-page__count">共 {{ total }} 条记录</span>
           <span>
             <el-button
-              v-permission="'survey:answer:unsubmitted'"
-              size="small"
-              icon="el-icon-user"
-              :disabled="loading"
-              @click="showUnsubmitted"
-            >未答卷人数</el-button>
-            <el-button
               v-permission="'survey:answer:export'"
               size="small"
               icon="el-icon-download"
@@ -237,10 +230,6 @@ export default {
   methods: {
     display (value) {
       return value === null || value === undefined || value === '' ? '—' : value
-    },
-
-    showUnsubmitted () {
-      this.activeTab = 'unsubmitted'
     },
 
     questionnaireName (row) {
