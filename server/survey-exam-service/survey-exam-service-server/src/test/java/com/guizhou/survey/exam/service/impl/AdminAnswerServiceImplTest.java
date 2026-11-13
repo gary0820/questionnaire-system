@@ -11,6 +11,7 @@ import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.LoginUser;
+import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerPageRequestDTO;
@@ -278,6 +279,18 @@ class AdminAnswerServiceImplTest {
 
         assertEquals(7L, result.getTotal());
         assertEquals(7L, result.getQuestionnaireCounts().getFirst().getTotal());
+    }
+
+    @Test
+    void unsubmittedQueryRequiresDedicatedButtonPermission() {
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(List.of(PermissionCodes.ANSWER_VIEW)).build());
+
+        BizException error = assertThrows(BizException.class,
+                () -> service.countUnsubmitted(new UnsubmittedPageRequestDTO()));
+
+        assertEquals(ResultCode.FORBIDDEN.getCode(), error.getCode());
+        verifyNoInteractions(unsubmittedMapper);
     }
 
     private void stubGlobalPage(List<Answer> records, long total) {

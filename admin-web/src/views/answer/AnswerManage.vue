@@ -41,14 +41,23 @@
       <template #toolbar>
         <div class="query-page__toolbar">
           <span class="query-page__count">共 {{ total }} 条记录</span>
-          <el-button
-            v-permission="'survey:answer:export'"
-            size="small"
-            icon="el-icon-download"
-            :loading="exporting"
-            :disabled="loading || exporting"
-            @click="openExportDialog"
-          >{{ exportButtonText }}</el-button>
+          <span>
+            <el-button
+              v-permission="'survey:answer:unsubmitted'"
+              size="small"
+              icon="el-icon-user"
+              :disabled="loading"
+              @click="showUnsubmitted"
+            >未答卷人数</el-button>
+            <el-button
+              v-permission="'survey:answer:export'"
+              size="small"
+              icon="el-icon-download"
+              :loading="exporting"
+              :disabled="loading || exporting"
+              @click="openExportDialog"
+            >{{ exportButtonText }}</el-button>
+          </span>
         </div>
       </template>
 
@@ -77,7 +86,7 @@
       </el-table-column>
     </pro-table>
       </el-tab-pane>
-      <el-tab-pane label="未答卷人员" name="unsubmitted" lazy>
+      <el-tab-pane v-if="canViewUnsubmitted" label="未答卷人数" name="unsubmitted" lazy>
         <unsubmitted-panel :questionnaires="questionnaires" :school-scoped="isSchoolAdmin" />
       </el-tab-pane>
     </el-tabs>
@@ -146,7 +155,7 @@ import {
   answerExportDownloadUrl
 } from '@/api/answer'
 import { getScopedQuestionnaires } from '@/api/report'
-import { isSchoolAdmin } from '@/utils/permissions.mjs'
+import { hasPermission, isSchoolAdmin } from '@/utils/permissions.mjs'
 import { AREA_OPTIONS } from '@/utils/areas'
 import { triggerUrlDownload } from '@/utils/download'
 import {
@@ -212,6 +221,10 @@ export default {
 
     isSchoolAdmin () {
       return isSchoolAdmin(this.$store.state.user)
+    },
+
+    canViewUnsubmitted () {
+      return hasPermission(this.$store.state.user, 'survey:answer:unsubmitted')
     }
   },
 
@@ -224,6 +237,10 @@ export default {
   methods: {
     display (value) {
       return value === null || value === undefined || value === '' ? '—' : value
+    },
+
+    showUnsubmitted () {
+      this.activeTab = 'unsubmitted'
     },
 
     questionnaireName (row) {
@@ -437,6 +454,7 @@ export default {
   },
 
   mounted () {
+    if (!this.canViewUnsubmitted) this.activeTab = 'submitted'
     this.loadQuestionnaires()
     this.loadPage()
     this.restoreExportTask()

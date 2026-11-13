@@ -65,6 +65,7 @@ public class AdminAnswerController {
 
     /** 分页查询未答卷人员；未指定问卷时按问卷 ID、人员 ID 顺序查询全部问卷。 */
     @GetMapping("/unsubmitted")
+    @RequirePermission(PermissionCodes.ANSWER_UNSUBMITTED)
     @Operation(summary = "未答卷人员分页查询",
             description = "仅 admin；问卷可省略，支持地区、姓名和学校筛选，"
                     + "只返回当前页和是否还有下一页，精确总数通过独立接口获取")
@@ -73,6 +74,7 @@ public class AdminAnswerController {
     }
 
     @GetMapping("/unsubmitted/count")
+    @RequirePermission(PermissionCodes.ANSWER_UNSUBMITTED)
     @Operation(summary = "未答卷人员精确计数",
             description = "仅 admin；返回全部匹配问卷的未答卷总数和分问卷数量")
     public Result<UnsubmittedCountVO> countUnsubmitted(
