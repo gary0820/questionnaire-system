@@ -114,7 +114,7 @@
       title="导入名单"
       accept=".csv"
       :max-size="50"
-      template-url="/roster-import-template.csv"
+      :template-url="rosterTemplateUrl"
       hint="账号为唯一键，重复导入覆盖同账号（不动密码与启停状态）"
       :loading="importing"
       @upload="doImport"
@@ -203,6 +203,10 @@ export default {
   },
 
   computed: {
+    rosterTemplateUrl () {
+      return process.env.BASE_URL + 'roster-import-template.csv'
+    },
+
     /** 翻页/改每页条数都由 ProTable 通过 .sync 改这两个值，这里只负责监听 */
     pager () {
       return { page: this.page, size: this.pageSize }
