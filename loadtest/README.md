@@ -64,8 +64,8 @@ node loadtest/scripts/generate-admin-tokens.mjs \
   --base-url http://127.0.0.1:8190/api \
   --accounts loadtest/generated/admin-accounts.csv \
   --output loadtest/generated/admin-tokens.csv \
-  --qps 10 \
-  --concurrency 5 \
+  --qps 25 \
+  --concurrency 30 \
   --timeout-ms 30000
 ```
 
