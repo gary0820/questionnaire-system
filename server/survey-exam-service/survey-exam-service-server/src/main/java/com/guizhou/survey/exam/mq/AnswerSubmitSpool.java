@@ -59,6 +59,8 @@ public class AnswerSubmitSpool {
     public static final String LEGACY_SPOOL_KEY = "exam:mq:spool:{answer-submit}";
     public static final String LEGACY_DEAD_KEY = "exam:mq:dead:{answer-submit}";
 
+    private static final String INVALID_PAYLOAD_ERROR = "暂存消息正文缺失或格式损坏";
+
     private static final long SCAN_INTERVAL_MILLIS = 3_000L;
     private static final long BASE_BACKOFF_MILLIS = 5_000L;
     private static final long MAX_BACKOFF_MILLIS = 600_000L;
@@ -116,16 +118,20 @@ public class AnswerSubmitSpool {
               if redis.call('ZREM', KEYS[1], id) == 1 then
                 local raw = redis.call('HGET', KEYS[4], id)
                 if raw then
-                  local entry = cjson.decode(raw)
-                  local failCount = tonumber(entry['failCount'] or 0) + 1
-                  entry['failCount'] = failCount
-                  redis.call('HSET', KEYS[4], id, cjson.encode(entry))
-                  if failCount >= tonumber(ARGV[3]) then
+                  local decoded, entry = pcall(cjson.decode, raw)
+                  if not decoded or type(entry) ~= 'table' then
                     redis.call('ZADD', KEYS[3], ARGV[1], id)
                   else
-                    local exponent = math.min(failCount, 17)
-                    local delay = math.min(tonumber(ARGV[5]), tonumber(ARGV[4]) * (2 ^ exponent))
-                    redis.call('ZADD', KEYS[2], tostring(tonumber(ARGV[1]) + delay), id)
+                    local failCount = tonumber(entry['failCount'] or 0) + 1
+                    entry['failCount'] = failCount
+                    redis.call('HSET', KEYS[4], id, cjson.encode(entry))
+                    if failCount >= tonumber(ARGV[3]) then
+                      redis.call('ZADD', KEYS[3], ARGV[1], id)
+                    else
+                      local exponent = math.min(failCount, 17)
+                      local delay = math.min(tonumber(ARGV[5]), tonumber(ARGV[4]) * (2 ^ exponent))
+                      redis.call('ZADD', KEYS[2], tostring(tonumber(ARGV[1]) + delay), id)
+                    end
                   end
                 else
                   redis.call('ZADD', KEYS[3], ARGV[1], id)
@@ -148,9 +154,11 @@ public class AnswerSubmitSpool {
               return 0
             end
             local raw = redis.call('HGET', KEYS[4], ARGV[1])
-            local entry = cjson.decode(raw)
-            entry['failCount'] = 0
-            redis.call('HSET', KEYS[4], ARGV[1], cjson.encode(entry))
+            local decoded, entry = pcall(cjson.decode, raw)
+            if decoded and type(entry) == 'table' then
+              entry['failCount'] = 0
+              redis.call('HSET', KEYS[4], ARGV[1], cjson.encode(entry))
+            end
             redis.call('ZADD', KEYS[2], ARGV[2], ARGV[1])
             return 1
             """, Long.class);
@@ -228,7 +236,7 @@ public class AnswerSubmitSpool {
 
     /** 管理端列表：三态 ZSET 合并，payload 单独读取，按需内存分页。 */
     public AnswerSpoolPageVO list(AnswerSpoolQueryDTO query) {
-        Map<String, SpoolEntry> payloads = loadAllPayloads();
+        Map<String, PayloadView> payloads = loadAllPayloads();
         List<AnswerSpoolVO> all = new ArrayList<>();
         collect(all, payloads, SPOOL_KEY, "spool");
         collect(all, payloads, PROCESSING_KEY, "processing");
@@ -260,7 +268,7 @@ public class AnswerSubmitSpool {
         }
         SpoolEntry entry = loadEntry(spoolId);
         if (entry == null) {
-            redisTemplate.opsForZSet().remove(PROCESSING_KEY, spoolId);
+            moveProcessingToDead(spoolId);
             return false;
         }
         boolean sent = false;
@@ -315,8 +323,8 @@ public class AnswerSubmitSpool {
     private void processClaimed(String submissionId) {
         SpoolEntry entry = loadEntry(submissionId);
         if (entry == null) {
-            log.error("交卷暂存 payload 缺失，移除 processing 条目。submissionId={}", submissionId);
-            redisTemplate.opsForZSet().remove(PROCESSING_KEY, submissionId);
+            log.error("交卷暂存 payload 缺失或解析失败，转入死信等待人工处理。submissionId={}", submissionId);
+            moveProcessingToDead(submissionId);
             return;
         }
         boolean sent = resend(entry);
@@ -377,6 +385,14 @@ public class AnswerSubmitSpool {
         }
     }
 
+    private void moveProcessingToDead(String submissionId) {
+        Long moved = redisTemplate.execute(MOVE_TO_DEAD_SCRIPT, List.of(PROCESSING_KEY, DEAD_KEY),
+                submissionId, String.valueOf(System.currentTimeMillis()));
+        if (!Long.valueOf(1L).equals(moved)) {
+            log.warn("坏暂存消息转死信时租约已变化，保留当前状态。submissionId={}", submissionId);
+        }
+    }
+
     private void migrateLegacy() {
         migrateLegacyKey(LEGACY_SPOOL_KEY, SPOOL_KEY);
         migrateLegacyKey(LEGACY_DEAD_KEY, DEAD_KEY);
@@ -417,6 +433,7 @@ public class AnswerSubmitSpool {
     private SpoolEntry loadEntry(String submissionId) {
         Object raw = redisTemplate.opsForHash().get(PAYLOAD_KEY, submissionId);
         if (raw == null) {
+            log.error("交卷暂存 payload 缺失。submissionId={}", submissionId);
             return null;
         }
         try {
@@ -427,21 +444,22 @@ public class AnswerSubmitSpool {
         }
     }
 
-    private Map<String, SpoolEntry> loadAllPayloads() {
+    private Map<String, PayloadView> loadAllPayloads() {
         Map<Object, Object> raw = redisTemplate.opsForHash().entries(PAYLOAD_KEY);
-        Map<String, SpoolEntry> result = new HashMap<>();
+        Map<String, PayloadView> result = new HashMap<>();
         for (Map.Entry<Object, Object> item : raw.entrySet()) {
             try {
                 result.put(String.valueOf(item.getKey()),
-                        objectMapper.readValue(String.valueOf(item.getValue()), SpoolEntry.class));
+                        new PayloadView(objectMapper.readValue(String.valueOf(item.getValue()), SpoolEntry.class), null));
             } catch (JsonProcessingException e) {
-                log.warn("交卷暂存 payload 解析失败，管理端列表跳过。field={}", item.getKey());
+                log.warn("交卷暂存 payload 解析失败，管理端按坏数据处理。field={}", item.getKey());
+                result.put(String.valueOf(item.getKey()), new PayloadView(null, INVALID_PAYLOAD_ERROR));
             }
         }
         return result;
     }
 
-    private void collect(List<AnswerSpoolVO> target, Map<String, SpoolEntry> payloads,
+    private void collect(List<AnswerSpoolVO> target, Map<String, PayloadView> payloads,
                          String key, String status) {
         Set<ZSetOperations.TypedTuple<String>> tuples = redisTemplate.opsForZSet().rangeWithScores(key, 0, -1);
         if (tuples == null) {
@@ -449,11 +467,21 @@ public class AnswerSubmitSpool {
         }
         for (ZSetOperations.TypedTuple<String> tuple : tuples) {
             String submissionId = tuple.getValue();
-            SpoolEntry entry = submissionId == null ? null : payloads.get(submissionId);
-            if (entry == null) {
+            if (submissionId == null) {
                 continue;
             }
             Long timestamp = tuple.getScore() == null ? null : tuple.getScore().longValue();
+            PayloadView view = payloads.get(submissionId);
+            if (view == null || view.entry() == null) {
+                target.add(AnswerSpoolVO.builder()
+                        .spoolId(submissionId)
+                        .nextRetryAt("dead".equals(status) ? null : timestamp)
+                        .status(status)
+                        .errorMessage(view == null ? INVALID_PAYLOAD_ERROR : view.errorMessage())
+                        .build());
+                continue;
+            }
+            SpoolEntry entry = view.entry();
             target.add(AnswerSpoolVO.builder()
                     .spoolId(entry.getSpoolId())
                     .userId(entry.getUserId())
@@ -498,5 +526,8 @@ public class AnswerSubmitSpool {
         private int failCount;
 
         private long firstFailAt;
+    }
+
+    private record PayloadView(SpoolEntry entry, String errorMessage) {
     }
 }

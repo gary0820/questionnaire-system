@@ -19,13 +19,23 @@ const compiledScript = babel.transformSync(descriptor.script.content, {
   plugins: [require.resolve('@babel/plugin-transform-modules-commonjs')]
 }).code
 
-function createView () {
+function createView (overrides = {}) {
   const module = { exports: {} }
+  const calls = { fetch: 0, redeliver: 0, dead: 0 }
   const dependencies = {
     '@/api/answerSpool': {
-      fetchSpoolList: async () => ({ rows: [], total: 0 }),
-      redeliverSpool: async () => {},
-      moveSpoolToDead: async () => {}
+      fetchSpoolList: async () => {
+        calls.fetch += 1
+        return { rows: [], total: 0 }
+      },
+      redeliverSpool: async () => {
+        calls.redeliver += 1
+        if (overrides.redeliverError) throw overrides.redeliverError
+      },
+      moveSpoolToDead: async () => {
+        calls.dead += 1
+        if (overrides.deadError) throw overrides.deadError
+      }
     },
     '@/components/base/PageHeader.vue': {},
     '@/components/base/QueryBar.vue': {},
@@ -37,17 +47,68 @@ function createView () {
     exports: module.exports,
     require: id => dependencies[id] || {}
   })
-  return new Vue({ ...module.exports.default, created () {} })
+  const messages = { success: [], error: [] }
+  const vm = new Vue({ ...module.exports.default, created () {} })
+  vm.$confirm = async () => {}
+  vm.$message = {
+    success: message => messages.success.push(message),
+    error: message => messages.error.push(message)
+  }
+  return { vm, calls, messages }
 }
 
 test('补投页区分待补投、处理中与死信', () => {
-  const vm = createView()
+  const { vm } = createView()
   assert.equal(vm.statusText('spool'), '待补投')
   assert.equal(vm.statusText('processing'), '处理中')
   assert.equal(vm.statusText('dead'), '死信')
   assert.equal(vm.statusTagType('processing'), 'warning')
   assert.match(descriptor.template.content, /value="processing"/)
-  assert.match(descriptor.template.content, /:disabled="row\.status === 'processing'"/)
+  assert.match(descriptor.template.content, /:disabled="row\.status === 'processing' \|\| !!row\.errorMessage"/)
   assert.match(descriptor.template.content, /v-if="row\.status === 'spool'"[\s\S]*转死信/)
   vm.$destroy()
+})
+
+test('重新投递成功后提示成功并刷新列表', async () => {
+  const { vm, calls, messages } = createView()
+
+  await vm.redeliver({ spoolId: 'submission-1', userId: '1001' })
+
+  assert.deepEqual(messages.success, ['重新投递成功'])
+  assert.equal(messages.error.length, 0)
+  assert.equal(calls.redeliver, 1)
+  assert.equal(calls.fetch, 1)
+  vm.$destroy()
+})
+
+test('重新投递失败后不提示成功，但刷新列表', async () => {
+  const { vm, calls, messages } = createView({ redeliverError: new Error('补投失败') })
+
+  await vm.redeliver({ spoolId: 'submission-2', userId: '1002' })
+
+  assert.equal(messages.success.length, 0)
+  assert.equal(messages.error.length, 0)
+  assert.equal(calls.redeliver, 1)
+  assert.equal(calls.fetch, 1)
+  vm.$destroy()
+})
+
+test('转死信成功与失败使用对应提示', async () => {
+  const success = createView()
+  await success.vm.moveToDead({ spoolId: 'submission-3', userId: '1003' })
+  assert.deepEqual(success.messages.success, ['已转入死信'])
+
+  const failure = createView({ deadError: new Error('转死信失败') })
+  await failure.vm.moveToDead({ spoolId: 'submission-4', userId: '1004' })
+  assert.equal(failure.messages.success.length, 0)
+
+  success.vm.$destroy()
+  failure.vm.$destroy()
+})
+
+test('坏 payload 显示说明并禁用重新投递', () => {
+  assert.match(descriptor.template.content, /row\.errorMessage \|\| '—'/)
+  assert.match(descriptor.template.content, /row\.status === 'processing' \|\| !!row\.errorMessage/)
+  assert.match(descriptor.template.content, /row\.userId == null \? '—'/)
+  assert.match(descriptor.template.content, /row\.questionnaireId == null \? '—'/)
 })

@@ -33,6 +33,10 @@ function loadComponent (file, imports = {}) {
   return loadModule(component.script.content, imports).default
 }
 
+function plainAxis (items) {
+  return (items || []).map(item => ({ key: item.key, label: item.label }))
+}
+
 const constants = loadSharedFile('constants.js')
 const questionUtils = loadSharedFile('utils/question.js')
 const validate = loadSharedFile('utils/validate.js', {
@@ -82,8 +86,8 @@ test('矩阵题经过规则、渲染、逐行校验和提交后保留行列及�
     assert.deepEqual(renderer.model.matrix, rawMatrix.matrixCfg)
 
     const matrix = new Vue({ ...matrixComponent, propsData: { question: renderer.model } })
-    assert.deepEqual(matrix.rows, rawMatrix.matrixCfg.rows)
-    assert.deepEqual(matrix.cols, rawMatrix.matrixCfg.cols)
+    assert.deepEqual(plainAxis(matrix.rows), rawMatrix.matrixCfg.rows)
+    assert.deepEqual(plainAxis(matrix.cols), rawMatrix.matrixCfg.cols)
     matrix.$on('input', value => { matrix.value = value })
     matrix.onPick('r1', 'A')
     assert.equal(matrix.rowValue('r1'), 'A')

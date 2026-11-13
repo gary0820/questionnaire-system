@@ -40,4 +40,8 @@ public class AnswerSpoolVO {
     /** spool=待补投，processing=处理中，dead=死信 */
     @Schema(description = "状态：spool=待补投，processing=处理中，dead=死信", example = "spool")
     private String status;
+
+    /** 坏数据说明；正常条目为 null */
+    @Schema(description = "暂存消息异常说明；正常条目为空")
+    private String errorMessage;
 }

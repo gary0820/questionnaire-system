@@ -24,11 +24,16 @@
         <span class="query-page__count">共 {{ total }} 条记录</span>
       </template>
 
-      <el-table-column prop="userId" label="答卷者 ID" width="110" />
-      <el-table-column prop="questionnaireId" label="问卷 ID" width="90" align="center" />
+      <el-table-column label="答卷者 ID" width="110">
+        <template #default="{ row }">{{ row.userId == null ? '—' : row.userId }}</template>
+      </el-table-column>
+      <el-table-column label="问卷 ID" width="90" align="center">
+        <template #default="{ row }">{{ row.questionnaireId == null ? '—' : row.questionnaireId }}</template>
+      </el-table-column>
       <el-table-column prop="failCount" label="已失败次数" width="100" align="center">
         <template #default="{ row }">
-          <el-tag size="mini" :type="row.failCount >= 10 ? 'danger' : 'warning'">{{ row.failCount }}</el-tag>
+          <span v-if="row.failCount == null">—</span>
+          <el-tag v-else size="mini" :type="row.failCount >= 10 ? 'danger' : 'warning'">{{ row.failCount }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="首次失败时间" width="170">
@@ -44,13 +49,16 @@
           </el-tag>
         </template>
       </el-table-column>
+      <el-table-column label="说明" min-width="220">
+        <template #default="{ row }">{{ row.errorMessage || '—' }}</template>
+      </el-table-column>
       <el-table-column label="操作" min-width="150" fixed="right">
         <template #default="{ row }">
           <el-button
             v-permission="'survey:spool:retry'"
             size="mini"
             type="text"
-            :disabled="row.status === 'processing'"
+            :disabled="row.status === 'processing' || !!row.errorMessage"
             @click="redeliver(row)"
           >重新投递</el-button>
           <el-button
@@ -147,10 +155,14 @@ export default {
       } catch (e) {
         return
       }
-      // 失败场景（BIZ_ERROR：MQ 仍不可达已重新排队）拦截器已提示，这里兜底刷新即可
-      await redeliverSpool(row.spoolId).catch(() => {})
-      this.$message.success('已处理')
-      this.load()
+      try {
+        await redeliverSpool(row.spoolId)
+        this.$message.success('重新投递成功')
+      } catch (e) {
+        // 失败原因由 request.js 统一提示，不能再追加成功提示
+      } finally {
+        await this.load().catch(() => {})
+      }
     },
 
     async moveToDead (row) {
@@ -159,9 +171,14 @@ export default {
       } catch (e) {
         return
       }
-      await moveSpoolToDead(row.spoolId).catch(() => {})
-      this.$message.success('已处理')
-      this.load()
+      try {
+        await moveSpoolToDead(row.spoolId)
+        this.$message.success('已转入死信')
+      } catch (e) {
+        // 失败原因由 request.js 统一提示，不能再追加成功提示
+      } finally {
+        await this.load().catch(() => {})
+      }
     },
 
     statusText (status) {

@@ -9,16 +9,20 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.dao.DuplicateKeyException;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -70,12 +74,49 @@ class AnswerSubmitConsumerTest {
         Answer existing = entity(message);
         existing.setAnswers("[{\"questionId\":1,\"value\":\"B\"}]");
         when(answerMapper.selectById(anyLong())).thenReturn(existing);
+        completeDeadConfirm(true);
 
         consumer.onMessage(message, message(), channel, 7L);
 
-        verify(rabbitTemplate).convertAndSend(RabbitMqConfig.DEAD_EXCHANGE,
-                RabbitMqConfig.DEAD_ROUTING_KEY, message);
+        verify(rabbitTemplate).convertAndSend(eq(RabbitMqConfig.DEAD_EXCHANGE),
+                eq(RabbitMqConfig.DEAD_ROUTING_KEY), (Object) eq(message), any(CorrelationData.class));
         verify(channel).basicAck(7L, false);
+    }
+
+    @Test
+    void deadLetterNackRejectsOriginalForRetry() throws Exception {
+        AnswerSubmitMessage message = message("9f1c2a6b-4a7e-4f3b-a5f7-0d1c2b3a4e5f");
+        when(answerMapper.insert(any(Answer.class))).thenThrow(new DuplicateKeyException("duplicate"));
+        Answer existing = entity(message);
+        existing.setAnswers("[{\"questionId\":1,\"value\":\"B\"}]");
+        when(answerMapper.selectById(anyLong())).thenReturn(existing);
+        completeDeadConfirm(false);
+
+        consumer.onMessage(message, message(), channel, 8L);
+
+        verify(channel).basicReject(8L, false);
+        verify(channel, never()).basicAck(8L, false);
+    }
+
+    @Test
+    void deadLetterTimeoutRejectsOriginalForRetry() throws Exception {
+        AnswerSubmitMessage message = message("9f1c2a6b-4a7e-4f3b-a5f7-0d1c2b3a4e5f");
+        when(answerMapper.insert(any(Answer.class))).thenThrow(new DuplicateKeyException("duplicate"));
+        Answer existing = entity(message);
+        existing.setAnswers("[{\"questionId\":1,\"value\":\"B\"}]");
+        when(answerMapper.selectById(anyLong())).thenReturn(existing);
+        doAnswer(invocation -> {
+            CorrelationData correlation = invocation.getArgument(3);
+            correlation.getFuture().completeExceptionally(new TimeoutException("confirm timeout"));
+            return null;
+        }).when(rabbitTemplate).convertAndSend(eq(RabbitMqConfig.DEAD_EXCHANGE),
+                eq(RabbitMqConfig.DEAD_ROUTING_KEY), (Object) any(AnswerSubmitMessage.class),
+                any(CorrelationData.class));
+
+        consumer.onMessage(message, message(), channel, 10L);
+
+        verify(channel).basicReject(10L, false);
+        verify(channel, never()).basicAck(10L, false);
     }
 
     @Test
@@ -94,13 +135,24 @@ class AnswerSubmitConsumerTest {
         raw.getMessageProperties().setHeader("x-death",
                 List.of(Map.of("queue", RabbitMqConfig.SUBMIT_QUEUE, "count", RabbitMqConfig.MAX_RETRY_COUNT)));
         AnswerSubmitMessage message = message("submission-exhausted");
+        completeDeadConfirm(true);
 
         consumer.onMessage(message, raw, channel, 11L);
 
         verify(answerMapper, never()).insert(any(Answer.class));
-        verify(rabbitTemplate).convertAndSend(RabbitMqConfig.DEAD_EXCHANGE,
-                RabbitMqConfig.DEAD_ROUTING_KEY, message);
+        verify(rabbitTemplate).convertAndSend(eq(RabbitMqConfig.DEAD_EXCHANGE),
+                eq(RabbitMqConfig.DEAD_ROUTING_KEY), (Object) eq(message), any(CorrelationData.class));
         verify(channel).basicAck(11L, false);
+    }
+
+    private void completeDeadConfirm(boolean ack) {
+        doAnswer(invocation -> {
+            CorrelationData correlation = invocation.getArgument(3);
+            correlation.getFuture().complete(new CorrelationData.Confirm(ack, ack ? null : "nack"));
+            return null;
+        }).when(rabbitTemplate).convertAndSend(eq(RabbitMqConfig.DEAD_EXCHANGE),
+                eq(RabbitMqConfig.DEAD_ROUTING_KEY), (Object) any(AnswerSubmitMessage.class),
+                any(CorrelationData.class));
     }
 
     private AnswerSubmitMessage message(String submissionId) {

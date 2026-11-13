@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.AmqpHeaders;
 import org.springframework.dao.DuplicateKeyException;
@@ -24,6 +25,10 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * 交卷消息消费者：把消息落成一行 {@code answer}，按 submissionId 做数据库级幂等。
@@ -37,6 +42,8 @@ import java.util.Objects;
 @Component
 @RequiredArgsConstructor
 public class AnswerSubmitConsumer {
+
+    private static final long DEAD_CONFIRM_TIMEOUT_MILLIS = 3_000L;
 
     private final AnswerMapper answerMapper;
     private final RabbitTemplate rabbitTemplate;
@@ -141,9 +148,28 @@ public class AnswerSubmitConsumer {
     }
 
     private void sendToDeadAndAck(AnswerSubmitMessage message, Channel channel, long deliveryTag) throws IOException {
+        CorrelationData correlation = new CorrelationData(UUID.randomUUID().toString());
         try {
-            rabbitTemplate.convertAndSend(RabbitMqConfig.DEAD_EXCHANGE, RabbitMqConfig.DEAD_ROUTING_KEY, message);
-            channel.basicAck(deliveryTag, false);
+            rabbitTemplate.convertAndSend(RabbitMqConfig.DEAD_EXCHANGE, RabbitMqConfig.DEAD_ROUTING_KEY,
+                    message, correlation);
+            CorrelationData.Confirm confirm = correlation.getFuture()
+                    .get(DEAD_CONFIRM_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+            if (confirm != null && confirm.isAck() && correlation.getReturned() == null) {
+                channel.basicAck(deliveryTag, false);
+                return;
+            }
+            log.error("交卷消息转死信未获确认，退回重试链路。submissionId={}, ack={}, returned={}",
+                    message.getSubmissionId(), confirm != null && confirm.isAck(),
+                    correlation.getReturned() != null);
+            channel.basicReject(deliveryTag, false);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.error("等待交卷消息死信确认被中断，退回重试链路。submissionId={}", message.getSubmissionId(), e);
+            channel.basicReject(deliveryTag, false);
+        } catch (ExecutionException | TimeoutException e) {
+            log.error("等待交卷消息死信确认失败或超时，退回重试链路。submissionId={}",
+                    message.getSubmissionId(), e);
+            channel.basicReject(deliveryTag, false);
         } catch (Exception e) {
             log.error("交卷消息转死信失败，退回重试链路。submissionId={}", message.getSubmissionId(), e);
             channel.basicReject(deliveryTag, false);

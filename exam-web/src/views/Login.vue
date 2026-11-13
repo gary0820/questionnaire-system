@@ -126,17 +126,21 @@ export default {
         })
         this.$router.replace('/questionnaires')
       } catch (e) {
-        if (this.isRateLimited(e) && attempt < LOGIN_MAX_RETRIES) {
-          if (!this.retryNotified) {
-            this.retryNotified = true
-            this.$message.warning('当前登录人数较多，正在自动重试…')
+        if (this.isRateLimited(e)) {
+          if (attempt < LOGIN_MAX_RETRIES) {
+            if (!this.retryNotified) {
+              this.retryNotified = true
+              this.$message.warning('当前登录人数较多，正在自动重试…')
+            }
+            this.retryTimer = setTimeout(() => {
+              this.retryTimer = null
+              if (this.stopped) return
+              this.doLogin(attempt + 1)
+            }, this.retryDelay(attempt, e.retryAfterMs))
+            // 重试期间保持 loading：按钮转圈，避免学生连点又打出一批请求
+            return
           }
-          this.retryTimer = setTimeout(() => {
-            this.retryTimer = null
-            if (this.stopped) return
-            this.doLogin(attempt + 1)
-          }, this.retryDelay(attempt, e.retryAfterMs))
-          // 重试期间保持 loading：按钮转圈，避免学生连点又打出一批请求
+          this.$message.warning('当前登录人数过多，请稍后重试')
           return
         }
         // 账号不存在 / 密码错 / 账号停用 / 没配角色，

@@ -1,0 +1,87 @@
+package com.guizhou.survey.exam.mq;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.guizhou.survey.exam.api.dto.AnswerSpoolQueryDTO;
+import com.guizhou.survey.exam.api.vo.AnswerSpoolPageVO;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.data.redis.core.HashOperations;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ZSetOperations;
+import org.springframework.data.redis.core.script.RedisScript;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class AnswerSubmitSpoolCorruptPayloadTest {
+
+    private final StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
+    private final RabbitTemplate rabbitTemplate = mock(RabbitTemplate.class);
+    private final HashOperations<String, Object, Object> hashOperations = mock(HashOperations.class);
+    private final ZSetOperations<String, String> zSetOperations = mock(ZSetOperations.class);
+    private final AnswerSubmitSpool spool =
+            new AnswerSubmitSpool(redisTemplate, rabbitTemplate, new ObjectMapper());
+
+    @BeforeEach
+    void setUp() {
+        when(redisTemplate.opsForHash()).thenReturn(hashOperations);
+        when(redisTemplate.opsForZSet()).thenReturn(zSetOperations);
+    }
+
+    @Test
+    void corruptDeadPayloadRemainsVisibleWithSanitizedMessage() {
+        Map<Object, Object> payloads = new HashMap<>();
+        payloads.put("submission-bad", "not-json");
+        when(hashOperations.entries(AnswerSubmitSpool.PAYLOAD_KEY)).thenReturn(payloads);
+
+        ZSetOperations.TypedTuple<String> tuple = mock(ZSetOperations.TypedTuple.class);
+        when(tuple.getValue()).thenReturn("submission-bad");
+        when(tuple.getScore()).thenReturn(1_000D);
+        when(zSetOperations.rangeWithScores(eq(AnswerSubmitSpool.SPOOL_KEY), anyLong(), anyLong()))
+                .thenReturn(Collections.emptySet());
+        when(zSetOperations.rangeWithScores(eq(AnswerSubmitSpool.PROCESSING_KEY), anyLong(), anyLong()))
+                .thenReturn(Collections.emptySet());
+        when(zSetOperations.rangeWithScores(eq(AnswerSubmitSpool.DEAD_KEY), anyLong(), anyLong()))
+                .thenReturn(Set.of(tuple));
+
+        AnswerSpoolQueryDTO query = new AnswerSpoolQueryDTO();
+        query.setStatus("dead");
+        AnswerSpoolPageVO page = spool.list(query);
+
+        assertEquals(1, page.getTotal());
+        assertEquals("submission-bad", page.getRows().getFirst().getSpoolId());
+        assertEquals("dead", page.getRows().getFirst().getStatus());
+        assertEquals("暂存消息正文缺失或格式损坏", page.getRows().getFirst().getErrorMessage());
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void corruptPayloadClaimedForRedeliveryMovesToDeadInsteadOfDisappearing() {
+        doReturn(1L).when(redisTemplate).execute(any(RedisScript.class), anyList(), any(Object[].class));
+        when(hashOperations.get(AnswerSubmitSpool.PAYLOAD_KEY, "submission-bad")).thenReturn("not-json");
+
+        assertFalse(spool.redeliver("submission-bad"));
+
+        ArgumentCaptor<List<String>> keysCaptor = ArgumentCaptor.forClass(List.class);
+        verify(redisTemplate, times(2)).execute(any(RedisScript.class), keysCaptor.capture(), any(Object[].class));
+        assertEquals(List.of(AnswerSubmitSpool.PROCESSING_KEY, AnswerSubmitSpool.DEAD_KEY),
+                keysCaptor.getAllValues().get(1));
+    }
+}
