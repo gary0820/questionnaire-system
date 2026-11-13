@@ -51,10 +51,6 @@ try {
     $published = @($r.Calls | Where-Object { $_.Uri -like '*/cs/configs' })
     $templates = @(Get-ChildItem (Join-Path $repo 'server/nacos/dev') -File | Where-Object { $_.Extension -in '.yaml','.json' })
     Assert ($published.Count -eq $templates.Count) '所有模板均发布'
-    $ids = @($published | ForEach-Object { $_.Fields.dataId })
-    foreach ($id in @('survey-gateway-sentinel-flow','survey-gateway-sentinel-degrade','survey-sentinel-flow.json','survey-sentinel-degrade.json')) {
-        Assert ($ids -contains $id) "兼容规则 ID $id"
-    }
     Assert (@($published | Where-Object { $_.Fields.tenant -ne 'survey-dev' -or $_.Fields.group -ne 'survey' }).Count -eq 0) '发布环境隔离'
     Assert (($published | Where-Object { $_.Fields.dataId -eq 'survey-common.yaml' }).Fields.content -eq [IO.File]::ReadAllText((Join-Path $repo 'server/nacos/dev/survey-common.yaml'))) 'UTF-8 内容完整'
     $r = Invoke-PublishScenario -Mode fresh

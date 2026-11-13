@@ -23,7 +23,7 @@ public class QuestionCacheProperties {
     @Max(3600)
     private long ttlJitterSeconds = 300;
 
-    /** 每个实例同时回源的不同问卷上限，不改变网关限流规则。 */
+    /** 每个实例同时回源的不同问卷上限。 */
     @Min(1)
     @Max(16)
     private int maxConcurrentLoads = 4;

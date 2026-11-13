@@ -23,12 +23,6 @@ spring:
           min-idle: 8
           max-wait: 2s
 
-  cloud:
-    sentinel:
-      # 限流在网关做，Servlet 侧的 URL 埋点用不上
-      filter:
-        enabled: false
-
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
   configuration:

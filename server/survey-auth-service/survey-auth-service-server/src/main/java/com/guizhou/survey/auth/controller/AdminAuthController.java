@@ -1,14 +1,11 @@
 package com.guizhou.survey.auth.controller;
 
-import com.alibaba.csp.sentinel.annotation.SentinelResource;
-import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.dto.AdminLoginRequestDTO;
 import com.guizhou.survey.auth.api.vo.AdminProfileVO;
 import com.guizhou.survey.auth.api.vo.LoginVO;
 import com.guizhou.survey.auth.service.AdminAuthService;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.AuthHeaders;
-import com.guizhou.survey.common.feign.SentinelFallbacks;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -48,14 +45,12 @@ public class AdminAuthController {
     private final AdminAuthService adminAuthService;
 
     @Operation(summary = "管理端登录", description = "免登录。登录名 + 密码（BCrypt 比对）")
-    @SentinelResource(value = "adminLogin", blockHandler = "blockLogin")
     @PostMapping("/login")
     public Result<LoginVO> login(@Valid @RequestBody AdminLoginRequestDTO request) {
         return Result.ok(adminAuthService.login(request));
     }
 
     @Operation(summary = "当前管理员档案", description = "需登录。刷新页面后恢复身份；身份由网关注入 X-User-Info")
-    @SentinelResource(value = "adminMe", blockHandler = "blockMe")
     @GetMapping("/me")
     public Result<AdminProfileVO> me() {
         return Result.ok(adminAuthService.profile());
@@ -68,7 +63,6 @@ public class AdminAuthController {
     }
 
     @Operation(summary = "退出登录", description = "免登录但幂等：删 Redis 会话，没有 token 也返回成功")
-    @SentinelResource(value = "adminLogout", blockHandler = "blockLogout")
     @PostMapping("/logout")
     public Result<Void> logout(
             @RequestHeader(value = AuthHeaders.AUTHORIZATION, required = false) String authorization) {
@@ -76,26 +70,10 @@ public class AdminAuthController {
         return Result.ok();
     }
 
-    // ===== Sentinel 降级处理 =====
-    // 限流/熔断触发时走这里，统一经 SentinelFallbacks 翻译（429/503 + HTTP 200）。
-    // 签名必须与被保护方法一致（参数相同 + 末尾 BlockException）。
-
-    private Result<LoginVO> blockLogin(AdminLoginRequestDTO request, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<AdminProfileVO> blockMe(BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Void> blockLogout(String authorization, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
     /**
      * 从 "Bearer xxx" 里摘出裸 token。
      *
-     * <p>放在 Controller 而不是 Service：这是 HTTP 协议层的格式约定，
+     * <p>放在 Controller 而不是 Service：这是 HTTP 层的格式约定，
      * Service 只该处理"一个 token 字符串"，不该知道 Bearer 这个词。
      */
     private String extractToken(String authorization) {

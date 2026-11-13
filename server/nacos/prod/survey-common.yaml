@@ -29,11 +29,6 @@ spring:
       nacos:
         enabled: true
 
-    sentinel:
-      eager: true
-      transport:
-        dashboard: ${SENTINEL_DASHBOARD:127.0.0.1:8858}
-
     # 4 个业务服务都能用到（question 的 client 模块带了 openfeign 依赖）；
     # 各服务的 read-timeout 在各自的 Data ID 里
     openfeign:

@@ -17,7 +17,6 @@
 | 后端 | Spring Boot **3.5.3** + MyBatis-Plus **3.5.9** + **JDK 17** | 包名 `com.guizhou.survey` |
 | 微服务 | Spring Cloud **2025.0** + Spring Cloud Alibaba **2025.0** | 网关 + Nacos 服务发现 + OpenFeign |
 | 服务发现 | **Nacos** | 端口 8848，五个进程都注册到这里 |
-| 限流熔断 | **Sentinel** | 网关按路由做总额限流 + 慢调用熔断；规则存 Nacos，改完即时生效 |
 | 数据库 | MySQL **8.4** | 库名 `survey_db_new`，字符集 `utf8mb4`（**一个库，服务边界靠约定**） |
 | 缓存 | Redis | 端口 6379，存登录会话（网关统一校验） |
 | 队列 | RabbitMQ | 交卷先获得持久化 publisher confirm，失败转 Redis 暂存补投，消费端按 submissionId 幂等落库 |
@@ -214,7 +213,7 @@ mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
   [server/nacos/README.md](server/nacos/README.md)），否则服务拿不到数据源
 - **Nacos 账号密码在 VM options 里配，不进代码、不进仓库**：每个服务的运行配置
   （Run Configuration → Modify options → Add VM options）加
-  `-DNACOS_USERNAME=nacos -DNACOS_PASSWORD=<你的密码>`（Sentinel 规则数据源读的也是这两个变量）。
+  `-DNACOS_USERNAME=nacos -DNACOS_PASSWORD=<你的密码>`。
   `server/nacos/` 已整个 gitignore，本地 `application-dev.yml` 也只留 import 清单、不再放密码，
   密码只有 VM options 这一个来源
 - 开发数据源分别配置在 auth、question、exam 的 Nacos 模板；默认地址为 `172.20.0.116:3306`，账号和密码使用 `DB_USER` / `DB_PASSWORD`
@@ -266,49 +265,7 @@ o.s.c.e.event.RefreshEventListener : Refresh keys changed: [logging.level.com.gu
 
 ⚠️ 删掉一条 `logging.level.*` **不会**让级别降回去，需要重启；改值或新增才会热生效。
 
-### 网关限流与熔断（Sentinel）
-
-限流和熔断都在**网关**做，规则存在 Nacos，改完 1~3 秒生效，不用重启。
-
-#### 限流：每个路由一个总额阈值
-
-按 SQL 路由 id 限流，**不区分 IP / 用户** —— 要的是"这条链路总共能扛多少"，
-不是"每个客户端能发多少"。规则在 `server/nacos/dev/survey-gateway-sentinel-flow.json`：
-
-```json
-{ "resource": "auth", "resourceMode": 0, "grade": 1, "count": 3000, "intervalSec": 1 }
-```
-
-- `resource` = 路由 id（`auth` / `exam` / `question` / `report` / `auth-exam-endpoints`）
-- `resourceMode: 0` = 按路由 id
-- **不写 `paramItem`** 才是总额限流；一旦写了就变成按 IP / Header 的热点参数限流
-- 命中后返回 `{"code":429,"message":"请求过于频繁，请稍后再试"}`（HTTP 仍是 200）
-
-#### 熔断：慢调用比例
-
-规则在 `server/nacos/dev/survey-gateway-sentinel-degrade.json`，`grade: 0` 表示慢调用比例：
-
-```json
-{ "resource": "auth", "grade": 0, "count": 3000, "slowRatioThreshold": 0.5,
-  "minRequestAmount": 20, "statIntervalMs": 10000, "timeWindow": 30 }
-```
-
-10 秒窗口内，RT 超过 3 秒的调用占比过半（且至少 20 次请求）就熔断该路由 30 秒，
-期间直接返回 `{"code":503,"message":"服务暂不可用，请稍后重试"}`，不再转发。
-
-#### 三层防护怎么分工
-
-| 层 | 组件 | 拦什么 | 返回 |
-|---|---|---|---|
-| 限流 | `SentinelGatewayFilter`（order = 最小） | 超过路由总阈值 | `code=429` |
-| 熔断 | 同上（`DegradeRule`） | 下游变慢或大面积失败 | `code=503` |
-| 鉴权 | `AuthGlobalFilter`（order = 0） | 未登录 / token 失效 / 端隔离 | `code=401` / `403` |
-| 兜底 | `GatewayExceptionHandler` | 下游不可达、路由不存在 | `code=503` / `404` |
-
-**顺序不能改**：限流必须在鉴权之前，否则洪峰会先打爆 Redis。
-`AuthGlobalFilter` 的 order 从原来的 -100 改成了 0，就是为了排在 Sentinel 后面。
-
-#### 服务间调用的熔断（Feign）
+### 服务间调用的异常降级（Feign）
 
 `spring.cloud.openfeign.sentinel.enabled: true` 已在四个业务服务的 yml 里打开。
 写 Feign 接口时配 `fallbackFactory`，继承 `survey-common` 的 `AbstractFallbackFactory`
@@ -324,21 +281,13 @@ class QuestionClientFallbackFactory extends AbstractFallbackFactory<QuestionClie
 }
 ```
 
-#### 规则改完怎么验证
-
-```bash
-# 把 count 改成 3 并发布，然后连发 6 次
-for i in $(seq 1 6); do curl -s http://127.0.0.1:8190/api/auth/me; echo; done
-# 前 3 次 401（正常鉴权），后 3 次 {"code":429,...}
-```
-
 ### 配置分两层：本地只留引导，其余全在 Nacos
 
 每个模块的 `src/main/resources/` 下仍然是三份，但本地这两份只剩"怎么连上 Nacos"：
 
 | 文件 | 内容 | 进仓库 |
 |---|---|---|
-| `application.yml` | 端口、服务名、`spring.profiles.active`、`spring.cloud.nacos.{discovery,config}` 引导项；网关额外有 Sentinel 规则数据源坐标 | ✅ |
+| `application.yml` | 端口、服务名、`spring.profiles.active`、`spring.cloud.nacos.{discovery,config}` 引导项 | ✅ |
 | `application-dev.yml` | 比 prod 多两行：`spring.config.import` 清单 + Nacos 密码（dev 明文） | ❌ `.gitignore` 已排除 |
 | `application-prod.yml` | 同样的 import，密码走 `${NACOS_PASSWORD}`，**仓库里不出现任何凭据** | ✅ |
 
@@ -353,10 +302,9 @@ for i in $(seq 1 6); do curl -s http://127.0.0.1:8190/api/auth/me; echo; done
 
 | Data ID | 谁读 | 放什么 |
 |---|---|---|
-| `survey-common.yaml` | 5 个服务 | Jackson、日志级别、Sentinel 地址、Feign 连接超时、Redis 地址 |
+| `survey-common.yaml` | 5 个服务 | Jackson、日志级别、Feign 连接超时、Redis 地址 |
 | `survey-service.yaml` | 4 个业务服务 | Tomcat 线程池、数据源、Hikari 超时、MyBatis 公共项、内部调用 token |
 | `{spring.application.name}.yaml` | 各自 | 服务独有项：`type-aliases-package`、Hikari 池大小、Feign 读超时、JWT 私钥（auth）/ 公钥（网关） |
-| `survey-gateway-sentinel-*.json` | 网关 | 限流 / 熔断规则 |
 
 配置的最终优先级（从高到低）：
 

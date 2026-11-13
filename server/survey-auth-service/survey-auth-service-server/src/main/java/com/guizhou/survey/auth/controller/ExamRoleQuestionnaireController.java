@@ -1,13 +1,10 @@
 package com.guizhou.survey.auth.controller;
 
-import com.alibaba.csp.sentinel.annotation.SentinelResource;
-import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.service.ExamRoleQuestionnaireService;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
-import com.guizhou.survey.common.feign.SentinelFallbacks;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -48,7 +45,6 @@ public class ExamRoleQuestionnaireController {
     @Operation(summary = "某角色的可答问卷",
             description = "返回该角色在 exam_role_questionnaire 里的全部映射（只有问卷 id，"
                     + "问卷名需前端从 question 服务取）。角色不存在时返回业务错误")
-    @SentinelResource(value = "roleQuestionnaireList", blockHandler = "blockList")
     @GetMapping("/api/role/{roleId}/questionnaires")
     @RequirePermission(PermissionCodes.ANSWER_ROLE_VIEW)
     public Result<List<ExamRoleQuestionnaireVO.Item>> list(@PathVariable("roleId") Integer roleId) {
@@ -65,7 +61,6 @@ public class ExamRoleQuestionnaireController {
     @Operation(summary = "保存角色的可答问卷",
             description = "全量替换：传勾选后的完整问卷 id 列表，传空数组表示一套都不挂。"
                     + "一次事务内删旧 + 插新，失败整批回滚")
-    @SentinelResource(value = "roleQuestionnaireSave", blockHandler = "blockSave")
     @PutMapping("/api/role/{roleId}/questionnaires")
     @RequirePermission(PermissionCodes.ANSWER_ROLE_ASSIGN)
     public Result<Void> save(@PathVariable("roleId") Integer roleId,
@@ -74,11 +69,4 @@ public class ExamRoleQuestionnaireController {
         return Result.ok();
     }
 
-    private Result<List<ExamRoleQuestionnaireVO.Item>> blockList(Integer roleId, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Void> blockSave(Integer roleId, List<Integer> questionnaireIds, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
 }

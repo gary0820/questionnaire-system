@@ -47,9 +47,7 @@ import java.util.Set;
  * <p>⚠️ 失败时返回的是 <b>HTTP 200 + body 里的 code</b>，不是真正的 4xx：
  * 前端 axios 拦截器读的是响应体里的 code，真 4xx 会落到 error 分支只弹"网络异常"。
  *
- * <p>⚠️ <b>order 必须是 0，不能是负数</b>：Sentinel 的 SentinelGatewayFilter
- * 拿的是最高优先级（-2147483648），限流要排在鉴权之前 ——
- * 先挡住流量洪峰，不然 Redis 会先被打爆。
+ * <p><b>order 为 0</b>：鉴权必须在路由转发前执行，避免未认证请求打到 Redis 和下游服务。
  */
 @Slf4j
 @Component
@@ -197,7 +195,7 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
 
     @Override
     public int getOrder() {
-        // 必须大于 SentinelGatewayFilter 的 -2147483648：先限流，再鉴权
+        // 在路由转发前完成鉴权
         return 0;
     }
 }

@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit;
  * （100ms 起步指数退避到 1s）。写操作在服务端可能已经生效、只是响应丢了，
  * 自动重试就是重复提交 —— 交卷这类接口重复写一次都是事故。所以默认策略必须换掉：
  * GET 失败大概率是瞬时网络抖动，重试到 3 次（1 原始 + 2 重试）是安全的；
- * 非 GET 立即抛错，交给 Sentinel fallbackFactory 降级或让上游决定。
+ * 非 GET 立即抛错，交给 Feign fallbackFactory 降级或让上游决定。
  *
  * <p>本类有可变计数状态，注册成 bean 时必须 {@code @Scope(PROTOTYPE)}：
  * Feign 每个 client 一个子上下文，父上下文里的单例会被所有 client 共享，并发下计数互相污染。

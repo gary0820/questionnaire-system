@@ -36,7 +36,7 @@ public abstract class AbstractFallbackFactory<T> implements FallbackFactory<T> {
     @Override
     @SuppressWarnings("unchecked")
     public T create(Throwable cause) {
-        Result<Void> fallback = SentinelFallbacks.translate(cause);
+        Result<Void> fallback = FeignFallbacks.translate(cause);
         return (T) Proxy.newProxyInstance(
                 type.getClassLoader(),
                 new Class<?>[]{type},

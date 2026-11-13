@@ -1,7 +1,5 @@
 package com.guizhou.survey.auth.controller;
 
-import com.alibaba.csp.sentinel.annotation.SentinelResource;
-import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserBatchDeleteRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
@@ -15,7 +13,6 @@ import com.guizhou.survey.auth.service.SysUserService;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
-import com.guizhou.survey.common.feign.SentinelFallbacks;
 import com.guizhou.survey.common.util.ExcelUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -61,15 +58,12 @@ public class SysUserController {
      */
     @Operation(summary = "后台账号列表",
             description = "返回全部后台账号（不含密码），按 id 升序；不分页（数量级只有几个到几十个）")
-    @SentinelResource(value = "sysUserList", blockHandler = "blockList")
     @GetMapping("/api/user/admin/list")
     @RequirePermission(PermissionCodes.USER_VIEW)
     public Result<List<SysUserVO>> list() {
         return Result.ok(sysUserService.list());
-    }
-
+}
     @Operation(summary = "后台账号分页", description = "按机构子树、角色和登录名/姓名/机构关键字筛选")
-    @SentinelResource(value = "sysUserPage", blockHandler = "blockPage")
     @GetMapping("/api/user/admin/page")
     @RequirePermission(PermissionCodes.USER_VIEW)
     public Result<SysUserPageVO> page(SysUserPageRequestDTO dto) {
@@ -81,7 +75,6 @@ public class SysUserController {
      */
     @Operation(summary = "新增后台账号",
             description = "登录名创建后不可修改；初始密码入库前 BCrypt 加密；仅 admin 可调用")
-    @SentinelResource(value = "sysUserCreate", blockHandler = "blockCreate")
     @PostMapping("/api/user/admin")
     @RequirePermission(PermissionCodes.USER_ADD)
     public Result<SysUserCreateResultVO> create(@Valid @RequestBody SysUserCreateRequestDTO dto) {
@@ -108,7 +101,6 @@ public class SysUserController {
      */
     @Operation(summary = "编辑后台账号",
             description = "只改姓名与角色；登录名、密码、状态各有自己的接口；仅 admin 可调用")
-    @SentinelResource(value = "sysUserUpdate", blockHandler = "blockUpdate")
     @PutMapping("/api/user/admin/{id}")
     @RequirePermission(PermissionCodes.USER_EDIT)
     public Result<Void> update(@PathVariable("id") Long id,
@@ -123,7 +115,6 @@ public class SysUserController {
     @Operation(summary = "启用 / 停用后台账号",
             description = "status=1 启用 / 0 停用；停用会立即吊销该账号全部 Redis 会话"
                     + "（网关不查库，不删会话旧 token 仍可用）；不允许停用自己；仅 admin 可调用")
-    @SentinelResource(value = "sysUserUpdateStatus", blockHandler = "blockUpdateStatus")
     @PutMapping("/api/user/admin/{id}/status")
     @RequirePermission(PermissionCodes.USER_STATUS)
     public Result<Void> updateStatus(@PathVariable("id") Long id,
@@ -137,38 +128,11 @@ public class SysUserController {
      */
     @Operation(summary = "重置后台账号密码",
             description = "新密码入库前 BCrypt 加密；立即吊销该账号已有会话；仅 admin 可调用")
-    @SentinelResource(value = "sysUserResetPassword", blockHandler = "blockResetPassword")
     @PutMapping("/api/user/admin/{id}/password")
     @RequirePermission(PermissionCodes.USER_RESET)
     public Result<Void> resetPassword(@PathVariable("id") Long id,
                                       @Valid @RequestBody SysUserPasswordRequestDTO dto) {
         sysUserService.resetPassword(id, dto.getPassword());
         return Result.ok();
-    }
-
-    // ----- Sentinel 降级：签名必须与被保护方法一致（参数相同 + 末尾多一个 BlockException）-----
-
-    private Result<List<SysUserVO>> blockList(BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<SysUserPageVO> blockPage(SysUserPageRequestDTO dto, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<SysUserCreateResultVO> blockCreate(SysUserCreateRequestDTO dto, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Void> blockUpdate(Long id, SysUserUpdateRequestDTO dto, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Void> blockUpdateStatus(Long id, Integer status, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Void> blockResetPassword(Long id, SysUserPasswordRequestDTO dto, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
     }
 }

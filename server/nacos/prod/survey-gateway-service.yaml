@@ -4,11 +4,6 @@
 
 spring:
   cloud:
-    sentinel:
-      scg:
-        # 必须小于鉴权过滤器的 order(0)：先限流，再鉴权
-        order: -2147483648
-
     gateway:
       server:
         webflux:

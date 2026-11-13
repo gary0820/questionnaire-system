@@ -27,21 +27,12 @@
       <artifactId>knife4j-openapi3-jakarta-spring-boot-starter</artifactId>
     </dependency>
 
-    <!-- 服务间调用（Feign）的熔断降级：调用方命中熔断时走 fallbackFactory，
+    <!-- 服务间调用（Feign）的异常降级：下游异常时走 fallbackFactory，
          不会把超时异常一路抛到前端。当前还没有 Feign 接口，等写业务时直接用。 -->
     <dependency>
       <groupId>com.alibaba.cloud</groupId>
       <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
     </dependency>
-    <!-- Sentinel 规则持久化到 Nacos（sentinel.datasource.*）：
-         不引这个扩展，配了 nacos 数据源会在启动时 NoClassDefFoundError
-         （NacosDataSourceFactoryBean 引用 sentinel-datasource-nacos 里的类）。
-         版本由 spring-cloud-alibaba BOM 管，不写 version。网关同款依赖 -->
-    <dependency>
-      <groupId>com.alibaba.csp</groupId>
-      <artifactId>sentinel-datasource-nacos</artifactId>
-    </dependency>
-
     <!-- 自己实现对外契约（/inner/** 的出参用 api 模块里的 DTO），所以也要依赖它 -->
     <dependency>
       <groupId>com.guizhou</groupId>

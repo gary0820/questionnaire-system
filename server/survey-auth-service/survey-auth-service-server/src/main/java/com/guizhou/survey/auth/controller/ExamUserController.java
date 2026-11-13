@@ -1,7 +1,5 @@
 package com.guizhou.survey.auth.controller;
 
-import com.alibaba.csp.sentinel.annotation.SentinelResource;
-import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
@@ -23,13 +21,11 @@ import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.AuthHeaders;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
-import com.guizhou.survey.common.feign.SentinelFallbacks;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,8 +34,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.List;
 
@@ -89,7 +83,6 @@ public class ExamUserController {
     // ==================================================================================
 
     @Operation(summary = "答卷端登录", description = "免登录。账号 + 密码；校验四道闸：账号存在 → 密码正确 → 账号启用 → 角色启用")
-    @SentinelResource(value = "examLogin", blockHandler = "blockLogin")
     @PostMapping("/api/exam/login")
     public Result<ExamLoginVO> login(@Valid @RequestBody ExamLoginRequestDTO request) {
         return Result.ok(examUserService.login(request));
@@ -105,7 +98,6 @@ public class ExamUserController {
      * 问卷名由前端从 question 服务的接口拿；在那之前前端降级显示「问卷 #id」。
      */
     @Operation(summary = "我可答的问卷", description = "需登录。返回当前登录者所属角色挂着的问卷 id 列表（角色从会话取，不需传参）")
-    @SentinelResource(value = "examMyQuestionnaires", blockHandler = "blockMyQuestionnaires")
     @GetMapping("/api/exam/my-questionnaires")
     public Result<List<ExamRoleQuestionnaireVO.Item>> myQuestionnaires() {
         return Result.ok(examUserService.listMyQuestionnaires());
@@ -118,7 +110,6 @@ public class ExamUserController {
      * 通过后把选定的 id 写回 Redis 会话，之后的答题、交卷都以它为准。
      */
     @Operation(summary = "选定本次作答的问卷", description = "需登录。校验该问卷在当前角色的可答清单里，通过后写回会话")
-    @SentinelResource(value = "examSelectQuestionnaire", blockHandler = "blockSelectQuestionnaire")
     @PostMapping("/api/exam/questionnaire/{questionnaireId}")
     public Result<Integer> selectQuestionnaire(
             @PathVariable("questionnaireId") Integer questionnaireId,
@@ -127,51 +118,17 @@ public class ExamUserController {
     }
 
     @Operation(summary = "当前登录者档案", description = "需登录。刷新页面后用 token 换回身份与当前问卷；身份由网关解出注入 X-User-Info，本服务不解析 JWT")
-    @SentinelResource(value = "examMe", blockHandler = "blockMe")
     @GetMapping("/api/exam/me")
     public Result<ExamProfileVO> me() {
         return Result.ok(examUserService.profile());
     }
 
     @Operation(summary = "退出登录", description = "免登录但幂等：删 Redis 会话，没有 token 也返回成功")
-    @SentinelResource(value = "examLogout", blockHandler = "blockLogout")
     @PostMapping("/api/exam/logout")
     public Result<Void> logout(
             @RequestHeader(value = AuthHeaders.AUTHORIZATION, required = false) String authorization) {
         examUserService.logout(extractToken(authorization));
         return Result.ok();
-    }
-
-    // ----- 用户端的 Sentinel 降级处理 -----
-    // 签名必须与被保护方法一致：参数相同 + 末尾多一个 BlockException
-
-    private Result<ExamLoginVO> blockLogin(ExamLoginRequestDTO request, BlockException ex) {
-        // 登录被限流时补一个 Retry-After：前端会按指数退避自己算，但服务端知道
-        // 限流窗口的长度（1 秒），明确告诉它「至少等 2 秒再试」比让它盲目退避更准，
-        // 也避免退避比窗口还短、重试回去仍落在同一个窗口里白试一次。
-        // 只给登录加：其他接口的前端没有重试逻辑，加了也没人读。
-        ServletRequestAttributes attributes =
-                (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
-        if (attributes != null && attributes.getResponse() != null) {
-            attributes.getResponse().setHeader(HttpHeaders.RETRY_AFTER, "2");
-        }
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<List<ExamRoleQuestionnaireVO.Item>> blockMyQuestionnaires(BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Integer> blockSelectQuestionnaire(Integer questionnaireId, String authorization, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<ExamProfileVO> blockMe(BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Void> blockLogout(String authorization, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
     }
 
     /**
@@ -196,7 +153,6 @@ public class ExamUserController {
 
     @Operation(summary = "名单分页",
             description = "按市/区县/角色筛选 + 账号姓名前缀搜索；五个条件全是可选的，不传 = 不限")
-    @SentinelResource(value = "userPage", blockHandler = "blockPage")
     @GetMapping("/api/user/page")
     @RequirePermission(PermissionCodes.ROSTER_VIEW)
     public Result<ExamUserPageVO> page(ExamUserPageDTO dto) {
@@ -206,7 +162,6 @@ public class ExamUserController {
     @Operation(summary = "新增答卷者",
             description = "账号由 uk_username 唯一索引兜底，应用层预检查返回友好错误；"
                     + "密码留空默认 123456，明文入库、首次登录后自动升级 BCrypt")
-    @SentinelResource(value = "userCreate", blockHandler = "blockCreate")
     @PostMapping("/api/user")
     @RequirePermission(PermissionCodes.ROSTER_ADD)
     public Result<Long> create(@Valid @RequestBody ExamUserSaveDTO dto) {
@@ -221,7 +176,6 @@ public class ExamUserController {
     @Operation(summary = "编辑答卷者",
             description = "账号不可改；只改姓名/角色/学校/市/区县/年级；空白字段会被真正清空。"
                     + "密码与状态不在此接口（分别走重置密码、启停接口）")
-    @SentinelResource(value = "userUpdate", blockHandler = "blockUpdate")
     @PutMapping("/api/user/{id}")
     @RequirePermission(PermissionCodes.ROSTER_EDIT)
     public Result<Void> update(@PathVariable("id") Long id, @Valid @RequestBody ExamUserSaveDTO dto) {
@@ -234,7 +188,6 @@ public class ExamUserController {
      */
     @Operation(summary = "启用 / 停用答卷者",
             description = "status=1 启用 / 0 停用。停用后不能登录，已提交答卷保留（软删，不做物理删除）")
-    @SentinelResource(value = "userUpdateStatus", blockHandler = "blockUpdateStatus")
     @PutMapping("/api/user/{id}/status")
     @RequirePermission(PermissionCodes.ROSTER_STATUS)
     public Result<Void> updateStatus(@PathVariable("id") Long id,
@@ -252,7 +205,6 @@ public class ExamUserController {
      */
     @Operation(summary = "重置答卷者密码",
             description = "管理员直接设新密码，不需要旧密码；明文入库，该账号首次登录成功后自动升级为 BCrypt")
-    @SentinelResource(value = "userResetPassword", blockHandler = "blockResetPassword")
     @PutMapping("/api/user/{id}/password")
     @RequirePermission(PermissionCodes.ROSTER_RESET)
     public Result<Void> resetPassword(@PathVariable("id") Long id,
@@ -272,7 +224,6 @@ public class ExamUserController {
     @Operation(summary = "批量导入名单",
             description = "前端按 ≤2000 行一批提交；已存在账号按账号覆盖（不覆盖密码/状态）；"
                     + "skipExisting=true 时已存在账号直接跳过，仅断点续传重试用")
-    @SentinelResource(value = "userImport", blockHandler = "blockImport")
     @PostMapping("/api/user/import")
     @RequirePermission(PermissionCodes.ROSTER_IMPORT)
     public Result<ExamUserImportResultVO> importUsers(
@@ -289,7 +240,6 @@ public class ExamUserController {
      */
     @Operation(summary = "提交登录快照同步任务",
             description = "异步执行：立即返回 taskId，后台分批同步，通过任务状态接口查询进度")
-    @SentinelResource(value = "userSyncLoginSnapshot", blockHandler = "blockSyncLoginSnapshot")
     @PostMapping("/api/user/sync-login-snapshot")
     @RequirePermission(PermissionCodes.ROSTER_SYNC)
     public Result<LoginSyncTaskVO> startLoginSnapshotSync() {
@@ -303,34 +253,6 @@ public class ExamUserController {
         return Result.ok(examUserService.getLoginSnapshotSyncTask(taskId));
     }
 
-    // ----- 管理员端的 Sentinel 降级处理 -----
-
-    private Result<LoginSyncTaskVO> blockSyncLoginSnapshot(BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<ExamUserPageVO> blockPage(ExamUserPageDTO dto, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-    private Result<Long> blockCreate(ExamUserSaveDTO dto, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Void> blockUpdate(Long id, ExamUserSaveDTO dto, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Void> blockUpdateStatus(Long id, Integer status, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Void> blockResetPassword(Long id, ExamUserPasswordRequestDTO dto, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-    private Result<ExamUserImportResultVO> blockImport(List<ExamUserImportRowDTO> rows, boolean skipExisting,
-                                                       BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
     // ==================================================================================
     //  三、内部接口：服务间调用专用（/inner/user/**）
     //
@@ -366,14 +288,9 @@ public class ExamUserController {
                     + "返回 id 列表按 id 升序；可用 afterId + limit（最多 50000）键集分页，"
                     + "不传 limit 时保持旧的全量返回行为")
     @Hidden
-    @SentinelResource(value = "innerUserIdList", blockHandler = "blockListIds")
     @PostMapping("/inner/user/ids")
     public Result<List<Long>> listIds(@RequestBody ExamUserIdQueryDTO dto) {
         return Result.ok(examUserService.listIdsByCondition(dto));
-    }
-
-    private Result<List<Long>> blockListIds(ExamUserIdQueryDTO dto, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
     }
 
     /**
@@ -389,7 +306,6 @@ public class ExamUserController {
             description = "入参为 answer 行里的 userId 集合（允许空/含 null/重复）；"
                     + "返回 id / 账号 / 姓名 / 学校 / 市 / 区县，按 id 升序；查不到的 id 不出现在结果里")
     @Hidden
-    @SentinelResource(value = "innerUserBrief", blockHandler = "blockListBrief")
     @PostMapping("/inner/user/brief")
     public Result<List<UserBriefVO>> listBrief(@RequestBody(required = false) List<Long> ids) {
         return Result.ok(examUserService.listBriefByIds(ids));
@@ -418,7 +334,6 @@ public class ExamUserController {
             description = "入参为问卷 id；返回每个市/州一行 {city, count}，按 city 升序；"
                     + "city 可能为 null（该批人未填写地区）；该卷无应签人时返回空列表")
     @Hidden
-    @SentinelResource(value = "innerUserCountByCity", blockHandler = "blockCountByCity")
     @GetMapping("/inner/user/count-by-city")
     public Result<List<CityUserCountVO>> countByCity(
             @RequestParam("questionnaireId") Integer questionnaireId) {
@@ -438,7 +353,6 @@ public class ExamUserController {
             description = "入参为问卷 id；返回每个区县一行 {city, county, count}，"
                     + "按 city、county 升序；city / county 可能为 null（未填写）")
     @Hidden
-    @SentinelResource(value = "innerUserCountByCounty", blockHandler = "blockCountByCounty")
     @GetMapping("/inner/user/count-by-county")
     public Result<List<CityCountyCountVO>> countByCounty(
             @RequestParam("questionnaireId") Integer questionnaireId) {
@@ -446,17 +360,5 @@ public class ExamUserController {
     }
 
     /**
-     * Sentinel 降级处理：签名必须和被保护的方法一致（参数相同 + 末尾多一个 BlockException）。
      */
-    private Result<List<UserBriefVO>> blockListBrief(List<Long> ids, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<List<CityUserCountVO>> blockCountByCity(Integer questionnaireId, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<List<CityCountyCountVO>> blockCountByCounty(Integer questionnaireId, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
 }

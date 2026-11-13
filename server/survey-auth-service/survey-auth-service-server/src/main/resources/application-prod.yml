@@ -25,16 +25,3 @@ spring:
         namespace: ${NACOS_NAMESPACE:survey-prod}
         username: ${NACOS_USERNAME:}
         password: ${NACOS_PASSWORD:}
-
-    sentinel:
-      datasource:
-        flow:
-          nacos:
-            namespace: ${NACOS_NAMESPACE:survey-prod}
-            username: ${NACOS_USERNAME:}
-            password: ${NACOS_PASSWORD:}
-        degrade:
-          nacos:
-            namespace: ${NACOS_NAMESPACE:survey-prod}
-            username: ${NACOS_USERNAME:}
-            password: ${NACOS_PASSWORD:}

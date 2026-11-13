@@ -66,18 +66,7 @@ class NacosProductionConfigTest {
     }
 
     private List<String> prefixes(String service) {
-        var common = List.of("spring.cloud.nacos.discovery", "spring.cloud.nacos.config");
-        if ("gateway".equals(service)) {
-            return List.of(common.get(0), common.get(1),
-                    "spring.cloud.sentinel.datasource.gw-flow.nacos",
-                    "spring.cloud.sentinel.datasource.degrade.nacos");
-        }
-        if ("auth".equals(service)) {
-            return List.of(common.get(0), common.get(1),
-                    "spring.cloud.sentinel.datasource.flow.nacos",
-                    "spring.cloud.sentinel.datasource.degrade.nacos");
-        }
-        return common;
+        return List.of("spring.cloud.nacos.discovery", "spring.cloud.nacos.config");
     }
 
     private MockEnvironment environment(String service, boolean production) throws IOException {

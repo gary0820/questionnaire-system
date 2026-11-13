@@ -432,9 +432,9 @@
 
 18. 【强制】不引入分布式事务（Seata 等）。跨服务的写操作靠"本地事务 + 业务幂等 + 补偿"解决；确实需要强一致的场景，说明边界是不是拆错了。
 19. 【强制】配置分两层，不许混：
-    - **本地只留引导**。`application.yml` 放端口、服务名、`spring.profiles.active`、`spring.cloud.nacos.{discovery,config}`；网关额外放 Sentinel 规则数据源坐标。`application-dev.yml` 只放 `spring.config.import` 和 Nacos 密码，**必须被 `.gitignore` 排除**。`application-prod.yml` 同样只放这两项，密码走 `${NACOS_PASSWORD}`，**仓库里不得出现任何凭据**。
+    - **本地只留引导**。`application.yml` 放端口、服务名、`spring.profiles.active`、`spring.cloud.nacos.{discovery,config}`。`application-dev.yml` 只放 `spring.config.import` 和 Nacos 密码，**必须被 `.gitignore` 排除**。`application-prod.yml` 同样只放这两项，密码走 `${NACOS_PASSWORD}`，**仓库里不得出现任何凭据**。
     - **其余全在 Nacos**：数据源、Redis、JWT 密钥、内部 token、Feign 超时、MyBatis、日志级别、网关路由，一律不写在本地 yml 里。
-    - **Nacos 里的配置分三层**，新增一项先判断属于哪层，**不许复制到 5 个文件**：`survey-common.yaml` 给 5 个服务（jackson、日志、Sentinel 地址、Feign 连接超时、Redis 地址）；`survey-service.yaml` 给 4 个业务服务（Tomcat、数据源、Hikari 超时、MyBatis 公共项、内部 token），网关不读；`${spring.application.name}.yaml` 只放该服务独有的值（包名、池大小、读超时、JWT 密钥）。
+    - **Nacos 里的配置分三层**，新增一项先判断属于哪层，**不许复制到 5 个文件**：`survey-common.yaml` 给 5 个服务（jackson、日志、Feign 连接超时、Redis 地址）；`survey-service.yaml` 给 4 个业务服务（Tomcat、数据源、Hikari 超时、MyBatis 公共项、内部 token），网关不读；`${spring.application.name}.yaml` 只放该服务独有的值（包名、池大小、读超时、JWT 密钥）。
 20. 【强制】五个可部署模块的 Nacos 注册**必须落在同一环境、同一分组**：dev 用命名空间 `survey-dev`，prod 用 `survey-prod`，分组 `survey`。命名空间由环境变量 `NACOS_NAMESPACE` 决定（默认 `survey-dev`），**生产必须显式设成 `survey-prod`**，否则会连上 dev 的库。配错命名空间的症状是 503，且 Nacos 控制台里"看起来都起来了"（因为默认看的是 public）。
 21. 【强制】`spring.cloud.nacos` 的地址/用户名/密码必须在 `discovery` 与 `config` 下**各写一份**，不能只写父级：SCA 2025 的配置中心不读父级的凭据，症状是服务注册成功、但拉配置报 `403 user not found`。
 22. 【强制】`spring.config.import` 只能写在 `application-{profile}.yml` 里，**不许写在 `application.yml`**：配置导入在 profile 文档之前解析，那时读不到 profile 里的 Nacos 密码。
@@ -442,15 +442,10 @@
 24. 【强制】**不启用 Java 代码热部署**（不加 `spring-boot-devtools`）。改 Java 代码必须重新构建并重启进程；只有配置走 Nacos 热更新。理由：devtools 的重启行为在 multipart、Feign 代理、WebFlux 上有一堆边界问题，排查成本高于收益。
 25. 【强制】内部凭据按调用方校验：服务间请求必须成对带 `X-Internal-Caller`（调用方身份名，配在各服务的 `survey.inner.caller`）和 `X-Internal-Token`（必须与共享凭据表 `survey.inner.tokens.<caller>` 里的条目一致）；JWT 用 RS256，auth 独占私钥（`survey.jwt.private-key`）、网关只配公钥（`survey.jwt.public-key`），两边不再共享任何秘密。这两处配错的症状都是"莫名 403/401"，排查成本极高。
 
-### （六）限流与熔断
+### （六）服务间调用
 
-26. 【强制】**限流只放在网关**，用 `GatewayFlowRule` 按路由 id 做总额限流；**不设 `paramItem`** —— 设了就变成按 IP / Header 的热点参数限流，那不是本项目的需求。
-27. 【强制】Sentinel 规则**只能存在 Nacos**（`rule-type: gw-flow` / `degrade`），不许写死在代码里，也不许指望从 yml 读 —— Sentinel 的 yml 只配"去哪拉规则"。
-28. 【强制】Sentinel 数据源的分组属性名是 **`group-id`**，不是 `group`。写成 `group` 不报错但会静默退回 `DEFAULT_GROUP`，表现是"规则发了却没生效"。
-29. 【强制】限流与熔断的响应必须与鉴权失败一致：**HTTP 200 + body 里的 code**。限流 `429`、熔断 `503`，且必须经过 `SentinelFallbacks` 统一翻译 —— 网关和 Feign 两个入口共用一个实现，不许各写一份。
-30. 【强制】判断 Sentinel 异常时，`ParamFlowException` **必须与 `FlowException` 一起判成 429**。网关的 `gw-flow` 规则会被 Sentinel 转成热点参数规则，抛的是前者；漏判就会掉进兜底分支变成 503，前端把"点太快了"错当成"服务挂了"。
-31. 【强制】过滤器顺序：限流（`SentinelGatewayFilter`，order 最小）→ 鉴权（`AuthGlobalFilter`，order 0）→ 兜底异常（`GatewayExceptionHandler`，order -2 但只处理未捕获异常）。**限流必须在鉴权之前**，否则洪峰会先打爆 Redis。
-32. 【强制】服务间调用必须配 `fallbackFactory`，并继承 `survey-common` 的 `AbstractFallbackFactory` —— 它用动态代理统一降级成 `Result`，不用手写实现类。没配 fallback 的 Feign 接口，下游超时会直接把异常抛到前端。
+26. 【强制】项目**不做应用层接口限流**：不配置 Sentinel `FlowRule` / `GatewayFlowRule`，不在接口上使用 `@SentinelResource`，也不返回 `429`。容量控制依靠连接池、线程池和部署层规划。
+27. 【强制】服务间调用必须配 `fallbackFactory`，并继承 `survey-common` 的 `AbstractFallbackFactory` —— 它用动态代理统一降级成 `Result`，不用手写实现类。没配 fallback 的 Feign 接口，下游超时会直接把异常抛到前端。
 
 ---
 
@@ -486,8 +481,7 @@
 - [ ] 本模块的 `spring.cloud.nacos.discovery` 带 `group: survey` 与 `namespace: ${NACOS_NAMESPACE:survey-dev}`（微服务）
 - [ ] 新增的 Nacos 配置放对了层（common / service / 本服务），没有复制到多个 Data ID（微服务）
 - [ ] 没有引入 `spring-boot-devtools`；需要热更新的配置项对应 bean 已标 `@RefreshScope`（微服务）
-- [ ] 限流/熔断规则只在 Nacos 里，没有写死在代码或 yml（微服务）
-- [ ] Sentinel 异常经 `SentinelFallbacks` 统一翻译，`ParamFlowException` 判成了 429（微服务）
+- [ ] 没有新增 Sentinel 限流规则、`@SentinelResource` 或 429 响应（微服务）
 - [ ] Feign 接口配了 `fallbackFactory`，继承 `AbstractFallbackFactory`（微服务）
 - [ ] `spring.cloud.nacos` 的地址/用户名/密码在 `discovery` 与 `config` 下各写了一份（微服务）
 - [ ] `spring.config.import` 写在 profile 文件里，没写在 `application.yml`（微服务）

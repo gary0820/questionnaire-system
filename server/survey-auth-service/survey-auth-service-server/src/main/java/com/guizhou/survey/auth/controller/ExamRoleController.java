@@ -1,7 +1,5 @@
 package com.guizhou.survey.auth.controller;
 
-import com.alibaba.csp.sentinel.annotation.SentinelResource;
-import com.alibaba.csp.sentinel.slots.block.BlockException;
 import com.guizhou.survey.auth.api.dto.ExamRoleSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamRoleVO;
 import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
@@ -11,7 +9,6 @@ import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.PermissionChecker;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
-import com.guizhou.survey.common.feign.SentinelFallbacks;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -62,7 +59,6 @@ public class ExamRoleController {
     @Operation(summary = "角色字典",
             description = "返回 exam_role 全部记录（含停用），按 sortNo 升序。"
                     + "角色管理页全要；名单页使用 /api/role/options")
-    @SentinelResource(value = "roleList", blockHandler = "blockList")
     @GetMapping("/api/role/list")
     @RequirePermission(PermissionCodes.ANSWER_ROLE_VIEW)
     public Result<List<ExamRoleVO>> list() {
@@ -71,7 +67,6 @@ public class ExamRoleController {
 
     /** 名单页只需启用角色，不要求角色管理权限。 */
     @Operation(summary = "启用角色选项", description = "名单页角色下拉专用，只返回启用角色")
-    @SentinelResource(value = "roleOptions", blockHandler = "blockOptions")
     @GetMapping("/api/role/options")
     public Result<List<ExamRoleVO>> options() {
         PermissionChecker.requireAny(PermissionCodes.ROSTER_VIEW,
@@ -81,7 +76,6 @@ public class ExamRoleController {
 
     /** 答卷身份页面一次取齐全部角色人数，避免按角色循环查询名单。 */
     @Operation(summary = "答卷角色人数", description = "按当前账号数据范围统计每个角色的名单人数")
-    @SentinelResource(value = "roleUserCounts", blockHandler = "blockUserCounts")
     @GetMapping("/api/role/user-counts")
     @RequirePermission(PermissionCodes.ANSWER_ROLE_VIEW)
     public Result<List<RoleUserCountVO>> userCounts() {
@@ -99,7 +93,6 @@ public class ExamRoleController {
     @Operation(summary = "新增角色",
             description = "编码全局唯一（库里无唯一索引，应用层校验）；排序号不传按 0，状态不传按 1 启用。"
                     + "新增学生角色时编码须为 student_primary / student_junior，否则年级校验认不出学段")
-    @SentinelResource(value = "roleCreate", blockHandler = "blockCreate")
     @PostMapping("/api/role")
     @RequirePermission(PermissionCodes.ANSWER_ROLE_ADD)
     public Result<Integer> create(@Valid @RequestBody ExamRoleSaveDTO dto) {
@@ -115,7 +108,6 @@ public class ExamRoleController {
     @Operation(summary = "编辑角色",
             description = "只能改名称 / 排序号 / 状态；角色编码创建后不可修改（传了不同的编码会返回业务错误）。"
                     + "sortNo / status 传 null 表示不改")
-    @SentinelResource(value = "roleUpdate", blockHandler = "blockUpdate")
     @PutMapping("/api/role/{id}")
     @RequirePermission(PermissionCodes.ANSWER_ROLE_EDIT)
     public Result<Void> update(@PathVariable("id") Integer id,
@@ -124,23 +116,4 @@ public class ExamRoleController {
         return Result.ok();
     }
 
-    private Result<List<ExamRoleVO>> blockList(BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<List<ExamRoleVO>> blockOptions(BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<List<RoleUserCountVO>> blockUserCounts(BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Integer> blockCreate(ExamRoleSaveDTO dto, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
-
-    private Result<Void> blockUpdate(Integer id, ExamRoleSaveDTO dto, BlockException ex) {
-        return SentinelFallbacks.translate(ex);
-    }
 }

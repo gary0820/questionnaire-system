@@ -27,28 +27,3 @@ spring:
         namespace: ${NACOS_NAMESPACE:survey-dev}
         file-extension: yaml
         refresh-enabled: true
-
-    # Sentinel 规则的读取位置也属于引导信息（要拿 Nacos 账号去读规则），留在本地
-    sentinel:
-      datasource:
-        gw-flow:
-          nacos:
-            server-addr: ${NACOS_ADDR:127.0.0.1:8848}
-            username: ${NACOS_USERNAME:nacos}
-            password: ${NACOS_PASSWORD:highway123}
-            group-id: ${NACOS_GROUP:survey}
-            namespace: ${NACOS_NAMESPACE:survey-dev}
-            # 保留已部署的网关 Data ID；两个发布脚本均去掉网关规则的 .json 后缀。
-            data-id: survey-gateway-sentinel-flow
-            data-type: json
-            rule-type: gw-flow
-        degrade:
-          nacos:
-            server-addr: ${NACOS_ADDR:127.0.0.1:8848}
-            username: ${NACOS_USERNAME:nacos}
-            password: ${NACOS_PASSWORD:highway123}
-            group-id: ${NACOS_GROUP:survey}
-            namespace: ${NACOS_NAMESPACE:survey-dev}
-            data-id: survey-gateway-sentinel-degrade
-            data-type: json
-            rule-type: degrade

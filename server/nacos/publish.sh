@@ -36,7 +36,6 @@ for f in "$DIR"/*.yaml "$DIR"/*.json; do
   [ -e "$f" ] || continue
   name=$(basename "$f")
   case "$name" in
-    survey-gateway-sentinel-*.json) id=${name%.json}; type=json ;;
     *.json) id=$name; type=json ;;
     *)      id=$name;        type=yaml ;;
   esac

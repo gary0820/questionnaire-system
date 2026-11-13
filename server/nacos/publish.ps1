@@ -56,8 +56,7 @@ $files = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot $TargetEnv) -File
     Where-Object { $_.Extension -in '.yaml', '.json' } | Sort-Object Name)
 if ($files.Count -eq 0) { throw '没有可发布的模板。' }
 foreach ($file in $files) {
-    # 网关沿用不带后缀 ID，Auth 沿用带 .json 的 ID。
-    $id = if ($file.Name -like 'survey-gateway-sentinel-*.json') { $file.BaseName } else { $file.Name }
+    $id = $file.Name
     $fields = @{
         dataId = $id; group = $Group; tenant = $Namespace
         type = $(if ($file.Extension -eq '.json') { 'json' } else { 'yaml' })

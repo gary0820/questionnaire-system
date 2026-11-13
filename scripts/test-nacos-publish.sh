@@ -20,9 +20,6 @@ export -f curl
 export output
 export NACOS_ADDR=127.0.0.1:8848 NACOS_NAMESPACE=survey-dev NACOS_PASSWORD=test-only
 bash "$publisher" dev > /dev/null
-for id in survey-gateway-sentinel-flow survey-gateway-sentinel-degrade survey-sentinel-flow.json survey-sentinel-degrade.json; do
-  grep -Fxq "$id" "$output" || { echo "Missing ID: $id"; exit 1; }
-done
 : > "$output"
 export NACOS_NAMESPACE=production-id
 if bash "$publisher" dev >/dev/null 2>&1; then echo 'Dev guard failed'; exit 1; fi
@@ -31,4 +28,4 @@ export NACOS_NAMESPACE=survey-dev
 export fail_publish=true
 if bash "$publisher" dev >/dev/null 2>&1; then echo 'Publish failure ignored'; exit 1; fi
 [ "$(wc -l < "$output")" -eq 1 ] || { echo 'Continued after failure'; exit 1; }
-echo 'PASS: Bash publisher IDs, dev isolation, fail-fast'
+echo 'PASS: Bash publisher, dev isolation, fail-fast'
