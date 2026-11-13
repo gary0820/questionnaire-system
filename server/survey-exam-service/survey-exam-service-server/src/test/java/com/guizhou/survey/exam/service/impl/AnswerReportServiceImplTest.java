@@ -6,6 +6,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.RedisKeys;
 import com.guizhou.survey.exam.api.dto.AnswerStatQueryDTO;
 import com.guizhou.survey.exam.api.dto.AnswerTrendQueryDTO;
 import com.guizhou.survey.exam.api.vo.AnswerCityCountVO;
@@ -155,7 +156,9 @@ class AnswerReportServiceImplTest {
 
     @Test
     void countByCityUsesSharedProfileCache() {
-        when(valueOperations.get("survey:exam:report:eligible-profile-counts:v1:1")).thenReturn(
+        when(valueOperations.get(RedisKeys.SCOPED_SUMMARY_GLOBAL_VERSION)).thenReturn("7");
+        when(valueOperations.get(RedisKeys.scopedSummaryAnswerVersion(1))).thenReturn("11");
+        when(valueOperations.get("survey:exam:report:eligible-profile-counts:v2:7:11:1")).thenReturn(
                 "{\"totalPeople\":3,\"regionCounts\":["
                         + "{\"city\":\"贵阳市\",\"county\":\"云岩区\",\"count\":2},"
                         + "{\"city\":\"遵义市\",\"county\":\"红花岗区\",\"count\":1}]}");
@@ -167,6 +170,18 @@ class AnswerReportServiceImplTest {
                 new AnswerCityCountVO("遵义市", 1)
         ), result);
         verify(answerReportMapper, never()).selectSubmittedUserIdsPage(any(), any(), anyInt());
+    }
+
+    @Test
+    void profileCacheMovesToNewKeyWhenRosterVersionChanges() {
+        when(valueOperations.get(RedisKeys.SCOPED_SUMMARY_GLOBAL_VERSION)).thenReturn("8");
+        when(valueOperations.get(RedisKeys.scopedSummaryAnswerVersion(1))).thenReturn("11");
+        when(answerReportMapper.selectSubmittedUserIdsPage(1, 0L, 20_000)).thenReturn(List.of());
+
+        assertEquals(List.of(), service.countByCity(1));
+
+        verify(answerReportMapper).selectSubmittedUserIdsPage(1, 0L, 20_000);
+        verify(valueOperations).get("survey:exam:report:eligible-profile-counts:v2:8:11:1");
     }
 
     @Test

@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.task.SyncTaskExecutor;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
@@ -157,6 +158,27 @@ class ScopedRegionReportTest {
         assertTrue(csv.contains("\"9007199254740995\",\"甲市\",\"乙县\",\"中心小学\""));
         assertTrue(csv.contains(",20,10,50.0%"));
         assertEquals("no-store", response.getHeaders().getCacheControl());
+    }
+
+    @Test
+    void completionRateNeverExceedsHundredPercentButRawCountsStayVisible() {
+        ScopedSummaryVO summary = new ScopedSummaryVO();
+        summary.setTotal(10L);
+        summary.setSubmitted(12L);
+        summary.setRepeat(0L);
+        summary.setSchools(List.of(
+                new ScopedSummaryVO.SchoolProgress(1L, "甲市", "甲县", "甲学校", 10L, 12L)));
+        summary.setTrend(List.of());
+        when(scoped.summary(1, null, null, "hour")).thenReturn(Result.ok(summary));
+
+        var overview = service.overview(1);
+        assertEquals(10, overview.getTotal());
+        assertEquals(12, overview.getSubmitted());
+        assertEquals(0, new BigDecimal("100.0").compareTo(overview.getRate()));
+
+        String csv = new String(new ReportExportController(service).export(1).getBody(),
+                StandardCharsets.UTF_8);
+        assertTrue(csv.contains(",10,12,100.0%"));
     }
 
     @Test

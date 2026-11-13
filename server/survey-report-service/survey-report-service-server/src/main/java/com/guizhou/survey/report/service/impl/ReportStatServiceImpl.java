@@ -257,14 +257,21 @@ public class ReportStatServiceImpl implements ReportStatService {
                 .sum();
     }
 
-    /** 百分比统一一位小数；分母为 0 时给 0，不要给 null（前端图表会画成断点）。 */
+    /**
+     * 百分比统一一位小数；分母为 0 时给 0，不要给 null（前端图表会画成断点）。
+     *
+     * <p>完成率是进度指标，最大只能到 100%。缓存切换或名单并发变更的瞬间，
+     * 分子分母仍可能短暂来自不同代次；原始人数照实返回，百分比在这里封顶，
+     * 避免页面出现 120% 这类没有业务含义的进度值。
+     */
     private BigDecimal percent(Integer count, Integer total) {
         if (total == null || total <= 0) {
             return BigDecimal.ZERO;
         }
-        return BigDecimal.valueOf(zeroIfNull(count))
+        BigDecimal rate = BigDecimal.valueOf(zeroIfNull(count))
                 .multiply(BigDecimal.valueOf(100))
                 .divide(BigDecimal.valueOf(total), 1, RoundingMode.HALF_UP);
+        return rate.min(BigDecimal.valueOf(100));
     }
 
     private int zeroIfNull(Integer value) {

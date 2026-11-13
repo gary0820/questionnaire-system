@@ -13,6 +13,7 @@
  * 颜色分不清，那种场景应该用 RegionCompareChart。
  */
 import BaseChart from './BaseChart.vue'
+import { completionRate } from '@/utils/reportRate.mjs'
 
 export default {
   name: 'ProgressRing',
@@ -27,8 +28,12 @@ export default {
 
   computed: {
     percent () {
-      if (!this.total) return 0
-      return Math.round((this.submitted / this.total) * 1000) / 10
+      return completionRate(this.submitted, this.total)
+    },
+
+    /** 环图只画一圈；超出应填的部分不能在图形上再绕一圈。 */
+    submittedValue () {
+      return Math.min(this.submitted, this.total)
     },
 
     /** 中心文案：真交了几份却写 0% 会让人以为完全没动，非零量化成 <0.1% */
@@ -73,7 +78,7 @@ export default {
             labelLine: { show: false },
             data: [
               {
-                value: this.submitted,
+                value: this.submittedValue,
                 name: '已提交',
                 itemStyle: { color: '#409eff', borderRadius: 4 }
               },

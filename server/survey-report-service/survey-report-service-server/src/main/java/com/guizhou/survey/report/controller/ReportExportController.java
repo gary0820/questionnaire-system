@@ -24,7 +24,9 @@ public class ReportExportController {
         AdminPermissions.require(AdminPermissions.REPORT_EXPORT);
         StringBuilder csv = new StringBuilder("\uFEFF机构ID,市州,区县,学校,机构,应填人数,已提交人数,完成率\r\n");
         for (var row : service.region(questionnaireId)) {
-            double rate = row.getTotal() == 0 ? 0 : row.getSubmitted() * 100.0 / row.getTotal();
+            // 原始人数照实导出；完成率属于进度指标，最多显示 100%。
+            double rate = row.getTotal() == 0 ? 0
+                    : Math.min(100.0, row.getSubmitted() * 100.0 / row.getTotal());
             csv.append(CsvUtils.cell(row.getOrgId())).append(',').append(CsvUtils.cell(row.getCity())).append(',')
                     .append(CsvUtils.cell(row.getCounty())).append(',').append(CsvUtils.cell(row.getSchool())).append(',')
                     .append(CsvUtils.cell(row.getArea())).append(',').append(row.getTotal()).append(',')

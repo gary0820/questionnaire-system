@@ -141,6 +141,7 @@ import { getReportDashboard, getScopedQuestionnaires } from '@/api/report'
 import { protectedDownload } from '@/utils/protectedDownload'
 import { withReportRowKeys } from '@/utils/reportRows.mjs'
 import { buildAdaptiveTrend } from '@/utils/trendBuckets.mjs'
+import { completionRate, completionRateText } from '@/utils/reportRate.mjs'
 import EmptyState from '@/components/base/EmptyState.vue'
 
 export default {
@@ -194,9 +195,8 @@ export default {
      * 与环形图、辖区进度柱共用同一口径，三处数字不能互相打架。
      */
     overviewRateText () {
-      const rate = Number(this.overview.rate) || 0
-      if (Number(this.overview.submitted) > 0 && rate < 0.1) return '<0.1%'
-      return rate + '%'
+      // 百分比是进度指标，最多显示 100%；原始已提交/应填人数仍照实展示。
+      return completionRateText(this.overview.submitted, this.overview.total)
     }
   },
 
@@ -326,8 +326,7 @@ export default {
     },
 
     rateOf (row) {
-      if (!row.total) return 0
-      return Math.round((row.submitted / row.total) * 1000) / 10
+      return completionRate(row.submitted, row.total)
     },
 
     /**
@@ -340,9 +339,7 @@ export default {
 
     /** 明细表的完成率文案，口径同顶部指标卡：非零但不足 0.1% 写 <0.1% */
     rateTextOf (row) {
-      const rate = this.rateOf(row)
-      if (Number(row.submitted) > 0 && rate < 0.1) return '<0.1%'
-      return rate + '%'
+      return completionRateText(row.submitted, row.total)
     }
   },
 

@@ -7,6 +7,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
+import com.guizhou.survey.common.auth.RedisKeys;
 import com.guizhou.survey.exam.api.dto.AnswerStatQueryDTO;
 import com.guizhou.survey.exam.api.dto.AnswerTrendQueryDTO;
 import com.guizhou.survey.exam.api.vo.AnswerCityCountVO;
@@ -46,9 +47,9 @@ public class AnswerReportServiceImpl implements AnswerReportService {
     private static final int PROFILE_USER_PAGE_SIZE = 20_000;
     private static final int PROFILE_AGGREGATION_PARALLELISM = 8;
     private static final Duration PROFILE_CACHE_TTL = Duration.ofMinutes(5);
-    /** 有效名单口径升级后使用新 key，部署时无需人工清理旧缓存。 */
+    /** 缓存键追加名单/答卷版本，避免名单变化后旧分子与新分母混用。 */
     private static final String PROFILE_CACHE_PREFIX =
-            "survey:exam:report:eligible-profile-counts:v1:";
+            "survey:exam:report:eligible-profile-counts:v2:";
 
     private final AnswerReportMapper answerReportMapper;
     private final AuthUserClient authUserClient;
@@ -209,7 +210,10 @@ public class AnswerReportServiceImpl implements AnswerReportService {
      * 城市和区县接口共用 5 分钟缓存。
      */
     private SubmittedProfileCounts countSubmittedProfiles(Integer questionnaireId) {
-        SubmittedProfileCounts cached = readProfileCache(questionnaireId);
+        // 读取和写入必须使用同一个版本键：计算过程中若名单/答卷版本推进，
+        // 本次结果只会写回旧版本键，后续请求会因版本不匹配而重新计算，不会污染新缓存。
+        String cacheKey = profileCacheKey(questionnaireId);
+        SubmittedProfileCounts cached = readProfileCache(cacheKey);
         if (cached != null) {
             return cached;
         }
@@ -242,7 +246,7 @@ public class AnswerReportServiceImpl implements AnswerReportService {
         mergeRegionCounts(futures, regionCounts);
 
         SubmittedProfileCounts result = toProfileCounts(totalPeople, regionCounts);
-        writeProfileCache(questionnaireId, result);
+        writeProfileCache(cacheKey, result);
         return result;
     }
 
@@ -273,9 +277,37 @@ public class AnswerReportServiceImpl implements AnswerReportService {
                 cityCounts, countyCounts, Math.max(0, totalPeople - matchedPeople));
     }
 
-    private SubmittedProfileCounts readProfileCache(Integer questionnaireId) {
+    /**
+     * 地区分布缓存的版本键。
+     *
+     * <p>应填人数缓存会在名单/角色映射写入后立即失效，但已提交地区分布此前只按问卷 ID 缓存。
+     * 两边失效时机不一致时，会出现“已提交”来自旧名单、“应填”来自新名单，完成率超过 100%。
+     * 这里复用学校汇总的名单版本和答卷版本，让分子缓存随同一套数据代次一起切换。
+     *
+     * @return null 表示版本读取失败，本次跳过缓存，直接查库
+     */
+    private String profileCacheKey(Integer questionnaireId) {
         try {
-            String json = redis.opsForValue().get(PROFILE_CACHE_PREFIX + questionnaireId);
+            String rosterVersion = redis.opsForValue().get(RedisKeys.SCOPED_SUMMARY_GLOBAL_VERSION);
+            String answerVersion = redis.opsForValue().get(
+                    RedisKeys.scopedSummaryAnswerVersion(questionnaireId));
+            return PROFILE_CACHE_PREFIX
+                    + (rosterVersion == null ? "0" : rosterVersion) + ":"
+                    + (answerVersion == null ? "0" : answerVersion) + ":"
+                    + questionnaireId;
+        } catch (Exception exception) {
+            log.warn("[地区报表] 读取缓存版本失败，本次跳过缓存 questionnaireId={}",
+                    questionnaireId, exception);
+            return null;
+        }
+    }
+
+    private SubmittedProfileCounts readProfileCache(String cacheKey) {
+        if (cacheKey == null) {
+            return null;
+        }
+        try {
+            String json = redis.opsForValue().get(cacheKey);
             if (json == null) {
                 return null;
             }
@@ -289,12 +321,15 @@ public class AnswerReportServiceImpl implements AnswerReportService {
             }
             return toProfileCounts(cached.totalPeople(), regionCounts);
         } catch (Exception exception) {
-            log.warn("[地区报表] 读取缓存失败 questionnaireId={}", questionnaireId, exception);
+            log.warn("[地区报表] 读取缓存失败 key={}", cacheKey, exception);
             return null;
         }
     }
 
-    private void writeProfileCache(Integer questionnaireId, SubmittedProfileCounts counts) {
+    private void writeProfileCache(String cacheKey, SubmittedProfileCounts counts) {
+        if (cacheKey == null) {
+            return;
+        }
         try {
             long totalPeople = counts.cityCounts().values().stream()
                     .mapToLong(Integer::longValue)
@@ -306,10 +341,9 @@ public class AnswerReportServiceImpl implements AnswerReportService {
                     .toList();
             String json = objectMapper.writeValueAsString(
                     new CachedProfileCounts(totalPeople, regions));
-            redis.opsForValue().set(
-                    PROFILE_CACHE_PREFIX + questionnaireId, json, PROFILE_CACHE_TTL);
+            redis.opsForValue().set(cacheKey, json, PROFILE_CACHE_TTL);
         } catch (Exception exception) {
-            log.warn("[地区报表] 写入缓存失败 questionnaireId={}", questionnaireId, exception);
+            log.warn("[地区报表] 写入缓存失败 key={}", cacheKey, exception);
         }
     }
 

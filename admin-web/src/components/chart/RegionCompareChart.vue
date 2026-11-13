@@ -14,6 +14,7 @@
  * 柱状图在这个量级已经很难读了（这不是组件的问题，是图形本身的极限）。
  */
 import BaseChart from './BaseChart.vue'
+import { completionRateText } from '@/utils/reportRate.mjs'
 
 export default {
   name: 'RegionCompareChart',
@@ -31,13 +32,6 @@ export default {
       return (this.rows || []).filter(row => row && row.area !== undefined)
     },
 
-    rates () {
-      return this.list.map(row => {
-        if (!row.total) return 0
-        return Math.round((row.submitted / row.total) * 1000) / 10
-      })
-    },
-
     /**
      * 柱顶百分比文案。
      *
@@ -46,11 +40,7 @@ export default {
      * 只有确实为 0 才写 0%。
      */
     rateTexts () {
-      return this.list.map((row, index) => {
-        const submitted = Number(row.submitted) || 0
-        if (submitted > 0 && this.rates[index] < 0.1) return '<0.1%'
-        return this.rates[index] + '%'
-      })
+      return this.list.map(row => completionRateText(row.submitted, row.total))
     },
 
     /**
@@ -63,8 +53,7 @@ export default {
      * 两种情况不抬：
      * ① 本行应填本来就比下限还小（应填 3 交 1）——抬了会顶成满柱，
      *    和 33.3% 的文案打架，宁可照原比例画得细一点；
-     * ② 提交数已超过应填（名单缩水之类的脏数据）——原值本来就比灰柱高，
-     *    照实画，让异常露出来比盖住强。
+     * ② 提交数已超过应填——蓝柱最多画到灰柱高度，原始人数仍在 tooltip 中展示。
      */
     submittedSeries () {
       const maxTotal = Math.max(...this.list.map(row => Number(row.total) || 0), 0)
@@ -72,8 +61,9 @@ export default {
       return this.list.map(row => {
         const value = Number(row.submitted) || 0
         if (value <= 0) return 0
-        if (value >= floor) return value
         const total = Number(row.total) || 0
+        const capped = total > 0 ? Math.min(value, total) : value
+        if (capped >= floor) return capped
         if (total > 0 && total < floor) return value
         return floor
       })
