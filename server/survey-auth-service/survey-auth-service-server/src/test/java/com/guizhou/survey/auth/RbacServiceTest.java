@@ -93,7 +93,7 @@ class RbacServiceTest {
         assertThat(captor.getAllValues()).extracting(SysRoleMenu::getMenuId)
                 .containsExactly(30_000L);
         assertThat(captor.getAllValues()).extracting(SysRoleMenu::getRoleId).containsOnly(3L);
-        verify(sessionRevoker).revokeAdminSessions(10L);
+        verify(sessionRevoker).invalidateAdminSessions(List.of(10L));
     }
 
     @Test

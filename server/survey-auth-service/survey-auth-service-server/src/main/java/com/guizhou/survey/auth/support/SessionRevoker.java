@@ -8,9 +8,15 @@ import com.guizhou.survey.common.auth.Roles;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Collection;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * 吊销某个用户还活着的登录会话。
@@ -52,6 +58,40 @@ public class SessionRevoker {
     }
 
     /**
+     * 批量失效后台账号会话，只递增版本号，不同步扫描 token。
+     *
+     * <p>网关每次后台请求都会比较会话里的 {@code sessionVersion} 与
+     * {@code survey:admin:version:{userId}}。角色权限、机构范围变化后，
+     * 批量递增版本即可让旧会话立即返回 401；旧 token 内容保留到自然过期，
+     * 由 TTL 清理，不需要在保存权限的请求线程里扫描整个 Redis 键空间。
+     *
+     * <p>使用 pipeline 把 N 次 INCR 合并成一次网络往返；即使角色下有大量账号，
+     * 也不会把权限保存接口拖到前端 30 秒超时。
+     */
+    public void invalidateAdminSessions(Collection<Long> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return;
+        }
+        List<Long> distinctIds = userIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (distinctIds.isEmpty()) {
+            return;
+        }
+        try {
+            redis.executePipelined((RedisCallback<Object>) connection -> {
+                for (Long userId : distinctIds) {
+                    connection.stringCommands().incr(bytes(RedisKeys.adminVersion(userId)));
+                }
+                return null;
+            });
+        } catch (Exception e) {
+            log.error("[失效会话版本] 批量递增失败 userIds={}", distinctIds.size(), e);
+        }
+    }
+
+    /**
      * @param userId   账号 id
      * @param examinee true 只踢答卷者会话；false 只踢后台账号会话
      */
@@ -90,5 +130,9 @@ public class SessionRevoker {
             return;
         }
         log.info("[吊销会话] userId={} examinee={} 已吊销 {} 个", userId, examinee, removed);
+    }
+
+    private static byte[] bytes(String value) {
+        return value.getBytes(StandardCharsets.UTF_8);
     }
 }

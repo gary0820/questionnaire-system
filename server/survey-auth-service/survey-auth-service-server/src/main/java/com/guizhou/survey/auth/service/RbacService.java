@@ -160,8 +160,10 @@ public class RbacService {
         } catch (DuplicateKeyException exception) {
             throw new BizException(ResultCode.BIZ_ERROR, "角色编码已存在");
         }
-        revokeRoleUsers(id);
-        afterCommitExecutor.execute(this::invalidateRbacCache);
+        afterCommitExecutor.execute(() -> {
+            revokeRoleUsers(id);
+            invalidateRbacCache();
+        });
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -227,8 +229,10 @@ public class RbacService {
             relation.setMenuId(menuId);
             roleMenuMapper.insert(relation);
         }
-        revokeRoleUsers(roleId);
-        afterCommitExecutor.execute(this::invalidateRbacCache);
+        afterCommitExecutor.execute(() -> {
+            revokeRoleUsers(roleId);
+            invalidateRbacCache();
+        });
     }
 
     public List<Long> orgIds(Long roleId) {
@@ -257,8 +261,10 @@ public class RbacService {
             relation.setOrgId(orgId);
             roleOrgMapper.insert(relation);
         }
-        revokeRoleUsers(roleId);
-        afterCommitExecutor.execute(this::invalidateRbacCache);
+        afterCommitExecutor.execute(() -> {
+            revokeRoleUsers(roleId);
+            invalidateRbacCache();
+        });
     }
 
     private List<Long> normalizeOrgIds(List<Long> ids) {
@@ -533,7 +539,8 @@ public class RbacService {
         List<Long> userIds = userMapper.selectList(new LambdaQueryWrapper<SysUser>()
                         .select(SysUser::getId).eq(SysUser::getRoleId, roleId))
                 .stream().map(SysUser::getId).toList();
-        userIds.forEach(sessionRevoker::revokeAdminSessions);
+        // 角色权限/机构范围变化只需要让旧会话版本失效，不必同步 SCAN 全部 token。
+        sessionRevoker.invalidateAdminSessions(userIds);
     }
 
     private void revokeSuperAdmins() {
