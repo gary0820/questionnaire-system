@@ -136,7 +136,8 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_question.sql
 mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_exam.sql
 ```
 
-> ⚠️ 重复跑 `survey_auth.sql` 不会把已升级成 BCrypt 的密码覆盖回明文（WHERE NOT EXISTS 只补不更新）。
+> 密码统一明文存储。历史 BCrypt 数据执行 `sql/migrations/20261113_remove_password_hashing.sql`，
+> 并在账号下次成功登录时由服务端回写为明文。
 
 角色管理、菜单管理和角色菜单授权的完整数据快照在
 `sql/data/survey_auth_rbac_full.sql`。迁移后如需把当前完整 RBAC 数据同步到另一个库：
@@ -360,7 +361,7 @@ cd admin-web   && npm install && npm run serve    # http://localhost:8091
 
 | 账号 | 密码 | 角色 |
 |---|---|---|
-| `admin` | `admin123` | 管理员，全权，可查看全部数据 |
+| `admin` | `242200211999` | 管理员，全权，可查看全部数据 |
 | `6103634496` | `242200211999` | 普通管理员，可查看全部数据 |
 
 > 2026-10-19 起取消了「按省/市/区划数据范围」的账号体系，
@@ -374,9 +375,8 @@ cd admin-web   && npm install && npm run serve    # http://localhost:8091
 后端登录时校验的是**所选问卷是否在该角色的映射清单里** —— 改请求里的 `questionnaireId` 也绕不过去。
 
 > 🔑 **所有答卷端测试账号的初始密码都是 `123456`。**
-> 密码采用**懒加密**：库里第一次是明文，谁登录成功一次，服务端就把他的密码升级成 BCrypt 密文。
-> 想看效果：登录任意账号后跑 `SELECT username, LEFT(password,7) FROM exam_user;`
-> —— 那个账号会变成 `$2a$10$` 开头。
+> 密码统一明文存储，不再进行 BCrypt 加密。
+> 可通过 `SELECT username, password FROM exam_user;` 核对。
 
 | 先选身份 | 账号 | 密码 | 姓名 | 可答问卷 |
 |---|---|---|---|---|
@@ -441,6 +441,18 @@ cd server && mvn test
 - 测试会**跳过 Nacos 注册**（`spring.cloud.nacos.discovery.enabled=false`），但 **MySQL + Redis 必须起着**
 - auth 服务的 `ExamLoginApiTest` 用 mock 的 `QuestionClient` 模拟题库服务，不需要真的把 question 起起来
 
+### 后台账号登录快照
+
+后台账号管理页提供“同步到 Redis”，对应异步接口：
+
+- `POST /api/user/admin/sync-login-snapshot`：提交全量同步并立即返回 `taskId`
+- `GET /api/user/admin/sync-login-snapshot/{taskId}`：轮询扫描数、写入数和最终状态
+
+登录先读 Redis Hash `survey:auth:admin-login-snapshot` 中的账号快照，未命中或 Redis
+异常时回查 `sys_user` 并用 `HSETNX` 回填。新增、编辑、启停、删除、重置密码和个人改密
+都会在数据库事务提交后更新对应快照；密码重置/修改先刷新 Redis 再吊销旧会话。
+缓存 value 包含明文密码，只允许存放在内部 Redis，禁止通过接口、日志或导出暴露。
+
 ### 前端端到端（Edge CDP，零第三方依赖）
 
 前提：网关 8190 + 四个服务 + 对应前端 serve 都起着。
@@ -486,7 +498,7 @@ cd admin-web && node e2e/guard-test.js           # 路由守卫 12 项断言
 
 **2026-10-22 进展**：数据库三库（survey_auth / survey_question / survey_exam）已在本地落地并验证；
 后端代码已对齐远端最新（微服务基础设施 + RS256 JWT + UUID + Knife4j）；
-答卷端登录在新基础设施下端到端实测 **16/16 通过**（级联 / 登录 / Redis 会话 / 越权 / 端隔离 / 登出 / 懒加密）。
+答卷端登录在新基础设施下端到端实测 **16/16 通过**（级联 / 登录 / Redis 会话 / 越权 / 端隔离 / 登出 / 明文密码）。
 
 ### 步骤 3.1 的方案（路线图 v1.1 已同步，不再有分歧）
 

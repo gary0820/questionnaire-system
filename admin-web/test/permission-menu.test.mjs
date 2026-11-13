@@ -53,7 +53,7 @@ test('每个页面按钮都有菜单树记录', () => {
     9: ['system:user:add', 'system:user:edit', 'system:user:status',
       'system:user:reset', 'system:user:allocate', 'system:user:download',
       'system:user:history', 'system:org:view', 'system:user:remove',
-      'system:org:sync'],
+      'system:org:sync', 'system:user:sync'],
     10: ['system:role:add', 'system:role:edit', 'system:role:remove', 'system:role:assign'],
     11: ['system:menu:add', 'system:menu:edit', 'system:menu:remove']
   }

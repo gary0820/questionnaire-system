@@ -64,7 +64,7 @@ CREATE TABLE sys_user (
   id           BIGINT UNSIGNED NOT NULL COMMENT '后台用户ID（应用侧 UuidUtils 生成，非自增）',
   username     VARCHAR(64) NOT NULL COMMENT '后台登录名（全局唯一，带密码）',
   real_name    VARCHAR(64) DEFAULT NULL COMMENT '姓名',
-  password     VARCHAR(100) NOT NULL COMMENT 'BCrypt 加密后的密码',
+  password     VARCHAR(100) NOT NULL COMMENT '明文密码',
   role         VARCHAR(32) NOT NULL DEFAULT 'admin' COMMENT 'admin 管理员（全权）/ viewer 只读；机构限权需应用层实现',
   role_id      BIGINT UNSIGNED DEFAULT NULL COMMENT 'sys_role.id；动态权限唯一来源',
   status       TINYINT NOT NULL DEFAULT 1 COMMENT '1 启用 / 0 停用',
@@ -109,16 +109,14 @@ CREATE TABLE sys_account_allocation (
 
 -- ------------------------------------------------------------
 -- 初始数据：后台管理员
---   超级管理员：admin / admin123（BCrypt strength=10）
---   普通管理员：6103634496 / 242200211999（BCrypt strength=10）
+--   超级管理员：admin / 242200211999（明文）
+--   普通管理员：6103634496 / 242200211999（明文）
 --   权限：全权，登录后即可查看全部数据
--- 注意：BCrypt 每次加密结果都不同（内含随机盐），
---       这里写死的哈希无法通过"重新生成再比对"来校验，只能靠登录验证。
 -- 防重沿用 WHERE NOT EXISTS；保持现有管理员、密码与角色不变。
 -- ------------------------------------------------------------
 -- id 显式给 1（列已不自增，INSERT 必须带 id）
 INSERT INTO sys_user (id, username, real_name, password, role, status)
-SELECT 1, 'admin', '系统管理员', '$2a$10$njZaz5Yxjp4kz5u5Otxi4OCybIZyAG8uUvEe.1boe5Oa7DHhwO/6W',
+SELECT 1, 'admin', '系统管理员', '242200211999',
        'admin', 1
 WHERE NOT EXISTS (SELECT 1 FROM sys_user WHERE username = 'admin');
 
@@ -149,7 +147,7 @@ VALUES
   (3, 'school_admin', '学校管理员', 20, 3, 0, 1),
   (998254657925762958, 'normal_admin', '普通管理员', 10, 1, 0, 1);
 
--- 普通管理员种子账号：10 位数字账号，密码 242200211999 以 BCrypt strength=10 入库。
+-- 普通管理员种子账号：10 位数字账号，密码 242200211999 明文入库。
 -- WHERE NOT EXISTS 保证重复执行初始化脚本时不会覆盖已修改的密码。
 INSERT INTO sys_user
   (id, username, real_name, password, role, role_id, status, must_change_password)
@@ -157,7 +155,7 @@ SELECT
   2,
   '6103634496',
   '普通管理员',
-  '$2a$10$yqdHnGsT1kAv487FrqY.AeeYNZvA34iC8NmJWApT2NeYd2wC3VedG',
+  '242200211999',
   'admin',
   998254657925762958,
   1,
@@ -260,6 +258,7 @@ VALUES
   (908, 9, '查看机构', 'F', NULL, NULL, 'system:org:view', NULL, 80, 1, 1),
   (909, 9, '删除账号', 'F', NULL, NULL, 'system:user:remove', NULL, 90, 1, 1),
   (910, 9, '同步学校信息', 'F', NULL, NULL, 'system:org:sync', NULL, 100, 1, 1),
+  (911, 9, '同步账号缓存', 'F', NULL, NULL, 'system:user:sync', NULL, 110, 1, 1),
   (10, 40000, '角色管理', 'C', 'sys-role', 'SysRoleManage', 'system:role:view', 'el-icon-s-check', 20, 1, 1),
   (1001, 10, '新增角色', 'F', NULL, NULL, 'system:role:add', NULL, 10, 1, 1),
   (1002, 10, '编辑角色', 'F', NULL, NULL, 'system:role:edit', NULL, 20, 1, 1),
@@ -339,18 +338,15 @@ CREATE TABLE exam_role_questionnaire (
 -- 为什么不叫 user：exam_user = 答题的人，与 auth 库的 sys_user（后台管理员）
 -- 两个 user 不混。
 --
--- 密码策略 = 懒加密：批量导入写明文初始密码（统一 123456），
---   用户第一次登录成功后服务端立刻 BCrypt 加密写回，之后比对密文。
---   为什么不全量预加密：27 万名单 × 100ms ≈ 7 小时，导入阶段跑不完。
---   ⚠️ 本脚本重复执行不会覆盖已升级的密文（WHERE NOT EXISTS 只补不更新），开发期无所谓；
---      正式名单导入不要用这个脚本。
+-- 密码策略 = 明文：批量导入、新增、重置和登录回写都保持明文。
+--   历史 BCrypt 密文仅在成功登录时兼容校验一次，随后立即回写明文。
 -- ⚠️ username 有 uk_username 唯一索引：既是答卷端登录的定位入口，
 --    也由数据库兜底账号唯一性。不要删除该索引，否则千万级名单登录会退化为全表扫描。
 -- ------------------------------------------------------------
 CREATE TABLE exam_user (
   id            BIGINT UNSIGNED NOT NULL COMMENT '答卷者ID（应用侧 UuidUtils 生成，非自增；answer.user_id 指向这里，answer 在 survey_exam 库）',
   username      VARCHAR(255) NOT NULL COMMENT '登录账号：学号 / 教师编号 / 学校账号（答卷端唯一凭据）',
-  password      VARCHAR(255) DEFAULT NULL COMMENT '密码：导入时为明文初始密码，首次登录成功后自动升级为 BCrypt 密文',
+  password      VARCHAR(255) DEFAULT NULL COMMENT '明文密码',
   real_name     VARCHAR(64) DEFAULT NULL COMMENT '姓名（仅登录后显示，登录时不校验）',
   school_name   VARCHAR(120) DEFAULT NULL COMMENT '学校名称（报表按学校下钻用）',
   city          VARCHAR(64) DEFAULT NULL COMMENT '市/州（报表维度）',
@@ -435,8 +431,7 @@ WHERE NOT EXISTS (SELECT 1 FROM exam_role_questionnaire rq
 --    非学生身份的学段已经写在角色码里（teacher_junior / principal_primary / school_all），
 --    再挂个「二年级」既无统计意义，还会让人误以为教师卷按年级分发。
 --    应用层有校验兜底（ExamUserServiceImpl.gradeMismatchReason），只能填也只会填 NULL。
--- 答卷端是账号 + 密码登录：password 统一初始密码 123456，存明文，
--- 首次登录成功后服务端自动升级为 BCrypt 密文（懒加密，见 ExamUserServiceImpl）。
+-- 答卷端是账号 + 密码登录：password 统一初始密码 123456，始终存明文。
 -- id 显式给值（列已不自增，INSERT 必须带 id）：教师/校长/学校 1-6，学生 7-14
 INSERT INTO exam_user (id, username, password, real_name, school_name, city, county, grade, role_id, status)
 SELECT x.id, x.username, x.password, x.real_name, x.school_name, x.city, x.county, x.grade, r.id, x.status
@@ -505,9 +500,8 @@ FROM exam_user
 GROUP BY city, county
 ORDER BY city, county;
 
--- 密码状态：明文初始密码 vs 已升级为 BCrypt 的条数
---   （刚导完应该是 14 条明文、0 条密文；登录过几个人后密文会变多）
-SELECT IF(password LIKE '$2%', 'BCrypt 密文', '明文初始密码') AS 密码形态,
+-- 密码状态：正常应全部为明文；历史 BCrypt 会在账号成功登录后逐步回写
+SELECT IF(password LIKE '$2%', '历史 BCrypt（待回写）', '明文') AS 密码形态,
        COUNT(*) AS 条数
 FROM exam_user
 GROUP BY 1;

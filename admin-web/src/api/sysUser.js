@@ -15,7 +15,7 @@ export function pageSysUsers (params) {
 }
 
 /**
- * 新增后台账号。密码入库前 BCrypt 加密。
+ * 新增后台账号。密码按业务要求明文入库。
  *
  * 服务端生成10位随机账号，初始密码统一为 Aa123456。
  *
@@ -41,13 +41,23 @@ export function updateSysUserStatus (id, status) {
   return request.put(`/user/admin/${id}/status`, null, { params: { status } })
 }
 
-/** 重置密码（入库前 BCrypt 加密；不吊销已登录会话） */
+/** 重置密码（明文入库；提交后刷新 Redis 并吊销已登录会话） */
 export function resetSysUserPassword (id, password) {
   return request.put(`/user/admin/${id}/password`, { password })
 }
 
 export function batchDeleteSysUsers (ids) {
   return request.post('/user/admin/batch-delete', { ids })
+}
+
+/** 提交后台账号登录快照全量同步任务，立即返回 taskId。 */
+export function startAdminLoginSnapshotSync () {
+  return request.post('/user/admin/sync-login-snapshot')
+}
+
+/** 查询后台账号登录快照同步任务进度。 */
+export function getAdminLoginSnapshotSyncTask (taskId) {
+  return request.get(`/user/admin/sync-login-snapshot/${encodeURIComponent(taskId)}`)
 }
 
 export const listOrgs = () => request.get('/org/tree')

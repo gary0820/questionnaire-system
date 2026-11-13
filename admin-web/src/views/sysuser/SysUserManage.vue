@@ -6,6 +6,8 @@
       <template #actions>
         <el-button v-permission="'system:org:sync'" size="small" :loading="orgSyncing"
           @click="syncSchoolOrganizations">同步学校信息</el-button>
+        <el-button v-permission="'system:user:sync'" size="small" icon="el-icon-refresh"
+          :loading="syncing" @click="syncToRedis">{{ syncButtonText }}</el-button>
         <el-button v-permission="'system:user:remove'" size="small" type="danger" plain
           :disabled="!selectedRows.length" @click="batchDelete">批量删除</el-button>
         <el-button v-permission="'system:user:download'" size="small" @click="exportSchoolAccounts">导出学校账号</el-button>
@@ -168,7 +170,7 @@
  * ⚠️ 别和「名单管理」混：那个管答卷者（exam_user，登录答题的人），
  * 这个管能进管理端的人（admin 全权 / viewer 只读）。
  *
- * 两个后端约定（改之前先看）：
+ * 三个后端约定（改之前先看）：
  *   1. 登录名创建后不可改 —— 改名等于换人，会话和审计都对不上。
  *   2. 停用会顺带吊销该账号的全部 Redis 会话；网关只读 Redis 不查库，
  *      不删会话的话旧 token 在过期前照样能进管理端。
@@ -181,9 +183,10 @@ import StatusTag from '@/components/base/StatusTag.vue'
 import ConfirmButton from '@/components/base/ConfirmButton.vue'
 
 import {
-  pageSysUsers, createSysUser, updateSysUser, updateSysUserStatus, resetSysUserPassword
-  , batchDeleteSysUsers, listOrgs, previewAllocation, allocateAccounts, allocationHistory,
-  syncSchoolOrganizations as syncSchoolOrganizationsApi, schoolAccountExportUrl
+  pageSysUsers, createSysUser, updateSysUser, updateSysUserStatus, resetSysUserPassword,
+  batchDeleteSysUsers, listOrgs, previewAllocation, allocateAccounts, allocationHistory,
+  syncSchoolOrganizations as syncSchoolOrganizationsApi, schoolAccountExportUrl,
+  startAdminLoginSnapshotSync, getAdminLoginSnapshotSyncTask
 } from '@/api/sysUser'
 import { protectedDownload } from '@/utils/protectedDownload'
 import { listEnabledRoles } from '@/api/rbac'
@@ -208,6 +211,9 @@ export default {
       isEdit: false,
       selectedRows: [], credentialOpen: false,
       orgSyncing: false,
+      syncing: false,
+      syncTask: null,
+      syncPolling: false,
       credentialInfo: { username: '', initialPassword: '' },
       orgs: [], selectedOrg: null, orgFilter: '', accountFilter: '',
       roles: [],
@@ -221,6 +227,13 @@ export default {
   },
 
   computed: {
+    syncButtonText () {
+      if (!this.syncing) return '同步到 Redis'
+      if (this.syncTask && this.syncTask.progress != null) {
+        return `后台同步中 ${this.syncTask.progress}%`
+      }
+      return '正在提交同步任务…'
+    },
     selectedRole () { return this.roles.find(role => role.id === this.form.roleId) },
     formRoles () { return this.roles.filter(role => !role.superAdmin) },
     allocationRoles () { return this.roles.filter(role => role.dataScope !== 1) },
@@ -473,6 +486,54 @@ export default {
       return row.roleKey !== 'super_admin' && row.username !== '6103634496'
     },
 
+    /** 与名单管理一致：提交后台任务后轮询进度，不阻塞页面其他操作。 */
+    async syncToRedis () {
+      if (this.syncing) return
+      this.syncing = true
+      this.syncPolling = true
+      this.syncTask = null
+      try {
+        const task = await startAdminLoginSnapshotSync()
+        this.syncTask = task
+        if (task.status === 'RUNNING') {
+          this.$message.info('已有后台账号同步任务在运行，正在接入进度')
+        } else {
+          this.$message.info('同步任务已转到后台执行，可继续使用其他功能')
+        }
+
+        const finalTask = await this.waitForSyncTask(task)
+        if (!finalTask) return
+        const seconds = finalTask.startedAt && finalTask.finishedAt
+          ? ((finalTask.finishedAt - finalTask.startedAt) / 1000).toFixed(1)
+          : null
+        if (finalTask.status === 'SUCCESS') {
+          this.$message.success(`同步完成：写入 ${finalTask.cached || 0} 条，扫描 ${finalTask.scanned || 0} 行${seconds ? `，用时 ${seconds} 秒` : ''}`)
+        } else {
+          this.$message.warning(finalTask.message || '同步失败，请重新执行；登录会回查数据库')
+        }
+      } catch (e) {
+        this.$message.warning('同步任务未完成，可稍后重新点击「同步到 Redis」；登录会回查数据库')
+      } finally {
+        this.syncPolling = false
+        this.syncing = false
+      }
+    },
+
+    async waitForSyncTask (initialTask) {
+      let task = initialTask
+      while (this.syncPolling && !this.isSyncTaskFinished(task)) {
+        await new Promise(resolve => setTimeout(resolve, 1000))
+        if (!this.syncPolling) return null
+        task = await getAdminLoginSnapshotSyncTask(task.taskId)
+        this.syncTask = task
+      }
+      return task
+    },
+
+    isSyncTaskFinished (task) {
+      return task && (task.status === 'SUCCESS' || task.status === 'FAILED')
+    },
+
     async syncSchoolOrganizations () {
       try {
         await this.$confirm('将从用户表重新统计省、市、区县、学校，并替换 sys_org 现有机构。'
@@ -519,6 +580,7 @@ export default {
 
   beforeDestroy () {
     this.pageRequestSequence += 1
+    this.syncPolling = false
     window.clearTimeout(this.accountSearchTimer)
   }
 }
