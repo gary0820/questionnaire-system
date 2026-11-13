@@ -80,11 +80,11 @@ public class LoginSnapshotSyncManager {
         long scanned = 0L;
         long cached = 0L;
         try {
-            // 先记总数用于进度条；随后清空旧快照，任何中断都会让登录回查数据库兜底。
+            // 先记总数用于进度条；全量写 shadow，active 继续服务。
             Long total = examUserMapper.selectCount(null);
             task.setTotal(total == null ? 0L : total);
             taskStore.update(NAMESPACE, task);
-            loginSnapshotCache.clear();
+            loginSnapshotCache.beginSync(taskId);
 
             // 角色字典通常只有十几行，一次查全，避免每个用户再查一次角色表。
             Map<Integer, ExamRole> roles = examRoleMapper.selectList(null).stream()
@@ -107,7 +107,7 @@ public class LoginSnapshotSyncManager {
                     snapshots.add(snapshotOf(user, roleUsable ? role : null));
                 }
 
-                int batchCached = loginSnapshotCache.writeBatch(snapshots);
+                int batchCached = loginSnapshotCache.writeBatchToShadow(taskId, snapshots);
                 scanned += batch.size();
                 cached += batchCached;
                 afterId = batch.getLast().getId();
@@ -122,7 +122,8 @@ public class LoginSnapshotSyncManager {
                 }
             }
 
-            boolean trusted = scanned > 0 && cached == scanned && loginSnapshotCache.markComplete();
+            boolean trusted = scanned > 0 && cached == scanned
+                    && loginSnapshotCache.finishSync(taskId, scanned);
             task.setScanned(scanned);
             task.setCached(cached);
             task.setTrusted(trusted);
@@ -139,6 +140,7 @@ public class LoginSnapshotSyncManager {
             log.info("[登录快照同步] 后台任务结束 taskId={}，扫描 {} 行，写入 {} 条，可信={}",
                     taskId, scanned, cached, trusted);
         } catch (Exception e) {
+            loginSnapshotCache.abortSync(taskId);
             task.setScanned(scanned);
             task.setCached(cached);
             task.setTrusted(false);

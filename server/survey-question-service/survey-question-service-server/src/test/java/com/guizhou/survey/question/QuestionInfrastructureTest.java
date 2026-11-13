@@ -57,7 +57,8 @@ class QuestionInfrastructureTest {
         QuestionnairePaperService papers = mock(QuestionnairePaperService.class);
         QuestionnaireSelectionCacheInvalidator selectionCache = mock(QuestionnaireSelectionCacheInvalidator.class);
         doThrow(new IllegalStateException("offline")).when(papers).refresh(1);
-        var listener = new QuestionnaireCacheListener(papers, selectionCache);
+        var listener = new QuestionnaireCacheListener(papers, selectionCache,
+                mock(org.springframework.data.redis.core.StringRedisTemplate.class));
         assertDoesNotThrow(() -> listener.onChanged(new QuestionnaireChangedEvent(1)));
         org.mockito.Mockito.verify(selectionCache).evictAllAfterCommit();
     }

@@ -1,9 +1,11 @@
 package com.guizhou.survey.question.component;
 
 import com.guizhou.survey.question.event.QuestionnaireChangedEvent;
+import com.guizhou.survey.common.auth.RedisKeys;
 import com.guizhou.survey.question.service.QuestionnairePaperService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -15,11 +17,17 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class QuestionnaireCacheListener {
     private final QuestionnairePaperService paperService;
     private final QuestionnaireSelectionCacheInvalidator selectionCacheInvalidator;
+    private final StringRedisTemplate redis;
 
     /** 回滚不会进入本方法；新事务确保不继续复用已提交事务的连接。 */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onChanged(QuestionnaireChangedEvent event) {
         selectionCacheInvalidator.evictAllAfterCommit();
+        try {
+            redis.opsForValue().increment(RedisKeys.QUESTIONNAIRE_CATALOG_VERSION);
+        } catch (RuntimeException e) {
+            log.warn("问卷目录版本更新失败，客户端问卷列表缓存可能延迟失效", e);
+        }
         try {
             paperService.refresh(event.questionnaireId());
         } catch (RuntimeException e) {

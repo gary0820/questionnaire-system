@@ -30,6 +30,7 @@ import com.guizhou.survey.auth.mapper.ExamUserMapper;
 import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.auth.service.OrgScopeService;
 import com.guizhou.survey.auth.support.AdminOnly;
+import com.guizhou.survey.auth.support.AuthHotDataVersion;
 import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
 import com.guizhou.survey.auth.support.LoginSnapshotSyncManager;
@@ -154,6 +155,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     private final PasswordVerifier passwordVerifier;
     private final SessionRevoker sessionRevoker;
     private final RegionCountCache regionCountCache;
+    private final AuthHotDataVersion hotDataVersion;
     private final LoginSnapshotCache loginSnapshotCache;
     private final LoginSnapshotSyncManager loginSnapshotSyncManager;
     private final ExamQuestionnaireSelectionCache questionnaireSelectionCache;
@@ -734,6 +736,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         // 「miss 即不存在」的判定会把刚建的账号当成不存在（登录报密码错误）
         loginSnapshotCache.put(snapshotOf(user, role, user.getPassword()));
         userBriefCache.put(briefOf(user));
+        hotDataVersion.bumpScopedSummary();
         return user.getId();
     }
 
@@ -785,6 +788,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         loginSnapshotCache.put(snapshotOf(existing, role, existing.getPassword()));
         // 姓名/学校/市/区县都在档案摘要里 —— 同样按改后的值重写，不删
         userBriefCache.put(briefOf(existing));
+        hotDataVersion.bumpScopedSummary();
         // 角色变了意味着"能答哪些卷"变了，旧会话里的选题权限已经不对，必须踢掉重来
         if (!Objects.equals(previousRoleId, dto.getRoleId())) {
             sessionRevoker.revokeExamineeSessions(id);
@@ -812,6 +816,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         // 登录照样查得到人、报「账号已停用」，而不是被当成"不存在"
         user.setStatus(status);
         loginSnapshotCache.put(snapshotOf(user, findEnabledRole(user.getRoleId()), user.getPassword()));
+        hotDataVersion.bumpScopedSummary();
         // 停用必须踢掉在线会话：网关只读 Redis、不查库，不删的话这个人
         // 还能拿着旧 token 继续答题，一直到 token 自然过期为止
         if (status == 0) {
@@ -1043,6 +1048,7 @@ public class ExamUserServiceImpl implements ExamUserService {
             // 地区也进了"按 id 集合统计"的缓存 —— 换代次，让旧的整批统计立刻作废
             userRegionCountsCache.invalidate();
             refreshSnapshots(touchedIds);
+            hotDataVersion.bumpScopedSummary();
         }
         log.info("[名单导入] 本批 {} 行 → 新增 {}、覆盖 {}、跳过 {}、失败 {}",
                 rows.size(), inserted, updated, result.getSkipped(), result.getFailed());

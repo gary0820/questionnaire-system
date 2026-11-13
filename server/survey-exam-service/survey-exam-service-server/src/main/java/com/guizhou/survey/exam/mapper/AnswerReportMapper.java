@@ -28,6 +28,10 @@ public interface AnswerReportMapper {
             @Param("questionnaireId") Integer questionnaireId,
             @Param("scopes") List<SchoolScopeVO> scopes);
 
+    /** 一次构建全量学校聚合快照：每个有效应签账号一行，未提交时 answer 聚合字段为空。 */
+    List<ScopedUserAnswerStat> selectAllEligibleUserStats(
+            @Param("questionnaireId") Integer questionnaireId);
+
     /** 一次扫描完成提交行数、去重人数、重复人数和首末提交时间。 */
     AnswerParticipantAggregate selectQuestionnaireAggregate(
             @Param("questionnaireId") Integer questionnaireId);

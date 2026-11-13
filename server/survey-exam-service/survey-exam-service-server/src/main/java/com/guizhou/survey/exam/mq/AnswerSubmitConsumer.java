@@ -6,6 +6,7 @@ import com.guizhou.survey.common.util.UuidUtils;
 import com.guizhou.survey.exam.config.RabbitMqConfig;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
+import com.guizhou.survey.exam.support.ScopedSummaryCache;
 import com.guizhou.survey.exam.support.SubmissionIdCodec;
 import com.rabbitmq.client.Channel;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +49,7 @@ public class AnswerSubmitConsumer {
     private final AnswerMapper answerMapper;
     private final RabbitTemplate rabbitTemplate;
     private final ObjectMapper objectMapper;
+    private final ScopedSummaryCache scopedSummaryCache;
 
     @RabbitListener(queues = RabbitMqConfig.SUBMIT_QUEUE)
     public void onMessage(@Payload AnswerSubmitMessage message, Message raw,
@@ -68,6 +70,7 @@ public class AnswerSubmitConsumer {
         answer.setAnswers(message.getAnswers());
         try {
             answerMapper.insert(answer);
+            scopedSummaryCache.bumpAnswerVersion(message.getQuestionnaireId());
             channel.basicAck(deliveryTag, false);
         } catch (DuplicateKeyException duplicate) {
             handleDuplicate(message, answerId, channel, deliveryTag);

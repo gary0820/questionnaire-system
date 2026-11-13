@@ -448,10 +448,26 @@ cd server && mvn test
 - `POST /api/user/admin/sync-login-snapshot`：提交全量同步并立即返回 `taskId`
 - `GET /api/user/admin/sync-login-snapshot/{taskId}`：轮询扫描数、写入数和最终状态
 
-登录先读 Redis Hash `survey:auth:admin-login-snapshot` 中的账号快照，未命中或 Redis
+登录先读 Redis Hash `survey:auth:{login-snapshot}:admin:active` 中的账号快照，未命中或 Redis
 异常时回查 `sys_user` 并用 `HSETNX` 回填。新增、编辑、启停、删除、重置密码和个人改密
 都会在数据库事务提交后更新对应快照；密码重置/修改先刷新 Redis 再吊销旧会话。
 缓存 value 包含明文密码，只允许存放在内部 Redis，禁止通过接口、日志或导出暴露。
+
+#### 高并发下的同步与热点查询
+
+- 名单和后台账号两份登录快照均**不设置过期时间**。全量同步写固定 shadow Hash，
+  增量写通过 Lua 同时维护 active/shadow，结束后原子 `RENAME`；同步期间旧 active 继续服务。
+- 删除写入 tombstone，shadow 全量写使用 `HSETNX` 语义，避免同步扫描覆盖并发新增/改密，
+  也避免已删除账号在切换后复活。
+- 后台角色权限、机构目录、账号学校范围和可查看问卷列表均使用“版本号 + Redis 缓存”，
+  版本由角色/菜单/机构/名单写操作主动递增，不依赖定时任务。
+- 学校首页汇总由 `ScopedSummaryCache` 一次构建全部学校快照，7000 个学校账号只读各自 Hash field；
+  名单版本或答卷版本变化时原子重建，答卷版本按 1 分钟防抖；汇总快照仅保留 10 分钟兜底 TTL，
+  防止 Redis 版本更新丢失后长期陈旧。
+- exam 热点查询增加实例内并发闸门：首页默认 48、答卷查询默认 96，等待 3 秒仍无令牌返回 503。
+  在最多 5 个实例时，首页最多 240、答卷查询最多 480 个在库查询并发。
+- 生产 RDS 为 8 核 16 GB、默认连接数 8000；Redis 为 4 分片读写分离、总连接上限 48 万。
+  Hikari 已按 5 实例规模收敛为 auth 80/实例、exam 100/实例，避免连接池无界放大。
 
 ### 前端端到端（Edge CDP，零第三方依赖）
 

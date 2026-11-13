@@ -9,6 +9,8 @@ import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.exam.api.vo.*;
 import com.guizhou.survey.exam.mapper.AnswerReportMapper;
 import com.guizhou.survey.exam.mapper.model.ScopedUserAnswerStat;
+import com.guizhou.survey.exam.support.QueryConcurrencyGuard;
+import com.guizhou.survey.exam.support.ScopedSummaryCache;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
@@ -25,6 +27,8 @@ import java.util.*;
 public class ScopedReportController {
     private final AuthOrgClient auth;
     private final AnswerReportMapper mapper;
+    private final ScopedSummaryCache summaryCache;
+    private final QueryConcurrencyGuard queryGuard;
 
     @GetMapping("/inner/answers/scoped-summary")
     @RequirePermission(PermissionCodes.REPORT_VIEW)
@@ -50,9 +54,27 @@ public class ScopedReportController {
         Map<String, Integer> trend = new TreeMap<>();
         DateTimeFormatter trendFormatter = DateTimeFormatter.ofPattern(
                 "day".equals(bucket) ? "yyyy-MM-dd" : "yyyy-MM-dd HH:00");
+        if (start == null && end == null) {
+            List<SchoolScopeVO> scopes = auth.scopes().orThrow();
+            List<ScopedSummaryCache.SchoolSnapshot> cached = new ArrayList<>(scopes.size());
+            boolean complete = true;
+            for (SchoolScopeVO scope : scopes) {
+                ScopedSummaryCache.SchoolSnapshot snapshot = summaryCache.get(questionnaireId, scope);
+                if (snapshot == null) {
+                    complete = false;
+                    break;
+                }
+                cached.add(snapshot);
+            }
+            if (complete) {
+                return Result.ok(fromSnapshots(scopes, cached, bucket));
+            }
+        }
+
         List<SchoolScopeVO> schools = auth.schools(questionnaireId).orThrow();
         List<ScopedUserAnswerStat> allStats = schools.isEmpty()
-                ? List.of() : mapper.selectScopedUserStats(questionnaireId, schools);
+                ? List.of() : queryGuard.dashboard(
+                        () -> mapper.selectScopedUserStats(questionnaireId, schools));
         Map<SchoolKey, List<ScopedUserAnswerStat>> statsBySchool = allStats.stream()
                 .collect(java.util.stream.Collectors.groupingBy(stat -> new SchoolKey(
                         stat.getCity(), stat.getCounty(), stat.getSchool())));
@@ -87,6 +109,51 @@ public class ScopedReportController {
         List<AnswerTrendVO> points = trend.entrySet().stream()
                 .map(item -> new AnswerTrendVO(item.getKey(), item.getValue())).toList();
         return Result.ok(new ScopedSummaryVO(total, submitted, repeat, first, last, rows, points));
+    }
+
+    private ScopedSummaryVO fromSnapshots(List<SchoolScopeVO> scopes,
+                                          List<ScopedSummaryCache.SchoolSnapshot> snapshots,
+                                          String bucket) {
+        Map<String, Long> orgIds = new HashMap<>();
+        for (SchoolScopeVO scope : scopes) {
+            orgIds.put(scopeKey(scope.getCity(), scope.getCounty(), scope.getSchool()), scope.getOrgId());
+        }
+        long total = 0L;
+        long submitted = 0L;
+        long repeat = 0L;
+        LocalDateTime first = null;
+        LocalDateTime last = null;
+        List<ScopedSummaryVO.SchoolProgress> rows = new ArrayList<>();
+        Map<String, Integer> trend = new TreeMap<>();
+        for (ScopedSummaryCache.SchoolSnapshot snapshot : snapshots) {
+            total += snapshot.getTotal();
+            submitted += snapshot.getSubmitted();
+            repeat += snapshot.getRepeat();
+            if (snapshot.getFirstSubmitTime() != null
+                    && (first == null || snapshot.getFirstSubmitTime().isBefore(first))) {
+                first = snapshot.getFirstSubmitTime();
+            }
+            if (snapshot.getLastSubmitTime() != null
+                    && (last == null || snapshot.getLastSubmitTime().isAfter(last))) {
+                last = snapshot.getLastSubmitTime();
+            }
+            Map<String, Integer> source = "day".equals(bucket)
+                    ? snapshot.getDayTrend() : snapshot.getHourTrend();
+            if (source != null) {
+                source.forEach((key, count) -> trend.merge(key, count, Integer::sum));
+            }
+            rows.add(new ScopedSummaryVO.SchoolProgress(
+                    orgIds.get(scopeKey(snapshot.getCity(), snapshot.getCounty(), snapshot.getSchool())),
+                    snapshot.getCity(), snapshot.getCounty(), snapshot.getSchool(),
+                    snapshot.getTotal(), snapshot.getSubmitted()));
+        }
+        List<AnswerTrendVO> points = trend.entrySet().stream()
+                .map(item -> new AnswerTrendVO(item.getKey(), item.getValue())).toList();
+        return new ScopedSummaryVO(total, submitted, repeat, first, last, rows, points);
+    }
+
+    private String scopeKey(String city, String county, String school) {
+        return String.valueOf(city) + '\u0000' + String.valueOf(county) + '\u0000' + String.valueOf(school);
     }
 
     private record SchoolKey(String city, String county, String school) {

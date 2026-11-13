@@ -6,6 +6,7 @@ import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
+import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
 import com.guizhou.survey.question.api.dto.QuestionnaireCreateRequestDTO;
 import com.guizhou.survey.question.api.dto.QuestionnaireUpdateRequestDTO;
 import com.guizhou.survey.question.api.vo.QuestionnaireVO;
@@ -16,6 +17,7 @@ import com.guizhou.survey.question.mapper.QuestionnaireMapper;
 import com.guizhou.survey.question.component.QuestionRuleMaintenance;
 import com.guizhou.survey.question.component.QuestionnaireLifecycle;
 import com.guizhou.survey.question.service.impl.QuestionnaireServiceImpl;
+import com.guizhou.survey.question.support.QuestionnaireNameCache;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +53,7 @@ class QuestionnaireServiceImplTest {
     @Mock private QuestionMapper questionMapper;
     @Mock private QuestionRuleMaintenance maintenance;
     @Mock private QuestionnaireLifecycle lifecycle;
+    @Mock private QuestionnaireNameCache nameCache;
     private QuestionnaireServiceImpl service;
 
     @BeforeAll
@@ -60,7 +63,7 @@ class QuestionnaireServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new QuestionnaireServiceImpl(mapper, questionMapper, maintenance, lifecycle);
+        service = new QuestionnaireServiceImpl(mapper, questionMapper, maintenance, lifecycle, nameCache);
     }
 
     @AfterEach
@@ -75,11 +78,16 @@ class QuestionnaireServiceImplTest {
         row.setName("草稿");
         row.setStatus(0);
         row.setSortNo(10);
-        when(mapper.selectList(any())).thenReturn(List.of(row));
+        QuestionnaireBriefDTO dto = new QuestionnaireBriefDTO();
+        dto.setId(1);
+        dto.setName("草稿");
+        dto.setStatus(0);
+        when(nameCache.names(List.of(1, 999))).thenReturn(List.of(dto));
         var result = service.names(Arrays.asList(1, null, 1, 999));
         assertEquals(1, result.size());
         assertEquals(0, result.getFirst().getStatus());
-        verify(mapper).selectList(any());
+        verify(nameCache).names(List.of(1, 999));
+        verifyNoInteractions(mapper);
     }
 
     @Test
@@ -87,14 +95,16 @@ class QuestionnaireServiceImplTest {
         assertEquals(List.of(), service.names(null));
         assertEquals(List.of(), service.names(List.of()));
         assertEquals(List.of(), service.names(Arrays.asList(null, null)));
-        verifyNoInteractions(mapper);
+        verifyNoInteractions(mapper, nameCache);
     }
 
     @Test
-    void splitsBatchAtOneThousandIds() {
-        when(mapper.selectList(any())).thenReturn(List.of());
-        service.names(IntStream.rangeClosed(1, 1001).boxed().toList());
-        verify(mapper, times(2)).selectList(any());
+    void delegatesLargeIdSetsToSharedNameCacheOnce() {
+        List<Integer> ids = IntStream.rangeClosed(1, 1001).boxed().toList();
+        when(nameCache.names(ids)).thenReturn(List.of());
+        service.names(ids);
+        verify(nameCache).names(ids);
+        verifyNoInteractions(mapper);
     }
 
     @Test

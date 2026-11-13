@@ -21,6 +21,7 @@ import com.guizhou.survey.exam.support.AnswerDataScopeService;
 import com.guizhou.survey.exam.support.AnswerExportRowRenderer;
 import com.guizhou.survey.exam.support.AnswerXlsxRenderer;
 import com.guizhou.survey.exam.support.ProfileAnswerCountService;
+import com.guizhou.survey.exam.support.ScopedSummaryCache;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -52,6 +53,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -79,7 +81,7 @@ class AdminAnswerExportServiceImplTest {
                 unsubmittedAnswerMapper,
                 new AdminAnswerQuerySupport(
                         answerMapper, unsubmittedAnswerMapper, authUserClient, questionClient,
-                        answerDataScopeService,
+                        answerDataScopeService, mock(ScopedSummaryCache.class),
                         new SyncTaskExecutor()),
                 profileAnswerCountService, questionClient,
                 new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer(),

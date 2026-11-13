@@ -30,8 +30,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 
@@ -81,6 +83,8 @@ class AdminAuthServiceImplTest {
         service = new AdminAuthServiceImpl(sysUserMapper, passwordVerifier, jwtUtils, redis,
                 new ObjectMapper(), orgScopeService, rbacService, sessionRevoker,
                 new InitialPasswordPolicy(), adminLoginSnapshotCache, afterCommitExecutor);
+        ReflectionTestUtils.setField(service, "adminLoginAuditExecutor",
+                (TaskExecutor) Runnable::run);
         org.mockito.Mockito.lenient().when(redis.opsForValue()).thenReturn(valueOperations);
         org.mockito.Mockito.lenient().when(jwtUtils.generate(any(), any(), any())).thenReturn("token");
         org.mockito.Mockito.lenient().when(jwtUtils.getExpireMillis()).thenReturn(60_000L);

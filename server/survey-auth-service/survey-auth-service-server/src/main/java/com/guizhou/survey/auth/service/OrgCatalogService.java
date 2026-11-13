@@ -10,11 +10,13 @@ import com.guizhou.survey.auth.mapper.SysOrgMapper;
 import com.guizhou.survey.auth.mapper.SysRoleOrgMapper;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.mapper.model.ExamineeOrgRow;
+import com.guizhou.survey.auth.support.AfterCommitExecutor;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,11 +42,16 @@ public class OrgCatalogService {
     private static final String PROVINCE_NAME = "贵州省";
     private static final String PROVINCE_CODE = "province:guizhou";
     private static final int ORG_INSERT_BATCH_SIZE = 1000;
+    private static final String CACHE_VERSION_KEY = "survey:auth:org-catalog:version";
 
     private final SysOrgMapper orgMapper;
     private final SysUserMapper userMapper;
     private final SysRoleOrgMapper roleOrgMapper;
     private final ScopedUserMapper scopedUserMapper;
+    private final StringRedisTemplate redis;
+    private final AfterCommitExecutor afterCommitExecutor;
+    private final Object cacheLock = new Object();
+    private volatile OrgSnapshot cachedSnapshot;
 
     /**
      * 只读取已同步的机构目录，不再实时扫描 exam_user。
@@ -52,13 +59,62 @@ public class OrgCatalogService {
      * @return 按层级和排序号排列的机构
      */
     public List<SysOrg> listAll() {
-        return orgMapper.selectList(new LambdaQueryWrapper<SysOrg>()
-                .orderByAsc(SysOrg::getSortNo)
-                .orderByAsc(SysOrg::getId));
+        return snapshot().organizations();
+    }
+
+    /** 当前机构快照：列表 + 主键索引，避免每次学校范围计算都重复建 Map。 */
+    public OrgSnapshot snapshot() {
+        String version = readVersion();
+        OrgSnapshot current = cachedSnapshot;
+        if (current != null && current.version().equals(version)) {
+            return current;
+        }
+        synchronized (cacheLock) {
+            current = cachedSnapshot;
+            if (current != null && current.version().equals(version)) {
+                return current;
+            }
+            List<SysOrg> organizations = orgMapper.selectList(new LambdaQueryWrapper<SysOrg>()
+                    .orderByAsc(SysOrg::getSortNo)
+                    .orderByAsc(SysOrg::getId));
+            Map<Long, SysOrg> byId = organizations.stream().collect(
+                    java.util.stream.Collectors.toUnmodifiableMap(SysOrg::getId, org -> org));
+            Map<String, Integer> identities = new LinkedHashMap<>();
+            for (SysOrg org : organizations) {
+                if (!"school".equals(org.getType())) {
+                    continue;
+                }
+                String city = null;
+                String county = null;
+                SysOrg node = org;
+                Set<Long> seen = new HashSet<>();
+                while (node != null && seen.add(node.getId())) {
+                    if ("city".equals(node.getType())) {
+                        city = node.getName();
+                    } else if ("county".equals(node.getType())) {
+                        county = node.getName();
+                    }
+                    node = node.getParentId() == null ? null : byId.get(node.getParentId());
+                }
+                identities.merge(identity(city, county, org.getName()), 1, Integer::sum);
+            }
+            OrgSnapshot loaded = new OrgSnapshot(version, List.copyOf(organizations), byId,
+                    Map.copyOf(identities));
+            cachedSnapshot = loaded;
+            return loaded;
+        }
     }
 
     public SysOrg findById(Long id) {
-        return id == null ? null : orgMapper.selectById(id);
+        return id == null ? null : snapshot().byId().get(id);
+    }
+
+    public int schoolIdentityCount(String city, String county, String school) {
+        return snapshot().schoolIdentityCounts().getOrDefault(identity(city, county, school), 0);
+    }
+
+    private static String identity(String city, String county, String school) {
+        return String.valueOf(city) + '\u0000' + String.valueOf(county) + '\u0000' + String.valueOf(school);
     }
 
     /**
@@ -68,10 +124,7 @@ public class OrgCatalogService {
      * @return 对应机构
      */
     public SysOrg requireActive(Long id) {
-        List<SysOrg> organizations = listAll();
-        Map<Long, SysOrg> byId = organizations.stream()
-                .collect(java.util.stream.Collectors.toMap(SysOrg::getId, org -> org));
-        return requireActive(id, byId);
+        return requireActive(id, snapshot().byId());
     }
 
     /**
@@ -81,9 +134,7 @@ public class OrgCatalogService {
      * @return 按入参顺序返回的启用机构
      */
     public Map<Long, SysOrg> requireActiveAll(Collection<Long> ids) {
-        List<SysOrg> organizations = listAll();
-        Map<Long, SysOrg> byId = organizations.stream()
-                .collect(java.util.stream.Collectors.toMap(SysOrg::getId, org -> org));
+        Map<Long, SysOrg> byId = snapshot().byId();
         Map<Long, SysOrg> result = new LinkedHashMap<>();
         for (Long id : ids) {
             result.put(id, requireActive(id, byId));
@@ -277,5 +328,36 @@ public class OrgCatalogService {
 
     private int zeroIfNull(Integer value) {
         return value == null ? 0 : value;
+    }
+
+    /** 机构目录同步提交后换代；其他实例下一次读取即可发现，不使用定时任务。 */
+    private void invalidateCache() {
+        try {
+            redis.opsForValue().increment(CACHE_VERSION_KEY);
+            cachedSnapshot = null;
+        } catch (Exception e) {
+            // 同步已提交，版本更新失败最多让其他实例继续使用旧快照；下一次同步会再次换代
+            log.warn("机构目录缓存版本更新失败，其他实例可能暂时使用旧快照", e);
+        }
+    }
+
+    private String readVersion() {
+        try {
+            String version = redis.opsForValue().get(CACHE_VERSION_KEY);
+            if (version != null) {
+                return version;
+            }
+            Boolean created = redis.opsForValue().setIfAbsent(CACHE_VERSION_KEY, "0");
+            String current = Boolean.TRUE.equals(created) ? "0" : redis.opsForValue().get(CACHE_VERSION_KEY);
+            return current == null ? "0" : current;
+        } catch (Exception e) {
+            // Redis 不可用时继续使用本实例快照；没有快照则查库，登录仍可工作
+            OrgSnapshot current = cachedSnapshot;
+            return current == null ? "redis-unavailable" : current.version();
+        }
+    }
+
+    public record OrgSnapshot(String version, List<SysOrg> organizations, Map<Long, SysOrg> byId,
+                              Map<String, Integer> schoolIdentityCounts) {
     }
 }

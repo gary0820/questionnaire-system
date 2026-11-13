@@ -2,6 +2,7 @@ package com.guizhou.survey.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.dto.SysMenuSaveRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysRoleSaveRequestDTO;
 import com.guizhou.survey.auth.api.vo.AdminMenuVO;
@@ -17,6 +18,7 @@ import com.guizhou.survey.auth.mapper.SysRoleMenuMapper;
 import com.guizhou.survey.auth.mapper.SysRoleOrgMapper;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.entity.SysOrg;
+import com.guizhou.survey.auth.support.AfterCommitExecutor;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
@@ -24,8 +26,13 @@ import com.guizhou.survey.common.auth.DataScope;
 import com.guizhou.survey.common.auth.PermissionChecker;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.util.UuidUtils;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -42,10 +49,13 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /** 后台角色、菜单、按钮和数据范围授权。 */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RbacService {
     private static final int ENABLED = 1;
+    private static final String CACHE_VERSION_KEY = "survey:auth:rbac:version";
+    private static final String ROLE_CACHE_PREFIX = "survey:auth:rbac:role:";
     private static final Set<String> COMPONENTS = Set.of(
             "Home", "QuestionnaireManage", "QuestionManage", "RuleManage", "RoleManage",
             "RosterManage", "AnswerManage", "AnswerSpool", "SysUserManage",
@@ -58,9 +68,12 @@ public class RbacService {
     private final SysUserMapper userMapper;
     private final OrgCatalogService orgCatalog;
     private final SessionRevoker sessionRevoker;
+    private final StringRedisTemplate redis;
+    private final ObjectMapper objectMapper;
+    private final AfterCommitExecutor afterCommitExecutor;
 
     public SysRole requireEnabledRole(Long roleId) {
-        SysRole role = roleId == null ? null : roleMapper.selectById(roleId);
+        SysRole role = findRole(roleId);
         if (role == null || !Integer.valueOf(ENABLED).equals(role.getStatus())) {
             throw new BizException(ResultCode.FORBIDDEN, "该账号的角色不存在或已停用");
         }
@@ -71,7 +84,10 @@ public class RbacService {
     }
 
     public SysRole findRole(Long roleId) {
-        return roleId == null ? null : roleMapper.selectById(roleId);
+        if (roleId == null) {
+            return null;
+        }
+        return roleBundle(roleId).getRole();
     }
 
     /** 内部批量取角色，调用方已完成接口权限校验。 */
@@ -118,6 +134,7 @@ public class RbacService {
         } catch (DuplicateKeyException exception) {
             throw new BizException(ResultCode.BIZ_ERROR, "角色编码已存在");
         }
+        afterCommitExecutor.execute(this::invalidateRbacCache);
         return role.getId();
     }
 
@@ -144,6 +161,7 @@ public class RbacService {
             throw new BizException(ResultCode.BIZ_ERROR, "角色编码已存在");
         }
         revokeRoleUsers(id);
+        afterCommitExecutor.execute(this::invalidateRbacCache);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -160,6 +178,7 @@ public class RbacService {
         roleMenuMapper.delete(new LambdaQueryWrapper<SysRoleMenu>().eq(SysRoleMenu::getRoleId, id));
         roleOrgMapper.delete(new LambdaQueryWrapper<SysRoleOrg>().eq(SysRoleOrg::getRoleId, id));
         roleMapper.deleteById(id);
+        afterCommitExecutor.execute(this::invalidateRbacCache);
     }
 
     public List<Long> menuIds(Long roleId) {
@@ -209,6 +228,7 @@ public class RbacService {
             roleMenuMapper.insert(relation);
         }
         revokeRoleUsers(roleId);
+        afterCommitExecutor.execute(this::invalidateRbacCache);
     }
 
     public List<Long> orgIds(Long roleId) {
@@ -238,6 +258,7 @@ public class RbacService {
             roleOrgMapper.insert(relation);
         }
         revokeRoleUsers(roleId);
+        afterCommitExecutor.execute(this::invalidateRbacCache);
     }
 
     private List<Long> normalizeOrgIds(List<Long> ids) {
@@ -267,36 +288,88 @@ public class RbacService {
     }
 
     public List<AdminMenuVO> menuTreeForRole(SysRole role) {
-        List<SysMenu> menus;
-        if (Integer.valueOf(1).equals(role.getSuperAdmin())) {
-            menus = menuMapper.selectList(new LambdaQueryWrapper<SysMenu>()
-                    .eq(SysMenu::getStatus, ENABLED)
-                    .orderByAsc(SysMenu::getSortNo).orderByAsc(SysMenu::getId));
-        } else {
-            List<Long> ids = menuIds(role.getId());
-            if (ids.isEmpty()) {
-                return List.of();
-            }
-            menus = menuMapper.selectList(new LambdaQueryWrapper<SysMenu>()
-                    .in(SysMenu::getId, ids).eq(SysMenu::getStatus, ENABLED)
-                    .orderByAsc(SysMenu::getSortNo).orderByAsc(SysMenu::getId));
+        if (role == null || role.getId() == null) {
+            return List.of();
         }
-        return buildTree(menus);
+        return roleBundle(role.getId()).getMenus();
     }
 
     public List<String> permissions(SysRole role) {
+        if (role == null) {
+            return List.of();
+        }
         if (Integer.valueOf(1).equals(role.getSuperAdmin())) {
             return List.of(PermissionCodes.ALL);
         }
-        List<Long> ids = menuIds(role.getId());
-        if (ids.isEmpty()) {
-            return List.of();
+        return roleBundle(role.getId()).getPermissions();
+    }
+
+    private RoleBundle roleBundle(Long roleId) {
+        String version = cacheVersion();
+        String key = ROLE_CACHE_PREFIX + version + ":role:" + roleId;
+        try {
+            String json = redis.opsForValue().get(key);
+            if (json != null) {
+                return objectMapper.readValue(json, RoleBundle.class);
+            }
+        } catch (Exception e) {
+            log.warn("读取角色缓存失败，回源数据库 roleId={}", roleId, e);
         }
-        return menuMapper.selectList(new LambdaQueryWrapper<SysMenu>()
-                        .in(SysMenu::getId, ids).eq(SysMenu::getStatus, ENABLED)
-                        .isNotNull(SysMenu::getPermission))
-                .stream().map(SysMenu::getPermission).filter(StringUtils::hasText)
-                .distinct().sorted().toList();
+        RoleBundle loaded = loadRoleBundle(roleId);
+        try {
+            redis.opsForValue().set(key, objectMapper.writeValueAsString(loaded));
+        } catch (Exception e) {
+            log.warn("写入角色缓存失败 roleId={}", roleId, e);
+        }
+        return loaded;
+    }
+
+    private RoleBundle loadRoleBundle(Long roleId) {
+        SysRole role = roleMapper.selectById(roleId);
+        if (role == null) {
+            return new RoleBundle(null, List.of(), List.of());
+        }
+        if (Integer.valueOf(1).equals(role.getSuperAdmin())) {
+            List<SysMenu> all = menuMapper.selectList(new LambdaQueryWrapper<SysMenu>()
+                    .eq(SysMenu::getStatus, ENABLED)
+                    .orderByAsc(SysMenu::getSortNo).orderByAsc(SysMenu::getId));
+            return new RoleBundle(role, List.of(PermissionCodes.ALL), buildTree(all));
+        }
+        List<Long> ids = roleMenuMapper.selectList(new LambdaQueryWrapper<SysRoleMenu>()
+                .eq(SysRoleMenu::getRoleId, roleId).orderByAsc(SysRoleMenu::getMenuId))
+                .stream().map(SysRoleMenu::getMenuId).toList();
+        if (ids.isEmpty()) {
+            return new RoleBundle(role, List.of(), List.of());
+        }
+        List<SysMenu> menus = menuMapper.selectList(new LambdaQueryWrapper<SysMenu>()
+                .in(SysMenu::getId, ids).eq(SysMenu::getStatus, ENABLED)
+                .orderByAsc(SysMenu::getSortNo).orderByAsc(SysMenu::getId));
+        List<String> permissions = menus.stream().map(SysMenu::getPermission)
+                .filter(StringUtils::hasText).distinct().sorted().toList();
+        return new RoleBundle(role, permissions, buildTree(menus));
+    }
+
+    private String cacheVersion() {
+        try {
+            String version = redis.opsForValue().get(CACHE_VERSION_KEY);
+            if (version != null) {
+                return version;
+            }
+            Boolean created = redis.opsForValue().setIfAbsent(CACHE_VERSION_KEY, "0");
+            String current = created != null && created ? "0" : redis.opsForValue().get(CACHE_VERSION_KEY);
+            return current == null ? "0" : current;
+        } catch (Exception e) {
+            log.warn("读取 RBAC 缓存版本失败，使用进程内直读降级", e);
+            return "unavailable";
+        }
+    }
+
+    private void invalidateRbacCache() {
+        try {
+            redis.opsForValue().increment(CACHE_VERSION_KEY);
+        } catch (Exception e) {
+            log.warn("RBAC 缓存失效失败", e);
+        }
     }
 
     public List<AdminMenuVO> allMenuTree() {
@@ -319,6 +392,7 @@ public class RbacService {
             throw new BizException(ResultCode.BIZ_ERROR, "菜单标识冲突");
         }
         revokeSuperAdmins();
+        afterCommitExecutor.execute(this::invalidateRbacCache);
         return menu.getId();
     }
 
@@ -330,6 +404,7 @@ public class RbacService {
         menuMapper.updateById(menu);
         revokeMenuRoleUsers(id);
         revokeSuperAdmins();
+        afterCommitExecutor.execute(this::invalidateRbacCache);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -346,6 +421,7 @@ public class RbacService {
         menuMapper.deleteById(id);
         roleIds.forEach(this::revokeRoleUsers);
         revokeSuperAdmins();
+        afterCommitExecutor.execute(this::invalidateRbacCache);
     }
 
     private void applyMenu(SysMenu menu, SysMenuSaveRequestDTO dto, Long currentId) {
@@ -463,5 +539,14 @@ public class RbacService {
     private void revokeSuperAdmins() {
         roleMapper.selectList(new LambdaQueryWrapper<SysRole>().eq(SysRole::getSuperAdmin, 1))
                 .forEach(role -> revokeRoleUsers(role.getId()));
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class RoleBundle {
+        private SysRole role;
+        private List<String> permissions;
+        private List<AdminMenuVO> menus;
     }
 }

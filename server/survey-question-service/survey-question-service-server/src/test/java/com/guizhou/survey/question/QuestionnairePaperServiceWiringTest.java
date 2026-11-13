@@ -60,6 +60,8 @@ class QuestionnairePaperServiceWiringTest {
             context.registerBean(QuestionCacheProperties.class);
             context.registerBean(QuestionnaireSelectionCacheInvalidator.class,
                     () -> mock(QuestionnaireSelectionCacheInvalidator.class));
+            context.registerBean(org.springframework.data.redis.core.StringRedisTemplate.class,
+                    () -> mock(org.springframework.data.redis.core.StringRedisTemplate.class));
             context.registerBean(TestTransactionManager.class, () -> transactions);
             context.register(QuestionnaireLifecycle.class, QuestionnaireCacheListener.class,
                     QuestionnairePaperServiceImpl.class);

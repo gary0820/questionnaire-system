@@ -3,6 +3,7 @@ package com.guizhou.survey.auth.controller;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.mapper.ScopedUserMapper;
 import com.guizhou.survey.auth.service.OrgScopeService;
+import com.guizhou.survey.auth.support.ScopeQuestionnaireCache;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.DataScope;
@@ -28,6 +29,7 @@ class SysOrgControllerTest {
     private OrgScopeService scope;
     private ScopedUserMapper scopedUsers;
     private QuestionClient questions;
+    private ScopeQuestionnaireCache cache;
     private SysOrgController controller;
 
     @BeforeEach
@@ -35,7 +37,8 @@ class SysOrgControllerTest {
         scope = mock(OrgScopeService.class);
         scopedUsers = mock(ScopedUserMapper.class);
         questions = mock(QuestionClient.class);
-        controller = new SysOrgController(scope, scopedUsers, questions);
+        cache = mock(ScopeQuestionnaireCache.class);
+        controller = new SysOrgController(scope, scopedUsers, questions, cache);
     }
 
     @AfterEach
@@ -54,6 +57,7 @@ class SysOrgControllerTest {
                 .permissions(List.of(PermissionCodes.ANSWER_VIEW))
                 .build();
         UserContext.set(actor);
+        when(cache.get(actor)).thenReturn(null);
 
         SchoolScopeVO school = new SchoolScopeVO(100L, "甲市", "甲县", "甲学校", null);
         when(scope.schoolsForScope()).thenReturn(List.of(school));

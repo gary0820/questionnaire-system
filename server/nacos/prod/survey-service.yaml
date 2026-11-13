@@ -34,6 +34,13 @@ mybatis-plus:
       id-type: auto
 
 survey:
+  concurrency:
+    # 单个实例同时在库内执行的热点查询上限；5 个实例时首页最多 240、答卷查询最多 480 个在途请求，
+    # 超出后等待 3 秒返回“稍后重试”，避免把虚拟线程全部堆进数据库连接池。
+    dashboard-max-concurrent: 48
+    answer-max-concurrent: 96
+    wait-millis: 3000
+
   inner:
     # 内部调用凭据表：调用方名 → 凭据，四个业务服务共享这一份。
     # 调用方发请求带 X-Internal-Caller（自己的名字）+ X-Internal-Token（表里自己那条）；

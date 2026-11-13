@@ -25,6 +25,7 @@ import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AdminAnswerQuerySupport.UnsubmittedAssignment;
 import com.guizhou.survey.exam.support.ProfileAnswerCountService;
 import com.guizhou.survey.exam.support.LatestAnswerCountService;
+import com.guizhou.survey.exam.support.QueryConcurrencyGuard;
 import com.guizhou.survey.exam.util.MojibakeRepair;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
@@ -52,13 +53,17 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
     private final AdminAnswerQuerySupport querySupport;
     private final ProfileAnswerCountService profileAnswerCountService;
     private final LatestAnswerCountService latestAnswerCountService;
+    private final QueryConcurrencyGuard queryGuard;
     private final QuestionClient questionClient;
     private final ObjectMapper objectMapper;
 
     @Override
     public AnswerPageVO page(AnswerPageRequestDTO query) {
         requireAdmin("仅管理员可查询答题记录");
+        return queryGuard.answer(() -> pageInternal(query));
+    }
 
+    private AnswerPageVO pageInternal(AnswerPageRequestDTO query) {
         List<SchoolScopeVO> scopes = querySupport.scopeSchools();
         if (querySupport.hasProfileFilter(query) || scopes != null) {
             return pageByProfile(query, scopes);
@@ -175,7 +180,10 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
     @Override
     public UnsubmittedPageVO pageUnsubmitted(UnsubmittedPageRequestDTO query) {
         requireAdmin("仅管理员可查询未答卷人员");
+        return queryGuard.answer(() -> pageUnsubmittedInternal(query));
+    }
 
+    private UnsubmittedPageVO pageUnsubmittedInternal(UnsubmittedPageRequestDTO query) {
         AdminAnswerQuerySupport.UnsubmittedPageResult pageResult =
                 querySupport.unsubmittedPage(query);
         Long total = pageResult.total();
@@ -215,6 +223,10 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
     @Override
     public UnsubmittedCountVO countUnsubmitted(UnsubmittedPageRequestDTO query) {
         requireAdmin("仅管理员可查询未答卷人员");
+        return queryGuard.answer(() -> countUnsubmittedInternal(query));
+    }
+
+    private UnsubmittedCountVO countUnsubmittedInternal(UnsubmittedPageRequestDTO query) {
         AdminAnswerQuerySupport.UnsubmittedCountResult result =
                 querySupport.countUnsubmitted(query);
         List<UnsubmittedCountVO.QuestionnaireCount> counts = result.counts().stream()

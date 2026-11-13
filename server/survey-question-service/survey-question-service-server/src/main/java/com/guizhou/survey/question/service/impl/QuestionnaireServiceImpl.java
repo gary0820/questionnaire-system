@@ -18,11 +18,11 @@ import com.guizhou.survey.question.mapper.QuestionMapper;
 import com.guizhou.survey.question.mapper.QuestionnaireMapper;
 import com.guizhou.survey.question.service.QuestionnaireService;
 import com.guizhou.survey.question.support.QuestionPermissions;
+import com.guizhou.survey.question.support.QuestionnaireNameCache;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -30,11 +30,11 @@ import java.util.Objects;
 @Service
 @RequiredArgsConstructor
 public class QuestionnaireServiceImpl implements QuestionnaireService {
-    private static final int MAX_IN_SIZE = 1000;
     private final QuestionnaireMapper questionnaireMapper;
     private final QuestionMapper questionMapper;
     private final QuestionRuleMaintenance ruleMaintenance;
     private final QuestionnaireLifecycle lifecycle;
+    private final QuestionnaireNameCache nameCache;
 
     @Override
     public List<QuestionnaireVO> list() {
@@ -112,22 +112,6 @@ public class QuestionnaireServiceImpl implements QuestionnaireService {
             return List.of();
         }
         List<Integer> uniqueIds = ids.stream().filter(Objects::nonNull).distinct().sorted().toList();
-        List<QuestionnaireBriefDTO> result = new ArrayList<>(uniqueIds.size());
-        for (int offset = 0; offset < uniqueIds.size(); offset += MAX_IN_SIZE) {
-            List<Integer> batch = uniqueIds.subList(offset, Math.min(offset + MAX_IN_SIZE, uniqueIds.size()));
-            List<Questionnaire> rows = questionnaireMapper.selectList(new LambdaQueryWrapper<Questionnaire>()
-                    .select(Questionnaire::getId, Questionnaire::getName, Questionnaire::getStatus,
-                            Questionnaire::getSortNo)
-                    .in(Questionnaire::getId, batch).orderByAsc(Questionnaire::getId));
-            for (Questionnaire row : rows) {
-                QuestionnaireBriefDTO dto = new QuestionnaireBriefDTO();
-                dto.setId(row.getId());
-                dto.setName(row.getName());
-                dto.setStatus(row.getStatus());
-                dto.setSortNo(row.getSortNo());
-                result.add(dto);
-            }
-        }
-        return result;
+        return uniqueIds.isEmpty() ? List.of() : nameCache.names(uniqueIds);
     }
 }

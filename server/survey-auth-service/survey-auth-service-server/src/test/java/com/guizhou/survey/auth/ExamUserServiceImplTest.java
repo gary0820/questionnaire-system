@@ -32,6 +32,7 @@ import com.guizhou.survey.auth.support.RegionCountsCache;
 import java.util.Map;
 import java.util.Arrays;
 import java.util.HashMap;
+import com.guizhou.survey.auth.support.AuthHotDataVersion;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
 import com.guizhou.survey.auth.support.LoginSnapshotSyncManager;
 import com.guizhou.survey.auth.support.UserBriefCache;
@@ -109,6 +110,8 @@ class ExamUserServiceImplTest {
     private SessionRevoker sessionRevoker;
     @Mock
     private RegionCountCache regionCountCache;
+    @Mock
+    private AuthHotDataVersion hotDataVersion;
     @Mock
     private LoginSnapshotCache loginSnapshotCache;
     @Mock

@@ -8,6 +8,8 @@ import com.guizhou.survey.auth.entity.SysOrg;
 import com.guizhou.survey.auth.entity.SysUser;
 import com.guizhou.survey.auth.entity.SysRole;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
+import com.guizhou.survey.auth.support.AdminLoginSnapshotCache;
+import com.guizhou.survey.auth.support.ScopedSchoolCache;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.*;
@@ -25,6 +27,9 @@ public class OrgScopeService {
     private final com.guizhou.survey.auth.mapper.SysRoleMapper roleMapper;
     private final com.guizhou.survey.auth.mapper.SysRoleOrgMapper roleOrgMapper;
     private final OrgCatalogService orgCatalog;
+    private final RbacService rbacService;
+    private final AdminLoginSnapshotCache adminLoginSnapshotCache;
+    private final ScopedSchoolCache scopedSchoolCache;
 
     /** 核验机构及完整祖先链，阻止停用祖先或异常环扩大范围。 */
     public SysOrg requireActive(Long id) {
@@ -42,17 +47,33 @@ public class OrgScopeService {
     /** 原用户必须仍存在且角色、机构与可信会话一致。 */
     public void requireCurrent() {
         LoginUser actor = UserContext.require();
-        SysUser current = userMapper.selectById(actor.getUserId());
-        SysRole role = current == null ? null : roleMapper.selectById(current.getRoleId());
-        if (current == null || !Integer.valueOf(1).equals(current.getStatus())
+        AdminLoginSnapshotCache.Snapshot cached = adminLoginSnapshotCache.get(actor.getUsername());
+        Long roleId;
+        Long orgId;
+        Integer status;
+        if (cached != null) {
+            roleId = cached.getRoleId();
+            orgId = cached.getOrgId();
+            status = cached.getStatus();
+        } else {
+            SysUser current = userMapper.selectById(actor.getUserId());
+            if (current != null) {
+                adminLoginSnapshotCache.putIfAbsent(AdminLoginSnapshotCache.snapshotOf(current));
+            }
+            roleId = current == null ? null : current.getRoleId();
+            orgId = current == null ? null : current.getOrgId();
+            status = current == null ? null : current.getStatus();
+        }
+        SysRole role = rbacService.findRole(roleId);
+        if (!Integer.valueOf(1).equals(status)
                 || role == null || !Integer.valueOf(1).equals(role.getStatus())
-                || !Objects.equals(current.getRoleId(), actor.getRoleId())
-                || !Objects.equals(current.getOrgId(), actor.getOrgId())) {
+                || !Objects.equals(roleId, actor.getRoleId())
+                || !Objects.equals(orgId, actor.getOrgId())) {
             throw new BizException(ResultCode.FORBIDDEN, "账号归属或权限已改变，请重新登录");
         }
         DataScope dataScope = DataScope.fromCode(role.getDataScope());
         if (dataScope != DataScope.ALL) {
-            requireActive(current.getOrgId());
+            requireActive(orgId);
         }
         if (dataScope == DataScope.CUSTOM_ORG_SUBTREE) {
             List<Long> targets = roleOrgMapper.selectList(new LambdaQueryWrapper<com.guizhou.survey.auth.entity.SysRoleOrg>()
@@ -95,46 +116,84 @@ public class OrgScopeService {
     public List<SchoolScopeVO> schoolsForScope() {
         requireCurrent();
         LoginUser actor = UserContext.require();
-        SysRole actorRole = actor.getRoleId() == null ? null : roleMapper.selectById(actor.getRoleId());
+        List<SchoolScopeVO> cached = scopedSchoolCache.get(actor);
+        if (cached != null) {
+            return cached;
+        }
+        SysRole actorRole = rbacService.findRole(actor.getRoleId());
         if (actorRole == null) {
             throw new BizException(ResultCode.FORBIDDEN, "角色不存在，请重新登录");
         }
-        List<SysOrg> all = orgCatalog.listAll();
-        Map<Long, SysOrg> byId = new HashMap<>();
-        all.forEach(org -> byId.put(org.getId(), org));
+        DataScope scope = DataScope.fromCode(actorRole.getDataScope());
+        if (scope == DataScope.ORG_ONLY) {
+            SchoolScopeVO school = orgOnlySchool(actor);
+            List<SchoolScopeVO> result = List.of(school);
+            scopedSchoolCache.put(actor, result);
+            return result;
+        }
+
+        OrgCatalogService.OrgSnapshot snapshot = orgCatalog.snapshot();
+        Map<Long, SysOrg> byId = snapshot.byId();
         Set<Long> customRoots = customRoots(actorRole);
         List<SchoolScopeVO> selected = new ArrayList<>();
-        Map<List<String>, Integer> identities = new HashMap<>();
-        for (SysOrg school : all) {
-            if (!"school".equals(school.getType())) { continue; }
-            String city = null;
-            String county = null;
-            SysOrg parent = school;
-            Set<Long> seen = new HashSet<>();
-            boolean active = true;
-            while (parent != null && seen.add(parent.getId())) {
-                active &= Integer.valueOf(1).equals(parent.getStatus());
-                if ("city".equals(parent.getType())) { city = parent.getName(); }
-                if ("county".equals(parent.getType())) { county = parent.getName(); }
-                if (parent.getParentId() == null) {
-                    active &= "province".equals(parent.getType());
-                    break;
-                }
-                parent = byId.get(parent.getParentId());
+        for (SysOrg school : snapshot.organizations()) {
+            if (!"school".equals(school.getType())
+                    || !canAccessOrg(school, actor, actorRole, byId, customRoots)) {
+                continue;
             }
-            active &= parent != null && parent.getParentId() == null;
-            identities.merge(Arrays.asList(city, county, school.getName()), 1, Integer::sum);
-            if (canAccessOrg(school, actor, actorRole, byId, customRoots)) {
-                if (!active) { throw new BizException(ResultCode.FORBIDDEN, "授权学校归属异常或机构已停用"); }
-                selected.add(new SchoolScopeVO(school.getId(), city, county, school.getName(), null));
-            }
+            SchoolScopeVO resolved = resolveSchool(school, byId, snapshot);
+            selected.add(resolved);
         }
-        for (SchoolScopeVO school : selected) {
-            if (identities.get(Arrays.asList(school.getCity(), school.getCounty(), school.getSchool())) > 1) {
-                throw new BizException(ResultCode.FORBIDDEN, "存在同地区同名学校，需确认学校编码映射后才能查询");
-            }
+        List<SchoolScopeVO> result = List.copyOf(selected);
+        scopedSchoolCache.put(actor, result);
+        return result;
+    }
+
+    /** 学校管理员 ORG_ONLY 是 7000 账号登录的主路径，只走缓存快照上的 O(1) 查找。 */
+    private SchoolScopeVO orgOnlySchool(LoginUser actor) {
+        OrgCatalogService.OrgSnapshot snapshot = orgCatalog.snapshot();
+        SysOrg school = snapshot.byId().get(actor.getOrgId());
+        if (school == null || !"school".equals(school.getType())) {
+            throw new BizException(ResultCode.FORBIDDEN, "账号未绑定有效学校");
         }
-        return selected;
+        return resolveSchool(school, snapshot.byId(), snapshot);
+    }
+
+    private SchoolScopeVO resolveSchool(SysOrg school, Map<Long, SysOrg> byId,
+                                        OrgCatalogService.OrgSnapshot snapshot) {
+        String city = null;
+        String county = null;
+        SysOrg parent = school;
+        Set<Long> seen = new HashSet<>();
+        boolean active = true;
+        while (parent != null && seen.add(parent.getId())) {
+            active &= Integer.valueOf(1).equals(parent.getStatus());
+            if ("city".equals(parent.getType())) {
+                city = parent.getName();
+            }
+            if ("county".equals(parent.getType())) {
+                county = parent.getName();
+            }
+            if (parent.getParentId() == null) {
+                active &= "province".equals(parent.getType());
+                break;
+            }
+            parent = byId.get(parent.getParentId());
+        }
+        active &= parent != null && parent.getParentId() == null;
+        if (!active) {
+            throw new BizException(ResultCode.FORBIDDEN, "授权学校归属异常或机构已停用");
+        }
+        if (snapshot.schoolIdentityCounts().getOrDefault(
+                identity(city, county, school.getName()), 0) > 1) {
+            throw new BizException(ResultCode.FORBIDDEN,
+                    "存在同地区同名学校，需确认学校编码映射后才能查询");
+        }
+        return new SchoolScopeVO(school.getId(), city, county, school.getName(), null);
+    }
+
+    private String identity(String city, String county, String school) {
+        return String.valueOf(city) + '\u0000' + String.valueOf(county) + '\u0000' + String.valueOf(school);
     }
 
     /** 父链判断在树展示、学校过滤共用。 */
@@ -143,7 +202,7 @@ public class OrgScopeService {
         SysOrg node = org;
         while (node != null && visited.add(node.getId())) {
             if (node.getId().equals(ancestor)) { return true; }
-            node = byId.get(node.getParentId());
+            node = node.getParentId() == null ? null : byId.get(node.getParentId());
         }
         return false;
     }

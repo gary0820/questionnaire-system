@@ -25,6 +25,8 @@ import com.guizhou.survey.exam.support.AdminAnswerQuerySupport;
 import com.guizhou.survey.exam.support.AnswerDataScopeService;
 import com.guizhou.survey.exam.support.ProfileAnswerCountService;
 import com.guizhou.survey.exam.support.LatestAnswerCountService;
+import com.guizhou.survey.exam.support.QueryConcurrencyGuard;
+import com.guizhou.survey.exam.support.ScopedSummaryCache;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnaireBriefDTO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -65,9 +67,10 @@ class AdminAnswerServiceImplTest {
         service = new AdminAnswerServiceImpl(mapper,
                 new AdminAnswerQuerySupport(
                         mapper, unsubmittedMapper, auth, questionClient,
-                        answerDataScopeService,
+                        answerDataScopeService, mock(ScopedSummaryCache.class),
                         new SyncTaskExecutor()),
                 profileAnswerCountService, latestAnswerCountService,
+                new QueryConcurrencyGuard(1, 1, 1000),
                 questionClient, new ObjectMapper());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN)
                 .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());

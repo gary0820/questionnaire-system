@@ -70,9 +70,7 @@ public class AdminLoginSnapshotSyncManager {
             Long total = sysUserMapper.selectCount(null);
             task.setTotal(total == null ? 0L : total);
             taskStore.update(NAMESPACE, task);
-            if (!snapshotCache.clear()) {
-                throw new IllegalStateException("后台账号缓存清理失败");
-            }
+            snapshotCache.beginSync(taskId);
 
             long afterId = 0L;
             while (true) {
@@ -88,7 +86,7 @@ public class AdminLoginSnapshotSyncManager {
                 for (SysUser user : batch) {
                     snapshots.add(AdminLoginSnapshotCache.snapshotOf(user));
                 }
-                cached += snapshotCache.writeBatch(snapshots);
+                cached += snapshotCache.writeBatchToShadow(taskId, snapshots);
                 scanned += batch.size();
                 afterId = batch.getLast().getId();
 
@@ -102,7 +100,7 @@ public class AdminLoginSnapshotSyncManager {
                 }
             }
 
-            boolean complete = scanned == cached;
+            boolean complete = scanned == cached && snapshotCache.finishSync(taskId);
             task.setScanned(scanned);
             task.setCached(cached);
             task.setTrusted(complete);
@@ -119,6 +117,7 @@ public class AdminLoginSnapshotSyncManager {
             log.info("[后台登录快照同步] 任务结束 taskId={}，扫描 {} 行，写入 {} 条，完整={}",
                     taskId, scanned, cached, complete);
         } catch (Exception e) {
+            snapshotCache.abortSync(taskId);
             task.setScanned(scanned);
             task.setCached(cached);
             task.setTrusted(false);

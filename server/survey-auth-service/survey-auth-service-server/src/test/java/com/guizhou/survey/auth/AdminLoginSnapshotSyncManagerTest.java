@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -48,71 +49,49 @@ class AdminLoginSnapshotSyncManagerTest {
         when(taskStore.find("admin", "admin-task")).thenReturn(task);
         when(sysUserMapper.selectCount(isNull())).thenReturn(2L);
         when(sysUserMapper.selectList(any())).thenReturn(List.of(user(1L), user(2L)));
-        when(snapshotCache.writeBatch(any())).thenReturn(2);
-        when(snapshotCache.clear()).thenReturn(true);
+        when(snapshotCache.writeBatchToShadow(eq("admin-task"), any())).thenReturn(2);
+        when(snapshotCache.finishSync("admin-task")).thenReturn(true);
 
-        final Runnable[] background = new Runnable[1];
-        doAnswer(invocation -> {
-            background[0] = invocation.getArgument(0);
-            return null;
-        }).when(taskExecutor).execute(any(Runnable.class));
-
+        Runnable background = captureBackground();
         LoginSyncTaskVO submitted = manager.start();
 
         assertEquals(LoginSyncTaskStatus.PENDING, submitted.getStatus());
-        verify(snapshotCache, never()).clear();
-        background[0].run();
+        background.run();
 
+        verify(snapshotCache).beginSync("admin-task");
         assertEquals(LoginSyncTaskStatus.SUCCESS, task.getStatus());
         assertEquals(2L, task.getScanned());
         assertEquals(2L, task.getCached());
         assertEquals(100, task.getProgress());
         assertTrue(task.getTrusted());
-        verify(snapshotCache).clear();
         verify(taskStore).finish("admin", task);
     }
 
     @Test
-    void start_whenOldCacheCannotBeCleared_marksFailedWithoutWritingNewValues() {
-        LoginSyncTaskVO task = task("admin-task-clear-failed");
-        when(taskStore.begin("admin")).thenReturn(new LoginSnapshotSyncTaskStore.StartResult(task, true));
-        when(taskStore.find("admin", "admin-task-clear-failed")).thenReturn(task);
-        when(sysUserMapper.selectCount(isNull())).thenReturn(1L);
-        when(snapshotCache.clear()).thenReturn(false);
-        final Runnable[] background = new Runnable[1];
-        doAnswer(invocation -> {
-            background[0] = invocation.getArgument(0);
-            return null;
-        }).when(taskExecutor).execute(any(Runnable.class));
-
-        manager.start();
-        background[0].run();
-
-        assertEquals(LoginSyncTaskStatus.FAILED, task.getStatus());
-        assertFalse(task.getTrusted());
-        verify(snapshotCache, never()).writeBatch(any());
-    }
-
-    @Test
-    void start_whenCacheWriteIncomplete_marksFailedAndLoginStillFallsBack() {
+    void start_whenShadowWriteIncomplete_marksFailedWithoutSwapping() {
         LoginSyncTaskVO task = task("admin-task-failed");
         when(taskStore.begin("admin")).thenReturn(new LoginSnapshotSyncTaskStore.StartResult(task, true));
         when(taskStore.find("admin", "admin-task-failed")).thenReturn(task);
         when(sysUserMapper.selectCount(isNull())).thenReturn(2L);
         when(sysUserMapper.selectList(any())).thenReturn(List.of(user(1L), user(2L)));
-        when(snapshotCache.writeBatch(any())).thenReturn(1);
-        when(snapshotCache.clear()).thenReturn(true);
+        when(snapshotCache.writeBatchToShadow(eq("admin-task-failed"), any())).thenReturn(1);
+
+        Runnable background = captureBackground();
+        manager.start();
+        background.run();
+
+        assertEquals(LoginSyncTaskStatus.FAILED, task.getStatus());
+        assertFalse(task.getTrusted());
+        verify(snapshotCache, never()).finishSync("admin-task-failed");
+    }
+
+    private Runnable captureBackground() {
         final Runnable[] background = new Runnable[1];
         doAnswer(invocation -> {
             background[0] = invocation.getArgument(0);
             return null;
         }).when(taskExecutor).execute(any(Runnable.class));
-
-        manager.start();
-        background[0].run();
-
-        assertEquals(LoginSyncTaskStatus.FAILED, task.getStatus());
-        assertFalse(task.getTrusted());
+        return () -> background[0].run();
     }
 
     private LoginSyncTaskVO task(String taskId) {
@@ -131,6 +110,7 @@ class AdminLoginSnapshotSyncManagerTest {
         user.setId(id);
         user.setUsername("admin" + id);
         user.setPassword("password");
+        user.setRole("admin");
         user.setStatus(1);
         user.setRoleId(2L);
         user.setOrgId(3L);

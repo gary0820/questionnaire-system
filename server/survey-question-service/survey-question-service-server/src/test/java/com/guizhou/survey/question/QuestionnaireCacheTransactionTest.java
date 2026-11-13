@@ -37,6 +37,8 @@ class QuestionnaireCacheTransactionTest {
         context.registerBean(QuestionnairePaperService.class, () -> papers);
         context.registerBean(QuestionnaireSelectionCacheInvalidator.class,
                 () -> mock(QuestionnaireSelectionCacheInvalidator.class));
+        context.registerBean(org.springframework.data.redis.core.StringRedisTemplate.class,
+                () -> mock(org.springframework.data.redis.core.StringRedisTemplate.class));
         context.registerBean(QuestionnaireCacheListener.class);
         context.registerBean(org.springframework.transaction.event.TransactionalEventListenerFactory.class);
         context.refresh();

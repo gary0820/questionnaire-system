@@ -4,6 +4,9 @@ import com.guizhou.survey.auth.entity.*;
 import com.guizhou.survey.auth.mapper.*;
 import com.guizhou.survey.auth.service.OrgCatalogService;
 import com.guizhou.survey.auth.service.OrgScopeService;
+import com.guizhou.survey.auth.service.RbacService;
+import com.guizhou.survey.auth.support.AdminLoginSnapshotCache;
+import com.guizhou.survey.auth.support.ScopedSchoolCache;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.auth.*;
 import org.junit.jupiter.api.*;
@@ -17,6 +20,9 @@ class OrgScopeServiceTest {
     private SysRoleMapper roles;
     private SysRoleOrgMapper roleOrgs;
     private OrgCatalogService orgCatalog;
+    private RbacService rbacService;
+    private AdminLoginSnapshotCache adminLoginSnapshotCache;
+    private ScopedSchoolCache scopedSchoolCache;
     private OrgScopeService service;
     private List<SysOrg> rows;
 
@@ -25,18 +31,25 @@ class OrgScopeServiceTest {
         roles = mock(SysRoleMapper.class);
         roleOrgs = mock(SysRoleOrgMapper.class);
         orgCatalog = mock(OrgCatalogService.class);
-        service = new OrgScopeService(users, roles, roleOrgs, orgCatalog);
+        rbacService = mock(RbacService.class);
+        adminLoginSnapshotCache = mock(AdminLoginSnapshotCache.class);
+        scopedSchoolCache = mock(ScopedSchoolCache.class);
+        service = new OrgScopeService(users, roles, roleOrgs, orgCatalog, rbacService,
+                adminLoginSnapshotCache, scopedSchoolCache);
         rows = new ArrayList<>(List.of(org(1L, null, "province", "演示省"), org(2L, 1L, "city", "甲市"),
                 org(3L, 2L, "county", "甲县"), org(4L, 3L, "school", "学校A"),
                 org(5L, 1L, "city", "乙市"), org(6L, 5L, "county", "乙县"), org(7L, 6L, "school", "学校B")));
         when(orgCatalog.listAll()).thenAnswer(call -> rows);
+        when(orgCatalog.snapshot()).thenAnswer(call -> snapshot(rows));
         when(orgCatalog.requireActive(anyLong())).thenAnswer(call -> requireActive((Long) call.getArgument(0)));
+        when(scopedSchoolCache.get(any())).thenReturn(null);
         SysUser viewer = new SysUser();
         viewer.setId(10L); viewer.setRole("admin"); viewer.setRoleId(1L); viewer.setStatus(1); viewer.setOrgId(4L);
         when(users.selectById(10L)).thenReturn(viewer);
         SysRole role = new SysRole();
         role.setId(1L); role.setRoleKey("school_viewer"); role.setStatus(1); role.setDataScope(4); role.setSuperAdmin(0);
         when(roles.selectById(1L)).thenReturn(role);
+        when(rbacService.findRole(anyLong())).thenReturn(role);
         when(roleOrgs.selectList(any())).thenReturn(List.of());
         UserContext.set(LoginUser.builder().userId(10L).role(Roles.ADMIN).roleId(1L)
                 .dataScope(4).superAdmin(false).orgId(4L)
@@ -110,5 +123,23 @@ class OrgScopeServiceTest {
             node = rows.stream().filter(item -> item.getId().equals(parentId)).findFirst().orElse(null);
         }
         throw new BizException(com.guizhou.survey.common.api.ResultCode.FORBIDDEN, "机构归属不完整");
+    }
+
+    private OrgCatalogService.OrgSnapshot snapshot(List<SysOrg> organizations) {
+        Map<Long, SysOrg> byId = new HashMap<>();
+        Map<String, Integer> identities = new HashMap<>();
+        for (SysOrg org : organizations) {
+            byId.put(org.getId(), org);
+            if ("school".equals(org.getType())) {
+                SysOrg county = byId.get(org.getParentId());
+                SysOrg city = county == null ? null : byId.get(county.getParentId());
+                String key = String.valueOf(city == null ? null : city.getName()) + '\u0000'
+                        + String.valueOf(county == null ? null : county.getName()) + '\u0000'
+                        + org.getName();
+                identities.merge(key, 1, Integer::sum);
+            }
+        }
+        return new OrgCatalogService.OrgSnapshot("0", List.copyOf(organizations),
+                Map.copyOf(byId), Map.copyOf(identities));
     }
 }

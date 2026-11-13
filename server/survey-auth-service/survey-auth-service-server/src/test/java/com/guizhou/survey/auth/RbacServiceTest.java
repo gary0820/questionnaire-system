@@ -13,6 +13,7 @@ import com.guizhou.survey.auth.mapper.SysRoleOrgMapper;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.service.OrgCatalogService;
 import com.guizhou.survey.auth.service.RbacService;
+import com.guizhou.survey.auth.support.AfterCommitExecutor;
 import com.guizhou.survey.auth.support.SessionRevoker;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.PermissionCodes;
@@ -28,6 +29,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.Spy;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 
 import java.util.List;
 
@@ -45,6 +49,11 @@ class RbacServiceTest {
     @Mock private SysUserMapper userMapper;
     @Mock private OrgCatalogService orgCatalog;
     @Mock private SessionRevoker sessionRevoker;
+    @Mock private StringRedisTemplate redis;
+    @Mock private ValueOperations<String, String> values;
+    @Spy private com.fasterxml.jackson.databind.ObjectMapper objectMapper =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+    @Spy private AfterCommitExecutor afterCommitExecutor = new AfterCommitExecutor();
     @InjectMocks private RbacService service;
 
     @BeforeAll
@@ -56,6 +65,7 @@ class RbacServiceTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(redis.opsForValue()).thenReturn(values);
         UserContext.set(LoginUser.builder()
                 .role(Roles.ADMIN)
                 .permissions(List.of(PermissionCodes.ALL))

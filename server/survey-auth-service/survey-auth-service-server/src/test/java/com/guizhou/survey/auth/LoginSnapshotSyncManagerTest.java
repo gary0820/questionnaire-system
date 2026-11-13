@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -55,8 +56,8 @@ class LoginSnapshotSyncManagerTest {
         when(examUserMapper.selectCount(isNull())).thenReturn(2L);
         when(examRoleMapper.selectList(isNull())).thenReturn(List.of(role()));
         when(examUserMapper.selectList(any())).thenReturn(List.of(user(11L), user(22L)));
-        when(loginSnapshotCache.writeBatch(any())).thenReturn(2);
-        when(loginSnapshotCache.markComplete()).thenReturn(true);
+        when(loginSnapshotCache.writeBatchToShadow(eq("task-1"), any())).thenReturn(2);
+        when(loginSnapshotCache.finishSync("task-1", 2L)).thenReturn(true);
 
         final Runnable[] background = new Runnable[1];
         doAnswer(invocation -> {
@@ -67,7 +68,7 @@ class LoginSnapshotSyncManagerTest {
         LoginSyncTaskVO submitted = manager.start();
 
         assertEquals(LoginSyncTaskStatus.PENDING, submitted.getStatus());
-        verify(loginSnapshotCache, never()).writeBatch(any());
+        verify(loginSnapshotCache, never()).writeBatchToShadow(any(), any());
 
         background[0].run();
 
@@ -76,7 +77,7 @@ class LoginSnapshotSyncManagerTest {
         assertEquals(2L, task.getCached());
         assertEquals(100, task.getProgress());
         assertTrue(task.getTrusted());
-        verify(loginSnapshotCache).clear();
+        verify(loginSnapshotCache).beginSync("task-1");
         verify(taskStore).finish("exam", task);
     }
 

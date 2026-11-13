@@ -83,6 +83,32 @@
     GROUP BY u.city, u.county, u.school_name, a.user_id
   </select>
 
+  <select id="selectAllEligibleUserStats" resultMap="scopedUserAnswerStatMap">
+    SELECT
+      u.city,
+      u.county,
+      u.school_name,
+      u.id AS user_id,
+      a.submit_count,
+      a.first_submit_time,
+      a.last_submit_time
+    FROM survey_auth.exam_user AS u FORCE INDEX(idx_user_role_status_org_id)
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
+    LEFT JOIN (
+      SELECT
+        user_id,
+        COUNT(*) AS submit_count,
+        MIN(create_time) AS first_submit_time,
+        MAX(create_time) AS last_submit_time
+      FROM answer FORCE INDEX(idx_questionnaire_user_time)
+      WHERE questionnaire_id = #{questionnaireId}
+      GROUP BY user_id
+    ) AS a ON a.user_id = u.id
+    WHERE u.status = 1
+  </select>
+
   <select id="selectParticipants" resultMap="participantAggregateMap">
     SELECT
       COALESCE(SUM(t.submit_count), 0) AS submitted_rows,

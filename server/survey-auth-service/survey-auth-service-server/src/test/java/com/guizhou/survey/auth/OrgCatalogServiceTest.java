@@ -10,11 +10,14 @@ import com.guizhou.survey.auth.mapper.SysRoleOrgMapper;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.mapper.model.ExamineeOrgRow;
 import com.guizhou.survey.auth.service.OrgCatalogService;
+import com.guizhou.survey.auth.support.AfterCommitExecutor;
 import com.guizhou.survey.common.api.BizException;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 
 import java.util.List;
 
@@ -45,7 +48,7 @@ class OrgCatalogServiceTest {
                 organization(1L, null, "province", "贵州省"),
                 organization(2L, 1L, "city", "贵阳市"));
         when(orgMapper.selectList(any())).thenReturn(persisted);
-        OrgCatalogService service = new OrgCatalogService(
+        OrgCatalogService service = service(
                 orgMapper, adminMapper, roleOrgMapper, userMapper);
 
         assertThat(service.listAll()).containsExactlyElementsOf(persisted);
@@ -64,7 +67,7 @@ class OrgCatalogServiceTest {
                 row("贵阳市", "南明区", "学校B")));
         when(adminMapper.selectList(any())).thenReturn(List.of());
         when(roleOrgMapper.selectList(null)).thenReturn(List.of());
-        OrgCatalogService service = new OrgCatalogService(
+        OrgCatalogService service = service(
                 orgMapper, adminMapper, roleOrgMapper, userMapper);
 
         var result = service.syncFromExaminees();
@@ -93,13 +96,24 @@ class OrgCatalogServiceTest {
         account.setId(10L);
         account.setOrgId(999L);
         when(adminMapper.selectList(any())).thenReturn(List.of(account));
-        OrgCatalogService service = new OrgCatalogService(
+        OrgCatalogService service = service(
                 orgMapper, adminMapper, roleOrgMapper, userMapper);
 
         assertThatThrownBy(service::syncFromExaminees)
                 .isInstanceOf(BizException.class)
                 .hasMessageContaining("后台账号");
         verify(orgMapper, never()).delete(any());
+    }
+
+    @SuppressWarnings("unchecked")
+    private OrgCatalogService service(SysOrgMapper orgMapper, SysUserMapper adminMapper,
+                                      SysRoleOrgMapper roleOrgMapper, ScopedUserMapper userMapper) {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> values = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(values);
+        when(values.get(any())).thenReturn("0");
+        return new OrgCatalogService(orgMapper, adminMapper, roleOrgMapper, userMapper,
+                redis, new AfterCommitExecutor());
     }
 
     private ExamineeOrgRow row(String city, String county, String school) {

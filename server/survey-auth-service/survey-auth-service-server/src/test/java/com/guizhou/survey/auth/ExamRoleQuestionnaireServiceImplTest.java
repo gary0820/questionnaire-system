@@ -7,6 +7,8 @@ import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
+import com.guizhou.survey.auth.support.AfterCommitExecutor;
+import com.guizhou.survey.auth.support.AuthHotDataVersion;
 import com.guizhou.survey.auth.support.RegionCountCache;
 import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
 import com.guizhou.survey.auth.service.impl.ExamRoleQuestionnaireServiceImpl;
@@ -51,6 +53,10 @@ class ExamRoleQuestionnaireServiceImplTest {
     private RegionCountCache regionCountCache;
     @Mock
     private ExamQuestionnaireSelectionCache questionnaireSelectionCache;
+    @Mock
+    private AuthHotDataVersion hotDataVersion;
+    @Mock
+    private AfterCommitExecutor afterCommitExecutor;
 
     @InjectMocks
     private ExamRoleQuestionnaireServiceImpl service;

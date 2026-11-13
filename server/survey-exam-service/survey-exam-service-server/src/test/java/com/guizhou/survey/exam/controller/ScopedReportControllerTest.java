@@ -10,6 +10,8 @@ import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.vo.ScopedSummaryVO;
 import com.guizhou.survey.exam.mapper.AnswerReportMapper;
 import com.guizhou.survey.exam.mapper.model.ScopedUserAnswerStat;
+import com.guizhou.survey.exam.support.QueryConcurrencyGuard;
+import com.guizhou.survey.exam.support.ScopedSummaryCache;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +19,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
@@ -36,9 +39,13 @@ class ScopedReportControllerTest {
     void summaryAggregatesSchoolUsersWithoutRepeatedIdRpc() {
         AuthOrgClient auth = mock(AuthOrgClient.class);
         AnswerReportMapper mapper = mock(AnswerReportMapper.class);
-        ScopedReportController controller = new ScopedReportController(auth, mapper);
+        ScopedSummaryCache summaryCache = mock(ScopedSummaryCache.class);
+        ScopedReportController controller = new ScopedReportController(
+                auth, mapper, summaryCache, new QueryConcurrencyGuard(1, 1, 1000));
         SchoolScopeVO school = new SchoolScopeVO(
                 100L, "六盘水市", "钟山区", "第80中学", 2L);
+        when(auth.scopes()).thenReturn(Result.ok(List.of(school)));
+        when(summaryCache.get(9, school)).thenReturn(null);
         when(auth.schools(9)).thenReturn(Result.ok(List.of(school)));
         when(mapper.selectScopedUserStats(9, List.of(school))).thenReturn(List.of(
                 stat(school, 1, "2026-11-12T10:10:00", "2026-11-12T10:40:00"),
@@ -59,6 +66,37 @@ class ScopedReportControllerTest {
         assertEquals(1, summary.getTrend().get(0).getCount());
         assertEquals(1, summary.getTrend().get(1).getCount());
         verify(auth, never()).userIds(anyInt(), anyLong(), anyLong());
+    }
+
+    @Test
+    void summaryUsesSharedSchoolSnapshotForDefaultDashboard() {
+        AuthOrgClient auth = mock(AuthOrgClient.class);
+        AnswerReportMapper mapper = mock(AnswerReportMapper.class);
+        ScopedSummaryCache summaryCache = mock(ScopedSummaryCache.class);
+        ScopedReportController controller = new ScopedReportController(
+                auth, mapper, summaryCache, new QueryConcurrencyGuard(1, 1, 1000));
+        SchoolScopeVO school = new SchoolScopeVO(
+                100L, "六盘水市", "钟山区", "第80中学", 10L);
+        ScopedSummaryCache.SchoolSnapshot snapshot = new ScopedSummaryCache.SchoolSnapshot(
+                school.getCity(), school.getCounty(), school.getSchool(),
+                10, 7, 1, LocalDateTime.parse("2026-11-12T10:10:00"),
+                LocalDateTime.parse("2026-11-12T11:20:00"),
+                java.util.Map.of("2026-11-12 11:00", 7), java.util.Map.of("2026-11-12", 7));
+        when(auth.scopes()).thenReturn(Result.ok(List.of(school)));
+        when(summaryCache.get(9, school)).thenReturn(snapshot);
+        UserContext.set(LoginUser.builder()
+                .role(Roles.ADMIN)
+                .permissions(List.of(PermissionCodes.REPORT_VIEW))
+                .build());
+
+        ScopedSummaryVO summary = controller.summary(9, null, null, "hour").getData();
+
+        assertEquals(10L, summary.getTotal());
+        assertEquals(7L, summary.getSubmitted());
+        assertEquals(1L, summary.getRepeat());
+        assertEquals(100L, summary.getSchools().getFirst().getOrgId());
+        assertEquals("2026-11-12 11:00", summary.getTrend().getFirst().getBucket());
+        verify(mapper, never()).selectScopedUserStats(anyInt(), any());
     }
 
     private ScopedUserAnswerStat stat(SchoolScopeVO school,

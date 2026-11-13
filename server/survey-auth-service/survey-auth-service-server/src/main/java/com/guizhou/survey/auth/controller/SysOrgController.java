@@ -3,6 +3,7 @@ package com.guizhou.survey.auth.controller;
 import com.guizhou.survey.auth.api.vo.SysOrgVO;
 import com.guizhou.survey.auth.api.vo.OrgSyncResultVO;
 import com.guizhou.survey.auth.service.OrgScopeService;
+import com.guizhou.survey.auth.support.ScopeQuestionnaireCache;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
@@ -18,6 +19,7 @@ public class SysOrgController {
     private final OrgScopeService scope;
     private final com.guizhou.survey.auth.mapper.ScopedUserMapper scopedUsers;
     private final com.guizhou.survey.question.api.client.QuestionClient questions;
+    private final ScopeQuestionnaireCache scopeQuestionnaireCache;
     @GetMapping("/api/org/tree")
     public Result<List<SysOrgVO>> tree() {
         PermissionChecker.requireAny(PermissionCodes.ORG_VIEW, PermissionCodes.ROLE_VIEW,
@@ -35,8 +37,12 @@ public class SysOrgController {
     @GetMapping("/api/org/questionnaires")
     public Result<List<com.guizhou.survey.auth.api.vo.ScopeQuestionnaireVO>> questionnaires() {
         PermissionChecker.requireAny(PermissionCodes.REPORT_VIEW, PermissionCodes.ANSWER_VIEW);
-        java.util.Set<Integer> ids = new java.util.TreeSet<>();
         var actor = com.guizhou.survey.common.auth.UserContext.require();
+        var cached = scopeQuestionnaireCache.get(actor);
+        if (cached != null) {
+            return Result.ok(cached);
+        }
+        java.util.Set<Integer> ids = new java.util.TreeSet<>();
         if (Boolean.TRUE.equals(actor.getSuperAdmin())
                 || com.guizhou.survey.common.auth.DataScope.fromCode(actor.getDataScope())
                 == com.guizhou.survey.common.auth.DataScope.ALL) {
@@ -46,8 +52,11 @@ public class SysOrgController {
                 ids.addAll(scopedUsers.questionnaireIds(school));
             }
         }
-        if (ids.isEmpty()) { return Result.ok(List.of()); }
-        return Result.ok(questions.names(List.copyOf(ids)).orThrow().stream()
+        if (ids.isEmpty()) {
+            scopeQuestionnaireCache.put(actor, List.of());
+            return Result.ok(List.of());
+        }
+        var result = questions.names(List.copyOf(ids)).orThrow().stream()
                 .filter(item -> Integer.valueOf(1).equals(item.getStatus()))
                 .map(item -> new com.guizhou.survey.auth.api.vo.ScopeQuestionnaireVO(
                         item.getId(), item.getName(), item.getStatus(), item.getSortNo()))
@@ -55,6 +64,8 @@ public class SysOrgController {
                         com.guizhou.survey.auth.api.vo.ScopeQuestionnaireVO::getSortNo,
                         java.util.Comparator.nullsLast(Integer::compareTo))
                         .thenComparing(com.guizhou.survey.auth.api.vo.ScopeQuestionnaireVO::getId))
-                .toList());
+                .toList();
+        scopeQuestionnaireCache.put(actor, result);
+        return Result.ok(result);
     }
 }

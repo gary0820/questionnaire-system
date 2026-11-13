@@ -17,12 +17,20 @@ public final class RedisKeys {
         return TOKEN_PREFIX + token;
     }
 
-    /** 后台账号登录快照：Hash，field = username，value = 登录所需账号字段（含明文密码）。 */
-    public static final String ADMIN_LOGIN_SNAPSHOT = "survey:auth:admin-login-snapshot";
-
     /** 后台权限版本，不与答卷者同号ID混用。 */
     public static String adminVersion(Long userId) {
         return "survey:admin:version:" + userId;
+    }
+
+    /** 问卷目录版本：question 发布、改名、状态变化时 INCR。 */
+    public static final String QUESTIONNAIRE_CATALOG_VERSION = "survey:question:catalog-version";
+
+    /** 学校维度首页汇总的全局名单版本：auth 的名单/角色映射变更时 INCR。 */
+    public static final String SCOPED_SUMMARY_GLOBAL_VERSION = "survey:exam:scoped-summary:global-version";
+
+    /** 单问卷答卷版本：MQ 答卷落库后 INCR，用于替换无过期时间的汇总快照。 */
+    public static String scopedSummaryAnswerVersion(Integer questionnaireId) {
+        return "survey:exam:scoped-summary:answer-version:" + questionnaireId;
     }
 
     /** 答卷角色可答已发布问卷列表：auth 回填，auth/question 两侧共同失效。 */

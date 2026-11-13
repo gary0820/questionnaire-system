@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.exam.config.RabbitMqConfig;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
+import com.guizhou.survey.exam.support.ScopedSummaryCache;
 import com.rabbitmq.client.Channel;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -33,8 +34,9 @@ class AnswerSubmitConsumerTest {
     private final AnswerMapper answerMapper = mock(AnswerMapper.class);
     private final RabbitTemplate rabbitTemplate = mock(RabbitTemplate.class);
     private final Channel channel = mock(Channel.class);
+    private final ScopedSummaryCache scopedSummaryCache = mock(ScopedSummaryCache.class);
     private final AnswerSubmitConsumer consumer =
-            new AnswerSubmitConsumer(answerMapper, rabbitTemplate, new ObjectMapper());
+            new AnswerSubmitConsumer(answerMapper, rabbitTemplate, new ObjectMapper(), scopedSummaryCache);
 
     @Test
     void repeatedMessageUsesSameDeterministicPrimaryKeyAndDuplicateIsAcked() throws Exception {

@@ -38,6 +38,7 @@ public class AdminAnswerQuerySupport {
     private final AuthUserClient authUserClient;
     private final QuestionClient questionClient;
     private final AnswerDataScopeService answerDataScopeService;
+    private final ScopedSummaryCache scopedSummaryCache;
     private final TaskExecutor unsubmittedQueryExecutor;
 
     public AdminAnswerQuerySupport(
@@ -46,12 +47,14 @@ public class AdminAnswerQuerySupport {
             AuthUserClient authUserClient,
             QuestionClient questionClient,
             AnswerDataScopeService answerDataScopeService,
+            ScopedSummaryCache scopedSummaryCache,
             @Qualifier("unsubmittedQueryExecutor") TaskExecutor unsubmittedQueryExecutor) {
         this.answerMapper = answerMapper;
         this.unsubmittedAnswerMapper = unsubmittedAnswerMapper;
         this.authUserClient = authUserClient;
         this.questionClient = questionClient;
         this.answerDataScopeService = answerDataScopeService;
+        this.scopedSummaryCache = scopedSummaryCache;
         this.unsubmittedQueryExecutor = unsubmittedQueryExecutor;
     }
 
@@ -290,6 +293,13 @@ public class AdminAnswerQuerySupport {
     private long countQuestionnaireSimple(
             UnsubmittedPageRequestDTO query, Integer questionnaireId,
             List<SchoolScopeVO> scopes) {
+        if (!hasProfileFilter(query) && scopes != null && scopes.size() == 1) {
+            ScopedSummaryCache.SchoolSnapshot snapshot =
+                    scopedSummaryCache.get(questionnaireId, scopes.getFirst());
+            if (snapshot != null) {
+                return Math.max(0L, snapshot.getTotal() - snapshot.getSubmitted());
+            }
+        }
         List<Integer> roleIds = unsubmittedAnswerMapper.selectRoleIds(questionnaireId);
         if (!hasProfileFilter(query)) {
             return countUnsubmittedFast(questionnaireId, roleIds, null, scopes);

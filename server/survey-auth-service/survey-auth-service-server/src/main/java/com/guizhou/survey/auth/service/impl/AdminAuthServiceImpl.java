@@ -25,8 +25,10 @@ import com.guizhou.survey.common.auth.JwtUtils;
 import com.guizhou.survey.common.auth.LoginUser;
 import com.guizhou.survey.common.auth.RedisKeys;
 import com.guizhou.survey.common.auth.UserContext;
+import jakarta.annotation.Resource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -66,6 +68,8 @@ public class AdminAuthServiceImpl implements AdminAuthService {
     private final InitialPasswordPolicy initialPasswordPolicy;
     private final AdminLoginSnapshotCache adminLoginSnapshotCache;
     private final AfterCommitExecutor afterCommitExecutor;
+    @Resource(name = "adminLoginAuditExecutor")
+    private TaskExecutor adminLoginAuditExecutor;
 
     @Override
     public LoginVO login(AdminLoginRequestDTO request) {
@@ -134,10 +138,17 @@ public class AdminAuthServiceImpl implements AdminAuthService {
         }
 
         log.info("[后台登录成功] username={} role={}", account.getUsername(), account.getRole());
-        sysUserMapper.update(null,
-                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysUser>()
-                        .eq(SysUser::getId, account.getId())
-                        .set(SysUser::getLastLoginAt, java.time.LocalDateTime.now()));
+        Long userId = account.getId();
+        adminLoginAuditExecutor.execute(() -> {
+            try {
+                sysUserMapper.update(null,
+                        new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<SysUser>()
+                                .eq(SysUser::getId, userId)
+                                .set(SysUser::getLastLoginAt, java.time.LocalDateTime.now()));
+            } catch (Exception e) {
+                log.warn("[后台登录] 最后登录时间回写失败 userId={}", userId, e);
+            }
+        });
 
         return LoginVO.builder()
                 .token(token)
