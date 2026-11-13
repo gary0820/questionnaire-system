@@ -191,7 +191,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
 
     @Override
     public UnsubmittedPageVO pageUnsubmitted(UnsubmittedPageRequestDTO query) {
-        requireAdmin("仅管理员可查询未答卷人员");
+        requireAdmin(PermissionCodes.ANSWER_UNSUBMITTED, "仅授权管理员可查询未答卷人员");
         return queryGuard.answer(() -> pageUnsubmittedInternal(query));
     }
 
@@ -234,7 +234,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
 
     @Override
     public UnsubmittedCountVO countUnsubmitted(UnsubmittedPageRequestDTO query) {
-        requireAdmin("仅管理员可查询未答卷人员");
+        requireAdmin(PermissionCodes.ANSWER_UNSUBMITTED, "仅授权管理员可查询未答卷人员");
         return queryGuard.answer(() -> countUnsubmittedInternal(query));
     }
 
@@ -297,8 +297,12 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
 
     /** 网关允许答卷者进入 /api/exam/**，管理端查询必须在访问数据库前再次校验角色。 */
     private void requireAdmin(String message) {
+        requireAdmin(PermissionCodes.ANSWER_VIEW, message);
+    }
+
+    private void requireAdmin(String permission, String message) {
         LoginUser user = UserContext.require();
-        if (!PermissionChecker.has(user, PermissionCodes.ANSWER_VIEW)) {
+        if (!PermissionChecker.has(user, permission)) {
             throw new BizException(ResultCode.FORBIDDEN, message);
         }
     }

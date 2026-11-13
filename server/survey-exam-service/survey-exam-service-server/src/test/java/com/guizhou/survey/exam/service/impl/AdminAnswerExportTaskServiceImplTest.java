@@ -22,6 +22,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -88,6 +89,37 @@ class AdminAnswerExportTaskServiceImplTest {
                 "1", AnswerExportJobStore.KIND_SUBMITTED, "task-submitted");
         verify(jobStore).lockUser(
                 "1", AnswerExportJobStore.KIND_UNSUBMITTED, "task-unsubmitted");
+    }
+
+    @Test
+    void unsubmittedExportRequiresItsOwnButtonPermission() {
+        UserContext.set(LoginUser.builder()
+                .userId(1L).username("admin").role(Roles.ADMIN)
+                .permissions(java.util.List.of(
+                        com.guizhou.survey.common.auth.PermissionCodes.ANSWER_EXPORT)).build());
+
+        BizException error = assertThrows(BizException.class,
+                () -> service.createUnsubmitted(
+                        new com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO()));
+
+        assertEquals(ResultCode.FORBIDDEN.getCode(), error.getCode());
+        verify(jobStore, never()).newTaskId();
+    }
+
+    @Test
+    void unsubmittedTaskStatusRequiresItsOwnButtonPermission() {
+        when(jobStore.find("task-unsubmitted")).thenReturn(new StoredJob(
+                "task-unsubmitted", "1", AnswerExportJobStore.KIND_UNSUBMITTED, "{}", "{}",
+                "QUEUED", 0, null, null, null, System.currentTimeMillis()));
+        UserContext.set(LoginUser.builder()
+                .userId(1L).username("admin").role(Roles.ADMIN)
+                .permissions(java.util.List.of(
+                        com.guizhou.survey.common.auth.PermissionCodes.ANSWER_EXPORT)).build());
+
+        BizException error = assertThrows(BizException.class,
+                () -> service.get("task-unsubmitted"));
+
+        assertEquals(ResultCode.FORBIDDEN.getCode(), error.getCode());
     }
 
     @Test
