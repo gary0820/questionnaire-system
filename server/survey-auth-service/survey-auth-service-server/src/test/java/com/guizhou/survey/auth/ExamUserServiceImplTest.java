@@ -536,6 +536,79 @@ class ExamUserServiceImplTest {
     }
 
     @Test
+    void importWritesNewAccountsWithOneBatchUpsert() {
+        ExamRole role = role(3, "teacher_primary", "小学教师");
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role));
+        when(examUserMapper.selectList(any())).thenReturn(List.of());
+        when(examUserMapper.batchUpsert(anyList())).thenReturn(1);
+        when(examUserMapper.selectBatchIds(anyList())).thenReturn(List.of());
+        ExamUserImportRowDTO row = importRow("new_user", "teacher_primary");
+        when(validator.validate(row)).thenReturn(Set.of());
+
+        var result = service.importUsers(List.of(row), false);
+
+        assertEquals(1, result.getImported());
+        assertEquals(0, result.getUpdated());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ExamUser>> captor = ArgumentCaptor.forClass(List.class);
+        verify(examUserMapper).batchUpsert(captor.capture());
+        assertEquals(1, captor.getValue().size());
+        assertEquals("new_user", captor.getValue().getFirst().getUsername());
+        assertEquals("123456", captor.getValue().getFirst().getPassword());
+        assertEquals(1, captor.getValue().getFirst().getStatus());
+        verify(examUserMapper, never()).insert(any(ExamUser.class));
+    }
+
+    @Test
+    void importBatchUpsertKeepsExistingPasswordAndStatusOutOfTheUpdate() {
+        ExamRole role = role(3, "teacher_primary", "小学教师");
+        ExamUser existing = new ExamUser();
+        existing.setId(9L);
+        existing.setUsername("existing");
+        existing.setPassword("keep-password");
+        existing.setStatus(0);
+        existing.setCity("贵阳市");
+        existing.setCounty("云岩区");
+        existing.setSchoolName("测试小学");
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role));
+        when(examUserMapper.selectList(any())).thenReturn(List.of(existing));
+        when(examUserMapper.batchUpsert(anyList())).thenReturn(1);
+        when(examUserMapper.selectBatchIds(anyList())).thenReturn(List.of(existing));
+        ExamUserImportRowDTO row = importRow("existing", "teacher_primary");
+        when(validator.validate(row)).thenReturn(Set.of());
+
+        var result = service.importUsers(List.of(row), false);
+
+        assertEquals(0, result.getImported());
+        assertEquals(1, result.getUpdated());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ExamUser>> captor = ArgumentCaptor.forClass(List.class);
+        verify(examUserMapper).batchUpsert(captor.capture());
+        ExamUser update = captor.getValue().getFirst();
+        assertEquals(9L, update.getId());
+        assertEquals("existing", update.getUsername());
+        assertNull(update.getPassword());
+        assertEquals(0, update.getStatus());
+    }
+
+    @Test
+    void importFallsBackToPerRowInsertWhenBatchWriteFails() {
+        ExamRole role = role(3, "teacher_primary", "小学教师");
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role));
+        when(examUserMapper.selectList(any())).thenReturn(List.of());
+        when(examUserMapper.batchUpsert(anyList())).thenThrow(new RuntimeException("batch failed"));
+        when(examUserMapper.insert(any(ExamUser.class))).thenReturn(1);
+        when(examUserMapper.selectBatchIds(anyList())).thenReturn(List.of());
+        ExamUserImportRowDTO row = importRow("fallback_user", "teacher_primary");
+        when(validator.validate(row)).thenReturn(Set.of());
+
+        var result = service.importUsers(List.of(row), false);
+
+        assertEquals(1, result.getImported());
+        verify(examUserMapper).insert(any(ExamUser.class));
+    }
+
+    @Test
     void page_usesDefaultSizeWhenNull() {
         ExamUserPageDTO dto = new ExamUserPageDTO();
         dto.setSize(null);
@@ -997,6 +1070,17 @@ class ExamUserServiceImplTest {
         role.setName(name);
         role.setStatus(1);
         return role;
+    }
+
+    private ExamUserImportRowDTO importRow(String username, String roleCode) {
+        ExamUserImportRowDTO row = new ExamUserImportRowDTO();
+        row.setLineNo(2);
+        row.setUsername(username);
+        row.setRoleCode(roleCode);
+        row.setCity("贵阳市");
+        row.setCounty("云岩区");
+        row.setSchoolName("测试小学");
+        return row;
     }
 
     // ----- 档案摘要缓存（innerUserBrief）：exam/report 批量取人的加速层 -----

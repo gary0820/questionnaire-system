@@ -998,46 +998,29 @@ public class ExamUserServiceImpl implements ExamUserService {
             } else {
                 // 覆盖：只写名单带来的字段，空白一律 null —— 空单元格不能把库里已有值清空。
                 // ⛔ 不带 password（密码走独立重置接口）、⛔ 不带 status（管理员手动停用的开关）、
-                // ⛔ 不带 username（改账号等于换人，answer.user_id 会对不上历史答卷）
-                ExamUser patch = new ExamUser();
-                patch.setId(exists.getId());
-                patch.setRealName(trimToNull(row.getRealName()));
-                patch.setSchoolName(trimToNull(row.getSchoolName()));
-                patch.setCity(trimToNull(row.getCity()));
-                patch.setCounty(trimToNull(row.getCounty()));
-                patch.setGrade(trimToNull(row.getGrade()));
-                patch.setRoleId(roleId);
-                toUpdate.add(patch);
+                // ⛔ 不改 username（这里回填原值，仅作为 upsert 的冲突键）
+                ExamUser update = new ExamUser();
+                update.setId(exists.getId());
+                update.setUsername(exists.getUsername());
+                // status 是 NOT NULL；upsert 的候选插入值必须给原状态，
+                // 但更新子句不会写 status，所以停用账号不会被重新启用。
+                update.setStatus(exists.getStatus());
+                update.setRealName(trimToNull(row.getRealName()));
+                update.setSchoolName(trimToNull(row.getSchoolName()));
+                update.setCity(trimToNull(row.getCity()));
+                update.setCounty(trimToNull(row.getCounty()));
+                update.setGrade(trimToNull(row.getGrade()));
+                update.setRoleId(roleId);
+                toUpdate.add(update);
             }
         }
 
-        // ⑤ 落库：逐条 try/catch —— 一条写失败不连累整批，失败原因进 errors
-        //    本类没有 @Transactional，每条 insert/update 各自提交，
-        //    所以必须逐条兜住：否则第 N 条炸了，前 N-1 条已经落库、接口却报整批失败。
-        //    只 catch Exception：Throwable 会连 OOM 一起吞掉，服务带病继续跑更糟。
-        int inserted = 0;
-        List<Long> touchedIds = new ArrayList<>();
-        for (ExamUser user : toInsert) {
-            try {
-                examUserMapper.insert(user);
-                inserted++;
-                touchedIds.add(user.getId());
-            } catch (Exception e) {
-                log.error("[名单导入] 插入失败：username={}", user.getUsername(), e);
-                result.addError(null, user.getUsername(), "写入失败：" + e.getMessage());
-            }
-        }
-        int updated = 0;
-        for (ExamUser patch : toUpdate) {
-            try {
-                examUserMapper.updateById(patch);
-                updated++;
-                touchedIds.add(patch.getId());
-            } catch (Exception e) {
-                log.error("[名单导入] 覆盖失败：id={}", patch.getId(), e);
-                result.addError(null, String.valueOf(patch.getId()), "覆盖失败：" + e.getMessage());
-            }
-        }
+        // ⑤ 落库：正常情况下一条多行 SQL 完成整批写入；数据库拒绝整批时再降级逐条写，
+        //    继续保留原来的逐行错误回显能力。
+        ImportWriteResult writeResult = writeImportRows(toInsert, toUpdate, skipExisting, result);
+        int inserted = writeResult.inserted();
+        int updated = writeResult.updated();
+        List<Long> touchedIds = writeResult.touchedIds();
 
         // ⑥ 计数一律用"实际成功数"：toInsert.size() 是打算插多少，不等于插成了多少
         result.setImported(inserted);
@@ -1053,6 +1036,75 @@ public class ExamUserServiceImpl implements ExamUserService {
         log.info("[名单导入] 本批 {} 行 → 新增 {}、覆盖 {}、跳过 {}、失败 {}",
                 rows.size(), inserted, updated, result.getSkipped(), result.getFailed());
         return result;
+    }
+
+    /**
+     * 批量写入导入行，失败时降级为逐条写入。
+     *
+     * <p>2000 行逐条 insert/update 会产生 2000 次数据库往返，是导入慢的主要原因。
+     * 正常路径改为一条多行 upsert 后，一批通常只需一次数据库写；只有整条 SQL 被
+     * 数据约束拒绝时才回退到逐条模式，保证仍能指出具体失败账号。
+     */
+    private ImportWriteResult writeImportRows(List<ExamUser> toInsert, List<ExamUser> toUpdate,
+                                              boolean skipExisting, ExamUserImportResultVO result) {
+        if (skipExisting) {
+            if (toInsert.isEmpty()) {
+                return new ImportWriteResult(0, 0, List.of());
+            }
+            try {
+                examUserMapper.batchInsert(toInsert);
+                return new ImportWriteResult(toInsert.size(), 0, idsOf(toInsert));
+            } catch (Exception e) {
+                log.warn("[名单导入] 批量插入失败，降级为逐条写入：rows={}", toInsert.size(), e);
+                return writeOneByOne(toInsert, List.of(), result);
+            }
+        }
+
+        List<ExamUser> upsertRows = new ArrayList<>(toInsert.size() + toUpdate.size());
+        upsertRows.addAll(toInsert);
+        upsertRows.addAll(toUpdate);
+        if (upsertRows.isEmpty()) {
+            return new ImportWriteResult(0, 0, List.of());
+        }
+        try {
+            examUserMapper.batchUpsert(upsertRows);
+            return new ImportWriteResult(toInsert.size(), toUpdate.size(), idsOf(upsertRows));
+        } catch (Exception e) {
+            log.warn("[名单导入] 批量写入失败，降级为逐条写入：rows={}", upsertRows.size(), e);
+            return writeOneByOne(toInsert, toUpdate, result);
+        }
+    }
+
+    private ImportWriteResult writeOneByOne(List<ExamUser> toInsert, List<ExamUser> toUpdate,
+                                            ExamUserImportResultVO result) {
+        int inserted = 0;
+        List<Long> touchedIds = new ArrayList<>(toInsert.size() + toUpdate.size());
+        for (ExamUser user : toInsert) {
+            try {
+                examUserMapper.insert(user);
+                inserted++;
+                touchedIds.add(user.getId());
+            } catch (Exception e) {
+                log.error("[名单导入] 插入失败：username={}", user.getUsername(), e);
+                result.addError(null, user.getUsername(), "写入失败：" + e.getMessage());
+            }
+        }
+        int updated = 0;
+        for (ExamUser update : toUpdate) {
+            try {
+                examUserMapper.updateById(update);
+                updated++;
+                touchedIds.add(update.getId());
+            } catch (Exception e) {
+                log.error("[名单导入] 覆盖失败：id={}", update.getId(), e);
+                result.addError(null, String.valueOf(update.getId()), "覆盖失败：" + e.getMessage());
+            }
+        }
+        return new ImportWriteResult(inserted, updated, touchedIds);
+    }
+
+    private List<Long> idsOf(List<ExamUser> users) {
+        return users.stream().map(ExamUser::getId).toList();
     }
 
     @Override
@@ -1332,5 +1384,8 @@ public class ExamUserServiceImpl implements ExamUserService {
         List<UserRegionCountVO> result = examUserMapper.countRegionsByIds(distinctIds);
         userRegionCountsCache.put(distinctIds, result);
         return result;
+    }
+
+    private record ImportWriteResult(int inserted, int updated, List<Long> touchedIds) {
     }
 }

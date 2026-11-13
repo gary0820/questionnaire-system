@@ -31,6 +31,25 @@ import java.util.List;
 public interface ExamUserMapper extends BaseMapper<ExamUser> {
 
     /**
+     * 名单导入：单条 SQL 批量新增。
+     *
+     * @param users 已校验、批内去重后的新账号
+     * @return 实际插入行数
+     */
+    int batchInsert(@Param("users") List<ExamUser> users);
+
+    /**
+     * 名单导入：单条 SQL 批量新增或覆盖。
+     *
+     * <p>冲突键是 {@code uk_username}。重复账号只覆盖姓名、学校、地区、年级和角色，
+     * 不覆盖密码与启停状态；空字段保持数据库原值。
+     *
+     * @param users 已校验、批内去重后的导入行
+     * @return MySQL 受影响行数
+     */
+    int batchUpsert(@Param("users") List<ExamUser> users);
+
+    /**
      * 名单分页第一阶段：只取当前页主键。
      *
      * <p>为什么是 LEFT JOIN 而不是 INNER JOIN：{@code exam_user.role_id} 没有物理外键，

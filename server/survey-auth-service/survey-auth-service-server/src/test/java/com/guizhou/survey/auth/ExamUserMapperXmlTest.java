@@ -2,6 +2,7 @@ package com.guizhou.survey.auth;
 
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
+import com.guizhou.survey.auth.entity.ExamUser;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.io.Resources;
 import org.apache.ibatis.session.Configuration;
@@ -113,6 +114,38 @@ class ExamUserMapperXmlTest {
             assertThat(sql).contains(
                     "FORCE INDEX(idx_user_role_status_org_id)", "m.questionnaire_id = ?");
         }
+    }
+
+    @Test
+    void importBatchesUseOneStatementAndProtectExistingCredentials() {
+        ExamUser user = new ExamUser();
+        user.setId(1L);
+        user.setUsername("u1");
+        user.setPassword("123456");
+        user.setRealName("张三");
+        user.setSchoolName("测试小学");
+        user.setCity("贵阳市");
+        user.setCounty("云岩区");
+        user.setGrade("五年级");
+        user.setRoleId(2);
+        user.setStatus(1);
+        Map<String, Object> params = Map.of("users", List.of(user));
+
+        String insertSql = configuration.getMappedStatement(
+                        "com.guizhou.survey.auth.mapper.ExamUserMapper.batchInsert")
+                .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+        assertThat(insertSql).contains(
+                "INSERT INTO exam_user", "VALUES", "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+
+        String upsertSql = configuration.getMappedStatement(
+                        "com.guizhou.survey.auth.mapper.ExamUserMapper.batchUpsert")
+                .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+        assertThat(upsertSql).contains(
+                "ON DUPLICATE KEY UPDATE",
+                "real_name = COALESCE(VALUES(real_name), real_name)",
+                "role_id = VALUES(role_id)");
+        String updateClause = upsertSql.substring(upsertSql.indexOf("ON DUPLICATE KEY UPDATE"));
+        assertThat(updateClause).doesNotContain("password =", "status =", "username =");
     }
 
     private String boundSql(String statement, ExamUserPageDTO dto) {

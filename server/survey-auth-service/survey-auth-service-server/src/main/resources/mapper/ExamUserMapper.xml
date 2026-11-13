@@ -10,6 +10,42 @@
 -->
 <mapper namespace="com.guizhou.survey.auth.mapper.ExamUserMapper">
 
+    <sql id="ImportUserValues">
+        <foreach collection="users" item="user" separator=",">
+            (#{user.id}, #{user.username}, #{user.password}, #{user.realName},
+             #{user.schoolName}, #{user.city}, #{user.county}, #{user.grade},
+             #{user.roleId}, #{user.status})
+        </foreach>
+    </sql>
+
+    <!-- 断点续传的 skipExisting 分支只插新账号，不触发覆盖。 -->
+    <insert id="batchInsert">
+        INSERT INTO exam_user
+            (id, username, password, real_name, school_name, city, county, grade, role_id, status)
+        VALUES
+        <include refid="ImportUserValues"/>
+    </insert>
+
+    <!--
+      普通导入的批量 upsert：
+      1. 新账号全字段插入；
+      2. 已存在账号按 username 冲突，只覆盖名单字段，密码和启停状态保持原值；
+      3. COALESCE 保持旧行为：空单元格不会清空数据库已有资料。
+    -->
+    <insert id="batchUpsert">
+        INSERT INTO exam_user
+            (id, username, password, real_name, school_name, city, county, grade, role_id, status)
+        VALUES
+        <include refid="ImportUserValues"/>
+        ON DUPLICATE KEY UPDATE
+            real_name = COALESCE(VALUES(real_name), real_name),
+            school_name = COALESCE(VALUES(school_name), school_name),
+            city = COALESCE(VALUES(city), city),
+            county = COALESCE(VALUES(county), county),
+            grade = COALESCE(VALUES(grade), grade),
+            role_id = VALUES(role_id)
+    </insert>
+
     <!--
       显式 resultMap 而不是靠全局 map-underscore-to-camel-case：
       开发/生产两套 Nacos 配置各有一份 mybatis-plus 设置，靠全局开关就得
