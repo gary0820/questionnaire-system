@@ -7,6 +7,14 @@ module.exports = {
   publicPath: process.env.NODE_ENV === 'production' ? '/questionnairemanager/' : '/',
   productionSourceMap: false,
 
+  /**
+   * axios 1.x 的浏览器构建仍包含 const、箭头函数和解构等现代语法；
+   * echarts 5 / zrender 的 lib 也是 ES6+（class、箭头函数）。
+   * 默认 node_modules 不过 Babel，旧浏览器（IE10 / Chromium 49）加载 vendor 时
+   * 直接语法报错白屏。只转译这三个包，避免把整个依赖树拖进 Babel。
+   */
+  transpileDependencies: ['axios', 'echarts', 'zrender'],
+
   // 关闭保存时 lint（当前工程未装 ESLint，保持安静）
   lintOnSave: false,
 
@@ -41,8 +49,20 @@ module.exports = {
      */
     config.resolve.alias.set('@shared', resolve('../web-shared'))
 
-    // web-shared 在 src 之外，默认不过 babel，这里补进 include（原因见 exam-web 同名配置）
-    config.module.rule('js').include.add(resolve('../web-shared'))
+    /**
+     * ⚠️ 不要给 js 规则追加 include.add(web-shared)！
+     *
+     * webpack 的 include 与 exclude 同时存在时，文件必须同时满足两者：
+     * include 只有 web-shared 一项后，src 下所有业务 .vue/.js 都不再匹配，
+     * 全部绕过 Babel —— 产物保留 const / 箭头函数 / 方法简写，legacy 包
+     * 在 IE10 / Chromium 49 上解析阶段直接白屏（check-legacy-dist.cjs 曾抓到
+     * 14 个 chunk 非 ES5）。
+     *
+     * web-shared 在 node_modules 之外，默认 exclude（node_modules）不会命中它，
+     * Babel 本来就会处理，无需 include。transpileDependencies（axios/echarts/
+     * zrender）也依赖默认 exclude 机制生效，同样不能动 include。
+     * 与 exam-web 同名配置保持一致。
+     */
 
     /**
      * 过滤 vue-style-loader 的已知噪音警告。

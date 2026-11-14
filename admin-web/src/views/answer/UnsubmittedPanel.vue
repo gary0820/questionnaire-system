@@ -62,7 +62,7 @@
       <el-table-column label="学校" min-width="200" show-overflow-tooltip>
         <template #default="{ row }">{{ display(row.schoolName) }}</template>
       </el-table-column>
-      <el-table-column label="地区" width="150">
+      <el-table-column v-if="!narrowScreen" label="地区" width="150">
         <template #default="{ row }">{{ display(row.regionName) }}</template>
       </el-table-column>
     </pro-table>

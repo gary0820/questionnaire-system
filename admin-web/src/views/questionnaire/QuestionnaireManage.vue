@@ -18,11 +18,11 @@
       <el-table-column label="提交次数" width="110" align="center">
         <template #default="{ row }">{{ row.allowMultiple === 1 ? '允许多次' : '仅一次' }}</template>
       </el-table-column>
-      <el-table-column prop="sortNo" label="排序号" width="80" />
+      <el-table-column v-if="!narrowScreen" prop="sortNo" label="排序号" width="80" />
       <el-table-column label="状态" width="100">
         <template #default="{ row }"><status-tag :value="row.status" :map="statusMap" /></template>
       </el-table-column>
-      <el-table-column label="创建时间" width="165">
+      <el-table-column v-if="!narrowScreen" label="创建时间" width="165">
         <template #default="{ row }">{{ row.createTime ? row.createTime.replace('T', ' ') : '—' }}</template>
       </el-table-column>
       <el-table-column label="操作" width="250" align="center">

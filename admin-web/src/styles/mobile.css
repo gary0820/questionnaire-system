@@ -1,0 +1,77 @@
+/*
+ * 管理端全局移动适配（参考 exam-system-v2 的全局层做法）。
+ *
+ * 只做「窄屏兜底」，不改变桌面端外观。全部规则都包在 @media 里，
+ * 宽屏上这份文件等于不存在。
+ *
+ * ⚠️ 兼容红线（audit-legacy-compat.cjs 会扫）：本文件不得使用
+ *    CSS Grid / flex-wrap / flex gap —— 用 margin 与 display 切换替代。
+ */
+
+/* ---------- 弹窗与消息框 ---------- */
+/* Element UI 的 dialog 宽度写在行内 style 上，必须 !important 才能覆盖 */
+@media (max-width: 768px) {
+  .el-dialog {
+    width: 92% !important;
+    max-width: 92% !important;
+    margin-top: 6vh !important;
+    margin-bottom: 6vh !important;
+  }
+
+  .el-message-box {
+    width: 90%;
+    max-width: 420px;
+  }
+
+  /* 弹窗内部留白收紧，窄屏别浪费两边 */
+  .el-dialog__body {
+    padding: 16px 14px;
+  }
+  .el-dialog__header {
+    padding: 14px 14px 8px;
+  }
+  .el-dialog__footer {
+    padding: 8px 14px 14px;
+  }
+}
+
+/* ---------- 表格 ---------- */
+/* flex 容器里的 el-table 溢出时把父级撑爆页面；min-width:0 让它收缩走内滚 */
+@media (max-width: 768px) {
+  .el-table {
+    min-width: 0;
+  }
+
+  /* Element 的表格 cell 默认 padding 12px，窄屏收一档能多显示两列 */
+  .el-table td.el-table__cell,
+  .el-table th.el-table__cell {
+    padding: 8px 6px;
+  }
+}
+
+/* ---------- 表单与触控 ---------- */
+@media (max-width: 768px) {
+  /* Element 的下拉/日期弹层默认可能超出屏幕右缘 */
+  .el-picker-panel,
+  .el-date-picker,
+  .el-time-panel {
+    max-width: 96vw;
+  }
+
+  /* iOS 上 16px 以下字号会触发聚焦自动放大，页面跟着跳动 */
+  .el-input__inner {
+    font-size: 16px;
+  }
+}
+
+/* ---------- 尊重系统的"减少动态效果" ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

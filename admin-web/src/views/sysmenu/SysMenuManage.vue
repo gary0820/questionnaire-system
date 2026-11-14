@@ -14,10 +14,10 @@
           <el-tag size="mini" :type="row.type === 'F' ? 'info' : row.type === 'M' ? 'warning' : ''">{{ typeLabel(row.type) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="path" label="路由路径" min-width="160" />
-      <el-table-column prop="component" label="组件" min-width="170" />
-      <el-table-column prop="permission" label="权限标识" min-width="210" />
-      <el-table-column prop="sortNo" label="排序" width="70" />
+      <el-table-column v-if="!narrowScreen" prop="path" label="路由路径" min-width="160" />
+      <el-table-column v-if="!narrowScreen" prop="component" label="组件" min-width="170" />
+      <el-table-column v-if="!narrowScreen" prop="permission" label="权限标识" min-width="210" />
+      <el-table-column v-if="!narrowScreen" prop="sortNo" label="排序" width="70" />
       <el-table-column label="状态" width="80">
         <template #default="{ row }">
           <el-tag size="mini" :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '启用' : '停用' }}</el-tag>

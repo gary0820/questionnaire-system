@@ -1,7 +1,18 @@
 <template>
   <el-container class="layout">
+    <!-- ============ 移动端抽屉遮罩 ============ -->
+    <div
+      v-if="isMobile && drawerOpen"
+      class="drawer-mask"
+      @click="drawerOpen = false"
+    ></div>
+
     <!-- ============ 左侧菜单 ============ -->
-    <el-aside :width="isCollapse ? '64px' : '220px'" class="aside">
+    <el-aside
+      :width="asideWidth"
+      class="aside"
+      :class="{ 'aside--drawer': isMobile, 'aside--open': isMobile && drawerOpen }"
+    >
       <div class="logo">
         <span class="logo-mark">贵</span>
         <span v-show="!isCollapse" class="logo-text">{{ demo ? '质量监测·演示' : '质量监测' }}</span>
@@ -16,7 +27,7 @@
       -->
       <el-menu
         :default-active="$route.path"
-        :collapse="isCollapse"
+        :collapse="isCollapse && !isMobile"
         :collapse-transition="false"
         background-color="#2b3a4a"
         text-color="#c3ccd8"
@@ -32,11 +43,11 @@
       <!-- ============ 顶栏 ============ -->
       <el-header height="56px" class="header">
         <div class="header-left">
-          <i
-            class="collapse-btn"
-            :class="isCollapse ? 'el-icon-s-unfold' : 'el-icon-s-fold'"
-            @click="isCollapse = !isCollapse"
-          ></i>
+        <i
+          class="collapse-btn"
+          :class="isMobile ? 'el-icon-s-unfold' : (isCollapse ? 'el-icon-s-unfold' : 'el-icon-s-fold')"
+          @click="onToggleSidebar"
+        ></i>
 
           <el-breadcrumb separator="/">
             <el-breadcrumb-item :to="{ path: '/' }">首页</el-breadcrumb-item>
@@ -54,7 +65,7 @@
           <el-dropdown trigger="click" @command="onCommand">
             <span class="user">
               <i class="el-icon-user-solid"></i>
-              {{ displayName || '—' }}
+              <span v-if="!isMobile" class="user-name">{{ displayName || '—' }}</span>
               <i class="el-icon-arrow-down"></i>
             </span>
             <el-dropdown-menu slot="dropdown">
@@ -86,6 +97,9 @@ export default {
   data() {
     return {
       isCollapse: false,
+      // 移动端：≤700px 侧边栏变抽屉；drawerOpen 控制滑出
+      isMobile: false,
+      drawerOpen: false,
       demo: process.env.VUE_APP_PERMISSION_DEMO === 'true'
     }
   },
@@ -96,6 +110,11 @@ export default {
      */
     menus() {
       return buildSidebarMenus(this.$store.state.user ? this.$store.state.user.menus : [])
+    },
+
+    asideWidth() {
+      if (this.isMobile) return '220px'
+      return this.isCollapse ? '64px' : '220px'
     },
 
     openedGroups() {
@@ -111,7 +130,34 @@ export default {
     }
   },
 
+  watch: {
+    // 手机上点菜单跳页后自动收起抽屉，别让菜单一直盖着内容
+    $route() {
+      if (this.isMobile) this.drawerOpen = false
+    }
+  },
+
+  mounted() {
+    // matchMedia：窄屏进入抽屉模式；同一根断点（700px）沿用原有 CSS
+    var mq = window.matchMedia('(max-width: 700px)')
+    this.isMobile = mq.matches
+    var handler = function (e) { this.isMobile = e.matches }.bind(this)
+    if (mq.addEventListener) {
+      mq.addEventListener('change', handler)
+    } else if (mq.addListener) {
+      mq.addListener(handler)
+    }
+  },
+
   methods: {
+    onToggleSidebar() {
+      if (this.isMobile) {
+        this.drawerOpen = !this.drawerOpen
+      } else {
+        this.isCollapse = !this.isCollapse
+      }
+    },
+
     async onCommand(cmd) {
       if (cmd === 'password') { this.$router.push('/change-password'); return }
       if (cmd !== 'logout') {
@@ -241,24 +287,49 @@ export default {
   overflow-y: auto;
 }
 
+/* ---------- 移动端抽屉（≤700px） ---------- */
+/* 参考 exam-system-v2 的 MainLayout：窄屏侧边栏滑出 + 遮罩，
+   不再沿用「收成 64px 图标条」——手机上图标条仍占宽度且多了一步操作。 */
+.drawer-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1998;
+  background: rgba(0, 0, 0, 0.45);
+}
+
 @media (max-width: 700px) {
-  .aside {
-    width: 64px !important;
+  .aside--drawer {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1999;
+    height: 100vh;
+    transform: translateX(-100%);
+    transition: transform 0.2s;
   }
+
+  .aside--drawer.aside--open {
+    transform: none;
+  }
+
   .logo {
-    justify-content: center;
-    padding: 0;
+    justify-content: flex-start;
+    padding: 0 18px;
   }
   .logo-text,
   .aside >>> .el-menu-item span,
   .aside >>> .el-submenu__title span {
-    display: none;
+    display: inline;
   }
   .aside >>> .el-menu-item {
-    padding: 0 20px !important;
+    padding: 0 18px !important;
   }
   .aside >>> .el-submenu__title {
-    padding: 0 20px !important;
+    padding: 0 18px !important;
   }
   .header {
     padding: 0 10px;

@@ -1,6 +1,6 @@
 <template>
   <div class="q-matrix">
-    <table class="qm-table qm-desktop">
+    <table class="qm-table">
       <thead>
         <tr>
           <th class="qm-corner"></th>
@@ -24,19 +24,6 @@
         </tr>
       </tbody>
     </table>
-
-    <!-- 手机上把二维表改成逐行卡片：列标题直接显示在选项里，不需要横向拖动表格。 -->
-    <div class="qm-mobile">
-      <div v-for="row in rows" :key="row.key" class="qm-mobile-row">
-        <div class="qm-mobile-label">{{ row.label }}</div>
-        <el-radio-group :value="rowValue(row.key)" :disabled="disabled" class="qm-mobile-options"
-          @input="onPick(row.key, $event)">
-          <el-radio v-for="col in cols" :key="col.key" :label="col.key" class="qm-mobile-option">
-            {{ col.label }}
-          </el-radio>
-        </el-radio-group>
-      </div>
-    </div>
 
     <p v-if="!rows.length || !cols.length" class="qm-empty">
       本题的行列配置为空，请联系管理员检查题库。
@@ -152,62 +139,40 @@ export default {
   margin: 8px 0 0;
 }
 
-.qm-mobile {
-  display: none;
-}
-
+/*
+ * 手机端与电脑端同构：整张表格直接渲染（老大要求「和电脑端一样」）。
+ * 适配只做三件事：
+ *  1. min-width 从 480px 放开为 max-content —— 行列少的表（是/否）在窄屏
+ *     正常收缩占满；行列多的表按内容撑开、靠外层 overflow-x 横向滑动；
+ *  2. 内边距/字号收紧，列宽不再写死；
+ *  3. 单选圆圈稍小，行高不炸。
+ */
 @media (max-width: 640px) {
   .q-matrix {
-    padding-left: 0;
-    overflow-x: visible;
+    padding-left: 4px;
+    -webkit-overflow-scrolling: touch;
   }
-  .qm-desktop {
-    display: none;
+  .qm-table {
+    min-width: max-content;
+    font-size: 13px;
   }
-  .qm-mobile {
-    display: block;
+  .qm-table th,
+  .qm-table td {
+    padding: 8px 6px;
   }
   .qm-corner {
-    width: 96px;
+    width: auto;
   }
-
   .qm-cell {
-    width: 56px;
+    width: auto;
+    min-width: 52px;
   }
-  .qm-mobile-row {
-    margin-bottom: 10px;
-    padding: 12px;
-    border: 1px solid #ebeef5;
-    border-radius: 8px;
-    background: #fbfcfe;
+  .qm-radio ::v-deep .el-radio__label {
+    display: none;
   }
-  .qm-mobile-row:last-child {
-    margin-bottom: 0;
-  }
-  .qm-mobile-label {
-    margin-bottom: 4px;
-    color: #303133;
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.55;
-  }
-  .qm-mobile-options {
-    display: block;
-  }
-  .qm-mobile-option {
-    display: flex;
-    align-items: flex-start;
-    width: 100%;
-    min-height: 36px;
-    margin: 0;
-    padding: 5px 0;
-    white-space: normal;
-  }
-  .qm-mobile-option ::v-deep .el-radio__label {
-    padding-left: 6px;
-    font-size: 14px;
-    line-height: 1.55;
-    white-space: normal;
+  .qm-radio ::v-deep .el-radio__inner {
+    width: 16px;
+    height: 16px;
   }
 }
 </style>

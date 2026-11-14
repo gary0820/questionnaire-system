@@ -88,7 +88,7 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="未提交" width="110" align="right">
+            <el-table-column v-if="!narrowScreen" label="未提交" width="110" align="right">
               <template #default="{ row }">{{ Math.max((row.total || 0) - (row.submitted || 0), 0) }}</template>
             </el-table-column>
           </pro-table>

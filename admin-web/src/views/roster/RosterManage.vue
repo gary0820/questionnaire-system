@@ -65,16 +65,16 @@
         <template #default="{ row }">{{ row.roleName || roleName(row.roleId) }}</template>
       </el-table-column>
       <el-table-column prop="schoolName" label="学校" min-width="200" show-overflow-tooltip />
-      <el-table-column label="地区" width="150">
+      <el-table-column v-if="!narrowScreen" label="地区" width="150">
         <template #default="{ row }">{{ row.city }}{{ row.county ? ' / ' + row.county : '' }}</template>
       </el-table-column>
-      <el-table-column prop="grade" label="年级" width="90" />
+      <el-table-column v-if="!narrowScreen" prop="grade" label="年级" width="90" />
       <el-table-column label="状态" width="90">
         <template #default="{ row }">
           <status-tag :value="row.status" :map="statusMap" />
         </template>
       </el-table-column>
-      <el-table-column prop="createTime" label="创建时间" width="165" />
+      <el-table-column v-if="!narrowScreen" prop="createTime" label="创建时间" width="165" />
       <el-table-column label="操作" width="215" align="center">
         <template #default="{ row }">
           <el-button v-permission="'survey:roster:edit'" type="text" size="mini" @click="openEdit(row)">编辑</el-button>

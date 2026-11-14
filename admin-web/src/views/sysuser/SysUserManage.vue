@@ -49,7 +49,7 @@
       <el-table-column prop="username" label="登录名" min-width="150" />
       <el-table-column prop="realName" label="姓名" width="130" />
       <el-table-column prop="orgName" label="所属机构" min-width="170" />
-      <el-table-column label="角色" width="130">
+      <el-table-column v-if="!narrowScreen" label="角色" width="130">
         <template #default="{ row }">
           <el-tag :type="row.roleKey === 'super_admin' ? 'danger' : 'info'" size="small">{{ row.roleName || row.roleKey }}</el-tag>
         </template>
@@ -59,8 +59,8 @@
           <status-tag :value="row.status" :map="statusMap" />
         </template>
       </el-table-column>
-      <el-table-column prop="createTime" label="创建时间" width="175" />
-      <el-table-column label="密码状态" width="110">
+      <el-table-column v-if="!narrowScreen" prop="createTime" label="创建时间" width="175" />
+      <el-table-column v-if="!narrowScreen" label="密码状态" width="110">
         <template #default="{ row }">{{ row.mustChangePassword === 1 ? '待首次改密' : '已设置' }}</template>
       </el-table-column>
       <el-table-column label="操作" width="215" align="center" fixed="right">

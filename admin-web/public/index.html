@@ -3,11 +3,99 @@
   <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
     <title><%= htmlWebpackPlugin.options.title %></title>
   </head>
   <body>
     <noscript>请启用 JavaScript 后继续访问。</noscript>
     <div id="app"></div>
+    <div id="boot-fallback" role="status">
+      <div class="boot-fallback__box">
+        <h1 id="boot-fallback-title">正在加载问卷管理系统</h1>
+        <p id="boot-fallback-message">首次打开或旧电脑可能需要多等待几秒，请勿重复刷新。</p>
+      </div>
+    </div>
+    <style>
+      #boot-fallback {
+        position: fixed;
+        z-index: 99999;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        background: #f2f6fc;
+        color: #303133;
+        font-family: "Microsoft YaHei", Arial, sans-serif;
+        padding: 32px 16px;
+        box-sizing: border-box;
+      }
+      .boot-fallback__box {
+        width: 100%;
+        max-width: 680px;
+        margin: 12vh auto 0;
+        background: #fff;
+        border: 1px solid #e4eaf3;
+        border-radius: 8px;
+        padding: 28px;
+        box-sizing: border-box;
+        line-height: 1.8;
+      }
+      #boot-fallback h1 {
+        margin: 0 0 10px;
+        font-size: 20px;
+      }
+      #boot-fallback p {
+        margin: 0;
+        font-size: 14px;
+        color: #606266;
+      }
+    </style>
+    <script>
+      (function () {
+        var fallback = document.getElementById('boot-fallback')
+        var title = document.getElementById('boot-fallback-title')
+        var message = document.getElementById('boot-fallback-message')
+        var finished = false
+        var timer
+
+        function showFailure(text) {
+          if (finished || !fallback) return
+          title.innerHTML = '页面未能正常显示'
+          message.innerHTML = text || '当前浏览器或网络无法完成页面加载。请刷新重试；仍无法打开时，请改用 Chrome 或 Edge 最新版。'
+          fallback.style.display = 'block'
+        }
+
+        function ready() {
+          finished = true
+          if (timer) clearTimeout(timer)
+          if (fallback && fallback.parentNode) fallback.parentNode.removeChild(fallback)
+        }
+
+        window.__adminBootReady = ready
+        window.__adminBootFail = showFailure
+
+        timer = setTimeout(function () {
+          showFailure('页面加载时间过长，可能是电脑性能较慢或网络不稳定。请稍等片刻；仍未显示时可刷新页面或改用 Chrome / Edge。')
+        }, 15000)
+
+        var mode = document.documentMode
+        if (mode && mode < 10) {
+          showFailure('当前为 IE' + mode + '，本系统最低支持 IE10。请改用 Chrome 或 Edge 最新版后再登录管理端。')
+        }
+
+        function onError(event) {
+          var text = String((event && (event.message || event.error)) || '')
+          if (/Script error|Unexpected token|SyntaxError|无法加载|Loading chunk/i.test(text)) {
+            showFailure()
+          }
+        }
+
+        if (window.addEventListener) {
+          window.addEventListener('error', onError, false)
+        } else if (window.attachEvent) {
+          window.attachEvent('onerror', onError)
+        }
+      })()
+    </script>
   </body>
 </html>

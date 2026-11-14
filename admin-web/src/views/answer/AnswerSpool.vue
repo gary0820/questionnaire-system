@@ -36,10 +36,10 @@
           <el-tag v-else size="mini" :type="row.failCount >= 10 ? 'danger' : 'warning'">{{ row.failCount }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="首次失败时间" width="170">
+      <el-table-column v-if="!narrowScreen" label="首次失败时间" width="170">
         <template #default="{ row }">{{ fmtTime(row.firstFailAt) }}</template>
       </el-table-column>
-      <el-table-column label="下次处理时间" width="170">
+      <el-table-column v-if="!narrowScreen" label="下次处理时间" width="170">
         <template #default="{ row }">{{ row.status === 'dead' ? '—' : fmtTime(row.nextRetryAt) }}</template>
       </el-table-column>
       <el-table-column label="状态" width="90" align="center">

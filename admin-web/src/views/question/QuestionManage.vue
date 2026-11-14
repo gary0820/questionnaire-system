@@ -28,8 +28,8 @@
         <el-table-column prop="qNo" label="题号" width="90" />
             <el-table-column label="题型" width="90"><template #default="{ row }">{{ typeLabel(row.qType) }}</template></el-table-column>
             <el-table-column prop="title" label="题干" min-width="220" show-overflow-tooltip />
-            <el-table-column prop="section" label="所属部分" width="150" show-overflow-tooltip />
-            <el-table-column label="必答" width="65"><template #default="{ row }">{{ row.isRequired === 1 ? '是' : '否' }}</template></el-table-column>
+            <el-table-column v-if="!narrowScreen" prop="section" label="所属部分" width="150" show-overflow-tooltip />
+            <el-table-column v-if="!narrowScreen" label="必答" width="65"><template #default="{ row }">{{ row.isRequired === 1 ? '是' : '否' }}</template></el-table-column>
             <el-table-column label="操作" width="140">
               <template #default="{ row }">
                 <el-button v-permission="'survey:question:edit'" type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>

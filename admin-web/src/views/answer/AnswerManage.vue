@@ -63,13 +63,13 @@
       <el-table-column label="学校" min-width="200" show-overflow-tooltip>
         <template #default="{ row }">{{ display(row.schoolName) }}</template>
       </el-table-column>
-      <el-table-column label="地区" width="150">
+      <el-table-column v-if="!narrowScreen" label="地区" width="150">
         <template #default="{ row }">{{ display(row.regionName) }}</template>
       </el-table-column>
       <el-table-column label="问卷" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">{{ questionnaireName(row) }}</template>
       </el-table-column>
-      <el-table-column label="提交时间" width="165">
+      <el-table-column v-if="!narrowScreen" label="提交时间" width="165">
         <template #default="{ row }">{{ display(row.createTime) }}</template>
       </el-table-column>
       <el-table-column label="操作" width="100" align="center">

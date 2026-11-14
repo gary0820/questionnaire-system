@@ -18,7 +18,7 @@
             <el-table-column label="源题" min-width="210">
               <template #default="{ row }">{{ questionOrderLabel(row.sourceQuestionId) }}</template>
             </el-table-column>
-            <el-table-column label="条件" min-width="180">
+            <el-table-column v-if="!narrowScreen" label="条件" min-width="180">
               <template #default="{ row }">{{ conditionLabel(row) }}</template>
             </el-table-column>
             <el-table-column label="目标题" min-width="210">

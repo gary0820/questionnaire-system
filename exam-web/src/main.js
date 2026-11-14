@@ -3,6 +3,10 @@ import Vue from 'vue'
 // 必须早于所有 .vue：Element UI 官方样式要先落地，业务组件样式才能稳定覆盖它。
 import './element'
 
+// 全局移动兜底：弹层（dialog/message-box）挂在 body 上，scoped 样式够不着。
+// 全部规则包在 @media 里，宽屏无副作用。
+import './styles/mobile.css'
+
 import App from './App.vue'
 import router from './router'
 import store from './store'
