@@ -238,6 +238,38 @@ class AdminAnswerExportServiceImplTest {
     }
 
     @Test
+    void unsubmittedExportAllowsMissingSchoolFields() throws Exception {
+        List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+        when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
+        when(unsubmittedAnswerMapper.selectRoleIds(5)).thenReturn(List.of(1));
+        when(unsubmittedAnswerMapper.countCandidatesByRole(1, scopes)).thenReturn(1L);
+        when(unsubmittedAnswerMapper.countAnsweredByRole(5, 1, scopes)).thenReturn(0L);
+        UnsubmittedExportRow row = unsubmittedRow(20L, "missing", "李静");
+        row.setSchoolName(null);
+        row.setCity(null);
+        row.setCounty(null);
+        when(unsubmittedAnswerMapper.selectExportRowsByRole(
+                5, 1, scopes, null, null, null, null, 0L, 5000))
+                .thenReturn(List.of(row));
+        when(questionClient.names(List.of(5))).thenReturn(Result.ok(List.of()));
+
+        UnsubmittedExportRequestDTO query = new UnsubmittedExportRequestDTO();
+        query.setQuestionnaireIds(List.of(5));
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        service.exportUnsubmittedPackage(query, output, (processed, total) -> { });
+
+        Map<String, byte[]> entries = unzip(output.toByteArray());
+        try (XSSFWorkbook workbook = new XSSFWorkbook(
+                new ByteArrayInputStream(entries.values().iterator().next()))) {
+            var sheet = workbook.getSheetAt(0);
+            assertEquals("", sheet.getRow(1).getCell(3).getStringCellValue());
+            assertEquals("", sheet.getRow(1).getCell(4).getStringCellValue());
+            assertEquals("", sheet.getRow(1).getCell(5).getStringCellValue());
+        }
+    }
+
+    @Test
     void unsubmittedExportUsesItsOwnPermission() throws Exception {
         UserContext.set(LoginUser.builder().role(Roles.ADMIN)
                 .permissions(List.of(PermissionCodes.ANSWER_UNSUBMITTED_EXPORT)).build());

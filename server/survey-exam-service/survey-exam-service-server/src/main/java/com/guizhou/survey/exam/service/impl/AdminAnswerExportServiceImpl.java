@@ -42,6 +42,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -382,7 +383,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             state.rowIndex = 1;
             state.dataRows = 0;
         }
-        xlsxRenderer.writeRow(state.sheet, state.rowIndex++, List.of(
+        xlsxRenderer.writeRow(state.sheet, state.rowIndex++, Arrays.<Object>asList(
                 row.getUserId(), row.getUsername(), row.getRealName(), row.getSchoolName(),
                 row.getCity(), row.getCounty(), questionnaireId, questionnaireName));
         state.dataRows++;
@@ -501,7 +502,8 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                 WorkbookSpec spec = specs.get(index);
                 int fileIndex = index;
                 futures.add(CompletableFuture.supplyAsync(() -> {
-                    Path path = temporaryDirectory.resolve(fileIndex + "-" + spec.entryName());
+                    // 临时文件名只使用 ASCII；SAE 容器文件系统编码不保证是 UTF-8。
+                    Path path = temporaryDirectory.resolve(fileIndex + ".xlsx");
                     CRC32 crc = new CRC32();
                     try (CheckedOutputStream output = new CheckedOutputStream(
                             new BufferedOutputStream(Files.newOutputStream(path)), crc)) {
