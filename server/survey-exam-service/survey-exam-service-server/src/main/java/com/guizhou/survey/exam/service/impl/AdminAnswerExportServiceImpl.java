@@ -107,7 +107,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     @Override
     public void exportSubmittedPackage(AnswerExportRequestDTO query, OutputStream outputStream,
                                        ExportProgress progress) throws IOException {
-        requireAdmin();
+        requireExport(PermissionCodes.ANSWER_EXPORT);
         AnswerPageRequestDTO pageQuery = toPageQuery(query);
         boolean includeDuplicates = Boolean.TRUE.equals(query.getIncludeDuplicateRecords());
         List<SchoolScopeVO> scopes = querySupport.scopeSchools();
@@ -145,7 +145,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     @Override
     public void exportUnsubmittedPackage(UnsubmittedExportRequestDTO query, OutputStream outputStream,
                                          ExportProgress progress) throws IOException {
-        requireAdmin();
+        requireExport(PermissionCodes.ANSWER_UNSUBMITTED_EXPORT);
         UnsubmittedPageRequestDTO pageQuery = toUnsubmittedPageQuery(query);
         List<SchoolScopeVO> scopes = querySupport.scopeSchools();
         List<Integer> questionnaireIds = querySupport.questionnaireIds(pageQuery, scopes);
@@ -621,9 +621,9 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
         };
     }
 
-    private void requireAdmin() {
+    private void requireExport(String permission) {
         LoginUser user = UserContext.require();
-        if (!PermissionChecker.has(user, PermissionCodes.ANSWER_EXPORT)) {
+        if (!PermissionChecker.has(user, permission)) {
             throw new BizException(ResultCode.FORBIDDEN, "仅管理员可导出答卷数据");
         }
     }

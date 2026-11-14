@@ -7,6 +7,7 @@ import com.guizhou.survey.auth.api.client.AuthUserClient;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.LoginUser;
+import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
@@ -234,6 +235,18 @@ class AdminAnswerExportServiceImplTest {
                 new ByteArrayInputStream(entries.values().iterator().next()))) {
             assertEquals("missing", workbook.getSheetAt(0).getRow(1).getCell(1).getStringCellValue());
         }
+    }
+
+    @Test
+    void unsubmittedExportUsesItsOwnPermission() throws Exception {
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(List.of(PermissionCodes.ANSWER_UNSUBMITTED_EXPORT)).build());
+
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        service.exportUnsubmittedPackage(
+                new UnsubmittedExportRequestDTO(), output, (processed, total) -> { });
+
+        assertEquals(1, unzip(output.toByteArray()).size());
     }
 
     @Test

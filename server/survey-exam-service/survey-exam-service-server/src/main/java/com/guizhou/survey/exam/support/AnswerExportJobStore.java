@@ -14,7 +14,9 @@ import java.util.UUID;
 /**
  * 导出任务状态、队列和下载票据。
  *
- * <p>所有 key 使用相同 hash tag，兼容线上 Redis 集群；数据库不保存任务，也不新增表。
+ * <p>已答卷和未答卷分队列交替调度，避免一类任务积压后占满全部执行槽位；
+ * 旧版单队列会在运行期间自动迁移。所有 key 使用相同 hash tag，兼容线上 Redis 集群；
+ * 数据库不保存任务，也不新增表。
  */
 @Component
 @RequiredArgsConstructor
@@ -24,22 +26,70 @@ public class AnswerExportJobStore {
 
     private static final String PREFIX = "survey:exam:{answer-export}:";
     private static final String JOB_PREFIX = PREFIX + "job:";
-    private static final String PENDING_KEY = PREFIX + "pending";
+    private static final String LEGACY_PENDING_KEY = PREFIX + "pending";
+    private static final String PENDING_SUBMITTED_KEY = PREFIX + "pending:submitted";
+    private static final String PENDING_UNSUBMITTED_KEY = PREFIX + "pending:unsubmitted";
+    private static final String NEXT_KIND_KEY = PREFIX + "pending:next-kind";
     private static final String ACTIVE_KEY = PREFIX + "active";
     private static final String USER_ACTIVE_PREFIX = PREFIX + "user-active:";
     private static final String DOWNLOAD_PREFIX = PREFIX + "download:";
 
     private static final DefaultRedisScript<String> CLAIM_SCRIPT = new DefaultRedisScript<>("""
-            if redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[1]) then
+            if redis.call('ZCARD', KEYS[4]) >= tonumber(ARGV[1]) then
                 return nil
             end
-            local taskId = redis.call('LPOP', KEYS[1])
+            local nextKind = redis.call('GET', KEYS[5]) or 'SUBMITTED'
+            local taskId
+            local claimedKind
+            if nextKind == 'SUBMITTED' then
+                taskId = redis.call('LPOP', KEYS[1])
+                claimedKind = 'SUBMITTED'
+            else
+                taskId = redis.call('LPOP', KEYS[2])
+                claimedKind = 'UNSUBMITTED'
+            end
+            if not taskId then
+                if nextKind == 'SUBMITTED' then
+                    taskId = redis.call('LPOP', KEYS[2])
+                    claimedKind = 'UNSUBMITTED'
+                else
+                    taskId = redis.call('LPOP', KEYS[1])
+                    claimedKind = 'SUBMITTED'
+                end
+            end
+            if not taskId then
+                taskId = redis.call('LPOP', KEYS[3])
+                claimedKind = nextKind
+            end
             if not taskId then
                 return nil
             end
-            redis.call('ZADD', KEYS[2], ARGV[2], taskId)
+            if claimedKind == 'SUBMITTED' then
+                redis.call('SET', KEYS[5], 'UNSUBMITTED')
+            else
+                redis.call('SET', KEYS[5], 'SUBMITTED')
+            end
+            redis.call('ZADD', KEYS[4], ARGV[2], taskId)
             return taskId
             """, String.class);
+
+    private static final DefaultRedisScript<Long> MIGRATE_LEGACY_SCRIPT = new DefaultRedisScript<>("""
+            local moved = 0
+            for i = 1, tonumber(ARGV[1]) do
+                local taskId = redis.call('LPOP', KEYS[1])
+                if not taskId then
+                    return moved
+                end
+                local kind = redis.call('HGET', ARGV[2] .. taskId, 'kind')
+                if kind == 'SUBMITTED' then
+                    redis.call('RPUSH', KEYS[2], taskId)
+                elseif kind == 'UNSUBMITTED' then
+                    redis.call('RPUSH', KEYS[3], taskId)
+                end
+                moved = moved + 1
+            end
+            return moved
+            """, Long.class);
 
     private static final DefaultRedisScript<Long> HEARTBEAT_SCRIPT = new DefaultRedisScript<>("""
             if redis.call('ZSCORE', KEYS[1], ARGV[1]) then
@@ -70,7 +120,7 @@ public class AnswerExportJobStore {
                 "processedRows", "0",
                 "createdAt", Long.toString(now)));
         redis.expire(jobKey, retention());
-        redis.opsForList().rightPush(PENDING_KEY, taskId);
+        redis.opsForList().rightPush(pendingKey(kind), taskId);
     }
 
     /**
@@ -92,8 +142,18 @@ public class AnswerExportJobStore {
 
     public String claimNext() {
         long leaseUntil = System.currentTimeMillis() + Duration.ofSeconds(properties.getStaleSeconds()).toMillis();
-        return redis.execute(CLAIM_SCRIPT, List.of(PENDING_KEY, ACTIVE_KEY),
+        return redis.execute(CLAIM_SCRIPT, List.of(
+                        PENDING_SUBMITTED_KEY, PENDING_UNSUBMITTED_KEY,
+                        LEGACY_PENDING_KEY, ACTIVE_KEY, NEXT_KIND_KEY),
                 Integer.toString(properties.getMaxConcurrentJobs()), Long.toString(leaseUntil));
+    }
+
+    /** 将旧版单队列中的任务迁入按类型拆分的公平队列，最多处理一批，避免阻塞调度线程。 */
+    public long migrateLegacyPending() {
+        Long moved = redis.execute(MIGRATE_LEGACY_SCRIPT, List.of(
+                        LEGACY_PENDING_KEY, PENDING_SUBMITTED_KEY, PENDING_UNSUBMITTED_KEY),
+                "500", JOB_PREFIX);
+        return moved == null ? 0L : moved;
     }
 
     public boolean heartbeat(String taskId) {
@@ -156,7 +216,7 @@ public class AnswerExportJobStore {
             redis.opsForZSet().remove(ACTIVE_KEY, taskId);
             if ("QUEUED".equals(job.status()) || "RUNNING".equals(job.status())) {
                 redis.opsForHash().put(jobKey(taskId), "status", "QUEUED");
-                redis.opsForList().leftPush(PENDING_KEY, taskId);
+                redis.opsForList().leftPush(pendingKey(job.kind()), taskId);
             }
         }
     }
@@ -215,6 +275,10 @@ public class AnswerExportJobStore {
 
     private String jobKey(String taskId) {
         return JOB_PREFIX + taskId;
+    }
+
+    private String pendingKey(String kind) {
+        return KIND_SUBMITTED.equals(kind) ? PENDING_SUBMITTED_KEY : PENDING_UNSUBMITTED_KEY;
     }
 
     private String userActiveKey(String ownerId, String kind) {

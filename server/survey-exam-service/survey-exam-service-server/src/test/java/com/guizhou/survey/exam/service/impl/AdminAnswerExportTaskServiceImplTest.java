@@ -130,6 +130,7 @@ class AdminAnswerExportTaskServiceImplTest {
 
         verify(exportExecutor, org.mockito.Mockito.times(2))
                 .execute(org.mockito.ArgumentMatchers.any(Runnable.class));
+        verify(jobStore).migrateLegacyPending();
         verify(jobStore).requeueExpired();
     }
 

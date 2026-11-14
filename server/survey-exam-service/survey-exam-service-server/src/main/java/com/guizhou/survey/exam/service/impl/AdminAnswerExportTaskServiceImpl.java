@@ -115,6 +115,10 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
     @Scheduled(fixedDelay = 2_000L)
     public void dispatchQueuedJobs() {
         try {
+            long migrated = jobStore.migrateLegacyPending();
+            if (migrated > 0) {
+                log.info("[导出任务] 迁移旧版排队任务 {} 个", migrated);
+            }
             jobStore.requeueExpired();
             while (true) {
                 String taskId = jobStore.claimNext();
