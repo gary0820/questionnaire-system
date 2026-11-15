@@ -120,7 +120,7 @@ class AdminAnswerServiceImplTest {
     void combinesNameAndQuestionnaireFilters() {
         when(profileAnswerCountService.count(null, 7, "张", null, null, null, null))
                 .thenReturn(12L);
-        when(mapper.selectLatestIdsByProfileDescending(
+        when(mapper.selectLatestIdsByProfilePage(
                 null, 7, "张", null, null, null, null, 5L, 5))
                 .thenReturn(List.of());
         AnswerPageRequestDTO query = new AnswerPageRequestDTO();
@@ -132,7 +132,7 @@ class AdminAnswerServiceImplTest {
         service.page(query);
 
         verify(profileAnswerCountService).count(null, 7, "张", null, null, null, null);
-        verify(mapper).selectLatestIdsByProfileDescending(
+        verify(mapper).selectLatestIdsByProfilePage(
                 null, 7, "张", null, null, null, null, 5L, 5);
         verify(auth, never()).listIdsByCondition(any());
     }
@@ -160,7 +160,7 @@ class AdminAnswerServiceImplTest {
 
     @Test
     void knownTotalSkipsRepeatedCountOnPageChange() {
-        when(mapper.selectLatestIdsDescending(null, null, 10L, 10))
+        when(mapper.selectLatestIdsPage(null, null, 10L, 10))
                 .thenReturn(List.of(1L));
         when(mapper.selectList(any())).thenReturn(List.of(answer(1, 10)));
         when(questionClient.names(List.of(7))).thenReturn(Result.ok(List.of()));
@@ -177,9 +177,9 @@ class AdminAnswerServiceImplTest {
     }
 
     @Test
-    void deepPageReadsAscendingAndRestoresDescendingOrder() {
+    void deepPageAlsoReadsDescendingWithoutReversal() {
         when(latestAnswerCountService.count(null, null)).thenReturn(30L);
-        when(mapper.selectLatestIdsAscending(null, null, 0L, 10)).thenReturn(List.of(1L, 2L));
+        when(mapper.selectLatestIdsPage(null, null, 20L, 10)).thenReturn(List.of(1L, 2L));
         when(mapper.selectList(any())).thenReturn(List.of(answer(1, 10), answer(2, 10)));
         when(questionClient.names(List.of(7))).thenReturn(Result.ok(List.of()));
         when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of()));
@@ -189,9 +189,9 @@ class AdminAnswerServiceImplTest {
 
         AnswerPageVO result = service.page(query);
 
-        verify(mapper).selectLatestIdsAscending(null, null, 0L, 10);
-        assertEquals(2L, result.getRows().getFirst().getId());
-        assertEquals(1L, result.getRows().getLast().getId());
+        verify(mapper).selectLatestIdsPage(null, null, 20L, 10);
+        assertEquals(1L, result.getRows().getFirst().getId());
+        assertEquals(2L, result.getRows().getLast().getId());
     }
 
     @Test
@@ -209,7 +209,7 @@ class AdminAnswerServiceImplTest {
         when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
         when(profileAnswerCountService.count(
                 null, null, null, null, null, null, scopes)).thenReturn(1L);
-        when(mapper.selectLatestIdsByProfileDescending(
+        when(mapper.selectLatestIdsByProfilePage(
                 null, null, null, null, null, null, scopes, 0L, 1))
                 .thenReturn(List.of(1L));
         when(mapper.selectList(any())).thenReturn(List.of(answer(1, 10)));
@@ -296,7 +296,7 @@ class AdminAnswerServiceImplTest {
     private void stubGlobalPage(List<Answer> records, long total) {
         when(latestAnswerCountService.count(null, null)).thenReturn(total);
         if (total > 0) {
-            when(mapper.selectLatestIdsDescending(null, null, 0L, (int) Math.min(10L, total)))
+            when(mapper.selectLatestIdsPage(null, null, 0L, (int) Math.min(10L, total)))
                     .thenReturn(records.stream().map(Answer::getId).toList());
             if (!records.isEmpty()) {
                 when(mapper.selectList(any())).thenReturn(records, records);

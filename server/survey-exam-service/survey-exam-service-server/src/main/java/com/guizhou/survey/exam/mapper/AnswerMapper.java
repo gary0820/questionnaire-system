@@ -163,30 +163,15 @@ public interface AnswerMapper extends BaseMapper<Answer> {
 
     List<Integer> selectSubmittedQuestionnaireIds();
 
-    List<Long> selectLatestIdsDescending(
+    /** 已答卷分页：GROUP BY 松散索引扫描取每人每卷最新一条，回表 MAX(id) 决胜同秒并列。 */
+    List<Long> selectLatestIdsPage(
             @Param("userId") Long userId,
             @Param("questionnaireId") Integer questionnaireId,
             @Param("offset") long offset,
             @Param("limit") int limit);
 
-    List<Long> selectLatestIdsAscending(
-            @Param("userId") Long userId,
-            @Param("questionnaireId") Integer questionnaireId,
-            @Param("offset") long offset,
-            @Param("limit") int limit);
-
-    List<Long> selectLatestIdsByProfileDescending(
-            @Param("userId") Long userId,
-            @Param("questionnaireId") Integer questionnaireId,
-            @Param("realName") String realName,
-            @Param("schoolName") String schoolName,
-            @Param("city") String city,
-            @Param("county") String county,
-            @Param("scopes") List<SchoolScopeVO> scopes,
-            @Param("offset") long offset,
-            @Param("limit") int limit);
-
-    List<Long> selectLatestIdsByProfileAscending(
+    /** 已答卷分页（带姓名/学校/地区/辖区筛选）。 */
+    List<Long> selectLatestIdsByProfilePage(
             @Param("userId") Long userId,
             @Param("questionnaireId") Integer questionnaireId,
             @Param("realName") String realName,

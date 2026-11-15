@@ -34,8 +34,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -84,17 +82,12 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             return new AnswerPageVO(total, List.of());
         }
         int limit = (int) Math.min(query.getSize(), total - offset);
-        boolean reverse = offset > total / 2;
-        long pageOffset = reverse ? total - offset - limit : offset;
-        List<Long> pageIds = reverse
-                ? answerMapper.selectLatestIdsAscending(
-                        query.getUserId(), query.getQuestionnaireId(), pageOffset, limit)
-                : answerMapper.selectLatestIdsDescending(
-                        query.getUserId(), query.getQuestionnaireId(), pageOffset, limit);
-        if (reverse) {
-            pageIds = new ArrayList<>(pageIds);
-            Collections.reverse(pageIds);
-        }
+        // 2026-11-15：分页去重改为 GROUP BY 松散索引扫描（selectLatestIdsPage），
+        // 成本只与去重组数相关、与 offset 深浅无关。此前的 NOT EXISTS 反连接
+        // （含已废弃的“超过半页读升序”反向分支）在重复交卷数据下会随 offset
+        // 线性劣化，线上实测深页 30s+ 并触发网关 504。
+        List<Long> pageIds = answerMapper.selectLatestIdsPage(
+                query.getUserId(), query.getQuestionnaireId(), offset, limit);
         return buildPage(total, pageIds);
     }
 
@@ -125,19 +118,10 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
             return new AnswerPageVO(total, List.of());
         }
         int limit = (int) Math.min(query.getSize(), total - offset);
-        boolean reverse = offset > total / 2;
-        long pageOffset = reverse ? total - offset - limit : offset;
-        List<Long> pageIds = reverse
-                ? answerMapper.selectLatestIdsByProfileAscending(
-                        query.getUserId(), query.getQuestionnaireId(),
-                        realName, schoolName, city, county, scopes, pageOffset, limit)
-                : answerMapper.selectLatestIdsByProfileDescending(
-                        query.getUserId(), query.getQuestionnaireId(),
-                        realName, schoolName, city, county, scopes, pageOffset, limit);
-        if (reverse) {
-            pageIds = new ArrayList<>(pageIds);
-            Collections.reverse(pageIds);
-        }
+        // 同 pageInternal：反向（升序）分支在重复交卷数据下会退化为几十万行扫描，一律倒序正读。
+        List<Long> pageIds = answerMapper.selectLatestIdsByProfilePage(
+                query.getUserId(), query.getQuestionnaireId(),
+                realName, schoolName, city, county, scopes, offset, limit);
         return buildPage(total, pageIds);
     }
 

@@ -78,18 +78,9 @@
     <include refid="ScopeConditions"/>
   </sql>
 
-  <sql id="LatestAnswerCondition">
-    AND NOT EXISTS (
-      SELECT 1
-      FROM survey_exam.answer AS newer FORCE INDEX(idx_user_questionnaire_time)
-      WHERE newer.user_id = a.user_id
-        AND newer.questionnaire_id = a.questionnaire_id
-        AND (
-          newer.create_time &gt; a.create_time
-          OR (newer.create_time = a.create_time AND newer.id &gt; a.id)
-        )
-    )
-  </sql>
+  <!-- 2026-11-15：原 LatestAnswerCondition（逐行 NOT EXISTS 反连接去重）已废弃删除。
+       分页统一改用「GROUP BY 松散索引扫描 + 回表 MAX(id)」模式（见 selectLatestIdsPage），
+       重复交卷账号（单人数万行）不再触发按行探测整分区。 -->
 
   <select id="countByProfile" resultType="long">
     <choose>
@@ -170,99 +161,61 @@
     ORDER BY a.questionnaire_id
   </select>
 
-  <select id="selectLatestIdsDescending" resultType="java.lang.Long">
-    SELECT a.id
-    FROM survey_exam.answer AS a
-    <choose>
-      <when test="questionnaireId != null">
-        FORCE INDEX(idx_questionnaire_time)
-      </when>
-      <when test="userId != null">
-        FORCE INDEX(idx_user_questionnaire_time)
-      </when>
-      <otherwise>
-        FORCE INDEX(idx_create_time_id_desc)
-      </otherwise>
-    </choose>
-    WHERE 1 = 1
-    <if test="userId != null">
-      AND a.user_id = #{userId}
-    </if>
-    <if test="questionnaireId != null">
-      AND a.questionnaire_id = #{questionnaireId}
-    </if>
-    <include refid="LatestAnswerCondition"/>
-    ORDER BY a.create_time DESC, a.id DESC
+  <!-- 2026-11-15：分页去重从「逐行 NOT EXISTS 反连接」改为「GROUP BY 松散索引扫描 + 回表 MAX(id) 决胜」，
+       与导出 selectExportRowsAfter、countLatestByQuestionnaire 同款模式。
+       原 antijoin 要对扫描到的每一行探测一次「是否有更新答卷」，重复交卷账号（单人数万行）的
+       探测会扫整个索引分区，成本随 offset 线性放大（线上实测深页 30s+ / 504）。
+       新方案只有 O(去重组数) 次索引操作（当前约 1.3 万组），与 offset 深浅无关。 -->
+  <select id="selectLatestIdsPage" resultType="java.lang.Long">
+    SELECT t.latest_id
+    FROM (
+      SELECT l.user_id, l.questionnaire_id, l.latest_time, MAX(a.id) AS latest_id
+      FROM (
+        SELECT a.user_id, a.questionnaire_id, MAX(a.create_time) AS latest_time
+        FROM survey_exam.answer AS a FORCE INDEX(idx_user_questionnaire_time)
+        WHERE 1 = 1
+        <if test="userId != null">
+          AND a.user_id = #{userId}
+        </if>
+        <if test="questionnaireId != null">
+          AND a.questionnaire_id = #{questionnaireId}
+        </if>
+        GROUP BY a.user_id, a.questionnaire_id
+      ) l
+      JOIN survey_exam.answer AS a FORCE INDEX(idx_user_questionnaire_time)
+        ON a.user_id = l.user_id
+       AND a.questionnaire_id = l.questionnaire_id
+       AND a.create_time = l.latest_time
+      GROUP BY l.user_id, l.questionnaire_id, l.latest_time
+    ) t
+    ORDER BY t.latest_time DESC, t.latest_id DESC
     LIMIT #{limit} OFFSET #{offset}
   </select>
 
-  <select id="selectLatestIdsAscending" resultType="java.lang.Long">
-    SELECT a.id
-    FROM survey_exam.answer AS a
-    <choose>
-      <when test="questionnaireId != null">
-        FORCE INDEX(idx_questionnaire_time)
-      </when>
-      <when test="userId != null">
-        FORCE INDEX(idx_user_questionnaire_time)
-      </when>
-      <otherwise>
-        FORCE INDEX(idx_create_time_id)
-      </otherwise>
-    </choose>
-    WHERE 1 = 1
-    <if test="userId != null">
-      AND a.user_id = #{userId}
-    </if>
-    <if test="questionnaireId != null">
-      AND a.questionnaire_id = #{questionnaireId}
-    </if>
-    <include refid="LatestAnswerCondition"/>
-    ORDER BY a.create_time ASC, a.id ASC
-    LIMIT #{limit} OFFSET #{offset}
-  </select>
+  <!-- 2026-11-15：升序（反向读取）分支已删除。压测把同一账号的重复交卷灌进 answer
+       （5000 万行去重只剩 1001 条最新），升序扫描要从最老端滤掉几十万行才凑满一页
+       （线上 EXPLAIN ANALYZE 实测 36.8s，触发网关 504）；倒序分支从最新端读，
+       无论是否重复提交都稳定 0.3s～2.5s，故所有分页统一走倒序。 -->
 
-  <select id="selectLatestIdsByProfileDescending" resultType="java.lang.Long">
-    SELECT a.id
-    FROM survey_exam.answer AS a
-    <choose>
-      <when test="questionnaireId != null">
-        FORCE INDEX(idx_questionnaire_time)
-      </when>
-      <when test="userId != null">
-        FORCE INDEX(idx_user_questionnaire_time)
-      </when>
-      <otherwise>
-        FORCE INDEX(idx_create_time_id_desc)
-      </otherwise>
-    </choose>
-    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
-    WHERE 1 = 1
-    <include refid="ProfileConditions"/>
-    <include refid="LatestAnswerCondition"/>
-    ORDER BY a.create_time DESC, a.id DESC
-    LIMIT #{limit} OFFSET #{offset}
-  </select>
-
-  <select id="selectLatestIdsByProfileAscending" resultType="java.lang.Long">
-    SELECT a.id
-    FROM survey_exam.answer AS a
-    <choose>
-      <when test="questionnaireId != null">
-        FORCE INDEX(idx_questionnaire_time)
-      </when>
-      <when test="userId != null">
-        FORCE INDEX(idx_user_questionnaire_time)
-      </when>
-      <otherwise>
-        FORCE INDEX(idx_create_time_id)
-      </otherwise>
-    </choose>
-    JOIN survey_auth.exam_user AS u ON u.id = a.user_id
-    WHERE 1 = 1
-    <include refid="ProfileConditions"/>
-    <include refid="LatestAnswerCondition"/>
-    ORDER BY a.create_time ASC, a.id ASC
+  <select id="selectLatestIdsByProfilePage" resultType="java.lang.Long">
+    SELECT t.latest_id
+    FROM (
+      SELECT l.user_id, l.questionnaire_id, l.latest_time, MAX(a.id) AS latest_id
+      FROM (
+        SELECT a.user_id, a.questionnaire_id, MAX(a.create_time) AS latest_time
+        FROM survey_exam.answer AS a FORCE INDEX(idx_user_questionnaire_time)
+        JOIN survey_auth.exam_user AS u ON u.id = a.user_id
+        WHERE 1 = 1
+        <include refid="ProfileConditions"/>
+        GROUP BY a.user_id, a.questionnaire_id
+      ) l
+      JOIN survey_exam.answer AS a FORCE INDEX(idx_user_questionnaire_time)
+        ON a.user_id = l.user_id
+       AND a.questionnaire_id = l.questionnaire_id
+       AND a.create_time = l.latest_time
+      GROUP BY l.user_id, l.questionnaire_id, l.latest_time
+    ) t
+    ORDER BY t.latest_time DESC, t.latest_id DESC
     LIMIT #{limit} OFFSET #{offset}
   </select>
 

@@ -47,16 +47,17 @@ class AnswerLatestRecordQueryXmlTest {
     }
 
     @Test
-    void answerListUsesLatestOnlyConditionBeforePagination() {
+    void answerListDedupUsesLooseIndexScanInsteadOfAntijoin() {
         Map<String, Object> params = new HashMap<>();
         params.put("userId", null);
         params.put("questionnaireId", null);
         params.put("offset", 0L);
         params.put("limit", 10);
         String sql = boundSql(
-                "com.guizhou.survey.exam.mapper.AnswerMapper.selectLatestIdsDescending", params);
-        assertThat(sql).contains("NOT EXISTS", "newer.user_id = a.user_id",
-                "newer.questionnaire_id = a.questionnaire_id", "ORDER BY a.create_time DESC, a.id DESC");
+                "com.guizhou.survey.exam.mapper.AnswerMapper.selectLatestIdsPage", params);
+        assertThat(sql).contains("MAX(a.create_time)", "GROUP BY a.user_id, a.questionnaire_id",
+                "MAX(a.id) AS latest_id", "ORDER BY t.latest_time DESC, t.latest_id DESC")
+                .doesNotContain("NOT EXISTS");
     }
 
     @Test
