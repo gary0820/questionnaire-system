@@ -5,6 +5,8 @@ import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.util.MojibakeRepair;
 import com.guizhou.survey.question.api.dto.QuestionDTO;
+import com.guizhou.survey.question.api.dto.QuestionInputConfigDTO;
+import com.guizhou.survey.question.api.dto.QuestionInputFieldDTO;
 import com.guizhou.survey.question.api.dto.QuestionMatrixDTO;
 import com.guizhou.survey.question.api.dto.QuestionMatrixItemDTO;
 import com.guizhou.survey.question.api.dto.QuestionOptionDTO;
@@ -13,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -99,6 +102,45 @@ class AnswerExportRowRendererTest {
         assertEquals("希望能有更多的课外活动", MojibakeRepair.repair("希望能有更多的课外活动"));
         assertEquals("normal text", MojibakeRepair.repair("normal text"));
         assertEquals("老师讲课很有趣", MojibakeRepair.repair("è€å¸ˆè®²è¯¾å¾ˆæœ‰è¶£"));
+    }
+
+    @Test
+    void exportsSeparateInputAndSelectionColumnsWithNumericZero() {
+        QuestionDTO multi = question(13, "13", "教师人数", 7);
+        multi.setInputCfg(config(field("a", "骨干"), field("b", "高级")));
+        QuestionDTO choice = question(14, "14", "课题数量", 8, option("A", "国家级"), option("B", "省级"));
+        choice.setInputCfg(config(field("A", "国家级")));
+        QuestionDTO single = question(22, "22", "图书室", 9, option("A", "是"), option("B", "否"));
+        single.setInputCfg(config(field("quantity", "藏书量")));
+        QuestionnairePaperDTO paper = new QuestionnairePaperDTO();
+        paper.setName("校长问卷");
+        paper.setQuestions(List.of(multi, choice, single));
+        Answer answer = answerWithJson("""
+                [{"questionId":13,"value":{"a":0,"b":3}},
+                 {"questionId":14,"value":{"selected":["A"],"values":{"A":2}}},
+                 {"questionId":22,"value":{"selected":"B","quantity":0}}]
+                """, 1L);
+        AnswerExportRowRenderer.SubmittedLayout layout = renderer.buildSubmittedLayout(List.of(paper));
+        List<Object> values = renderer.submittedRowValues(answer, null, paper, layout);
+        assertEquals(7, layout.questionHeaders().size());
+        assertEquals(List.of(0, 3, "是", 2, "否", "否", 0), values.subList(7, values.size()));
+        assertTrue(layout.questionHeaders().getFirst().contains("骨干"));
+    }
+
+    private QuestionInputConfigDTO config(QuestionInputFieldDTO... fields) {
+        QuestionInputConfigDTO config = new QuestionInputConfigDTO();
+        config.setFields(List.of(fields));
+        config.setFixedValues(Map.of());
+        return config;
+    }
+
+    private QuestionInputFieldDTO field(String key, String label) {
+        QuestionInputFieldDTO field = new QuestionInputFieldDTO();
+        field.setKey(key);
+        field.setLabel(label);
+        field.setType("integer");
+        field.setRequired(true);
+        return field;
     }
 
     private QuestionnairePaperDTO paper() {

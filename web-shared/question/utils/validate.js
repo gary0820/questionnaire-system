@@ -32,8 +32,13 @@ export function isAnswered (qType, value) {
         item.indexOf(OTHER_PREFIX) === 0 &&
         item.slice(OTHER_PREFIX.length).trim() === ''))
     case Q_TYPE.MATRIX:
+    case Q_TYPE.MULTI_INPUT:
       if (!value || typeof value !== 'object' || Array.isArray(value)) return false
       return Object.keys(value).some(key => !isBlank(value[key]))
+    case Q_TYPE.MULTIPLE_INPUT:
+      return !!value && Array.isArray(value.selected) && value.selected.length > 0
+    case Q_TYPE.SINGLE_NUMBER:
+      return !!value && typeof value.selected === 'string' && value.selected.trim() !== ''
     case Q_TYPE.TEXT:
       return typeof value === 'string' && value.trim() !== ''
     default: {
@@ -52,11 +57,44 @@ export function isAnswered (qType, value) {
  */
 export function validateOne (question, value) {
   const q = question || {}
-  if (!isRequiredOf(q)) return { ok: true, msg: '' }
+  const type = Number(q.qType)
+  const selectedValues = type === Q_TYPE.MULTIPLE ? (Array.isArray(value) ? value : []) : [value]
+  if ([Q_TYPE.SINGLE, Q_TYPE.MULTIPLE].indexOf(type) !== -1 && selectedValues.some(item =>
+    typeof item === 'string' && item.indexOf(OTHER_PREFIX) === 0 && item.slice(OTHER_PREFIX.length).trim() === '')) {
+    return { ok: false, msg: '请填写「其他」的具体内容' }
+  }
 
   if (!isAnswered(q.qType, value)) {
-    return { ok: false, msg: q.isRequired ? '本题为必答题' : '本题为必答题' }
+    return isRequiredOf(q) ? { ok: false, msg: '本题为必答题' } : { ok: true, msg: '' }
   }
+
+  const fields = (q.inputCfg && q.inputCfg.fields) || []
+  if (type === Q_TYPE.MULTI_INPUT) {
+    for (const field of fields) {
+      const error = validateInput(field, value[field.key])
+      if (error) return { ok: false, msg: error }
+    }
+  }
+  if (type === Q_TYPE.MULTIPLE_INPUT) {
+    const values = value.values || {}
+    for (const key of value.selected) {
+      const field = fields.find(item => item.key === key)
+      if (field) {
+        const error = validateInput(field, values[key])
+        if (error) return { ok: false, msg: error }
+      }
+    }
+  }
+  if (type === Q_TYPE.SINGLE_NUMBER && fields.length) {
+    const error = validateInput(fields[0], value.quantity)
+    if (error) return { ok: false, msg: error }
+    const fixed = (q.inputCfg && q.inputCfg.fixedValues) || {}
+    if (Object.prototype.hasOwnProperty.call(fixed, value.selected) && Number(value.quantity) !== Number(fixed[value.selected])) {
+      return { ok: false, msg: '该选项的数量必须为 ' + fixed[value.selected] }
+    }
+  }
+
+  if (!isRequiredOf(q)) return { ok: true, msg: '' }
 
   // 矩阵题的"必答"要逐行判：只答一半等于漏答
   if (Number(q.qType) === Q_TYPE.MATRIX) {
@@ -69,6 +107,21 @@ export function validateOne (question, value) {
   }
 
   return { ok: true, msg: '' }
+}
+
+function validateInput (field, value) {
+  if (isBlank(value)) return field.required ? '请填写「' + field.label + '」' : ''
+  if (field.type === 'text') return String(value).trim().length <= 500 ? '' : '「' + field.label + '」不能超过500字符'
+  const text = String(value).trim()
+  const valid = field.type === 'integer' ? /^-?\d+$/.test(text) : /^-?\d+(?:\.\d{1,6})?$/.test(text)
+  const number = Number(text)
+  const significant = text.replace(/^-/, '').replace('.', '').replace(/^0+/, '').replace(/0+$/, '')
+  if (!valid || significant.length > 15 || !Number.isFinite(number) || Math.abs(number) >= 1e12 ||
+      (field.min !== null && field.min !== undefined && number < Number(field.min)) ||
+      (field.max !== null && field.max !== undefined && number > Number(field.max))) {
+    return '「' + field.label + '」不符合数字范围或精度要求'
+  }
+  return ''
 }
 
 /**

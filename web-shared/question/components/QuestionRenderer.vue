@@ -4,10 +4,15 @@
     class="question-renderer"
     :class="{ 'is-error': !!error, 'is-disabled': disabled }"
   >
-    <question-stem v-if="showStem" :question="model" :index="index" />
+    <question-stem v-if="showStem" :question="model" :index="index">
+      <multi-input-question v-if="inlineFields" :question="model" :value="value" :disabled="disabled" inline
+                            @input="onInput" />
+      <template v-else>{{ model.title }}</template>
+    </question-stem>
 
     <component
       :is="componentName"
+      v-if="!inlineFields || !showStem"
       :question="model"
       :value="value"
       :disabled="disabled"
@@ -38,6 +43,9 @@ import ScaleQuestion from './ScaleQuestion.vue'
 import TextQuestion from './TextQuestion.vue'
 import MatrixQuestion from './MatrixQuestion.vue'
 import AttentionCheck from './AttentionCheck.vue'
+import MultiInputQuestion from './MultiInputQuestion.vue'
+import MultipleInputQuestion from './MultipleInputQuestion.vue'
+import SingleNumberQuestion from './SingleNumberQuestion.vue'
 import { Q_TYPE_COMPONENT, FALLBACK_COMPONENT } from '../constants'
 import { normalizeQuestion } from '../utils/question'
 
@@ -51,7 +59,10 @@ export default {
     ScaleQuestion,
     TextQuestion,
     MatrixQuestion,
-    AttentionCheck
+    AttentionCheck,
+    MultiInputQuestion,
+    MultipleInputQuestion,
+    SingleNumberQuestion
   },
 
   props: {
@@ -76,6 +87,10 @@ export default {
 
     componentName () {
       return Q_TYPE_COMPONENT[this.model.qType] || FALLBACK_COMPONENT
+    },
+
+    inlineFields () {
+      return this.model.qType === 7 && /\{\{[A-Za-z0-9_-]+\}\}/.test(this.model.title)
     },
 
     errorText () {

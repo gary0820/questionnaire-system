@@ -105,7 +105,7 @@ export default {
     questionnaireNav () { return this.questionnaires.map(item => ({ key: String(item.id), label: item.name, disabled: this.busy })) },
     currentQuestionnaire () { return this.questionnaires.find(item => item.id === this.currentId) || {} },
     sourceQuestion () { return this.questions.find(item => item.id === this.form.sourceQuestionId) },
-    choiceSource () { return !!this.sourceQuestion && [1, 2, 3, 6].includes(this.sourceQuestion.qType) },
+    choiceSource () { return !!this.sourceQuestion && [1, 2, 3, 6, 8, 9].includes(this.sourceQuestion.qType) },
     sourceOptions () { return this.choiceSource ? this.sourceQuestion.options : [] },
     targetQuestions () {
       if (!this.sourceQuestion) return []

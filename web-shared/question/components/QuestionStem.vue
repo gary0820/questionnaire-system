@@ -1,7 +1,7 @@
 <template>
   <div class="q-stem">
     <span class="q-stem__no">{{ noText }}</span>
-    <span class="q-stem__title">{{ question.title }}</span>
+    <span class="q-stem__title"><slot>{{ question.title }}</slot></span>
     <span v-if="required" class="q-stem__required" title="必答题">*</span>
   </div>
 </template>

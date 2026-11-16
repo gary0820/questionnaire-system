@@ -60,6 +60,9 @@ const rendererComponent = loadComponent('QuestionRenderer.vue', {
   './TextQuestion.vue': {},
   './MatrixQuestion.vue': {},
   './AttentionCheck.vue': {},
+  './MultiInputQuestion.vue': {},
+  './MultipleInputQuestion.vue': {},
+  './SingleNumberQuestion.vue': {},
   '../constants': constants,
   '../utils/question': questionUtils
 })

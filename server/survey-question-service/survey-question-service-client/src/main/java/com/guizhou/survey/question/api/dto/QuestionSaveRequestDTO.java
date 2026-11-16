@@ -51,9 +51,9 @@ public class QuestionSaveRequestDTO {
 
     /** 题型，枚举语义由服务层校验。 */
     @NotNull(message = "题型不能为空")
-    @Min(value = 1, message = "题型必须为1至6")
-    @Max(value = 6, message = "题型必须为1至6")
-    @Schema(description = "1单选，2多选，3量表，4填空，5矩阵，6注意力")
+    @Min(value = 1, message = "题型必须为1至9")
+    @Max(value = 9, message = "题型必须为1至9")
+    @Schema(description = "1单选，2多选，3量表，4填空，5矩阵，6注意力，7多填空，8多选填空，9单选加数量")
     @JsonProperty("qType")
     @Getter(onMethod_ = @JsonProperty("qType"))
     private Integer qType;
@@ -81,4 +81,8 @@ public class QuestionSaveRequestDTO {
     @Valid
     @Schema(description = "矩阵配置，非矩阵题为null")
     private QuestionMatrixDTO matrixCfg;
+
+    /** 新题型配置，旧题型为空。 */
+    @Valid
+    private QuestionInputConfigDTO inputCfg;
 }

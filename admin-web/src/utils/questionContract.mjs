@@ -1,5 +1,5 @@
 /** question v1 契约的表单白名单/快速提示；服务端校验仍是最终边界。保持纯函数便于自测。 */
-const CHOICE_TYPES = [1, 2, 3, 6]
+const CHOICE_TYPES = [1, 2, 3, 6, 8, 9]
 const KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 
 function requireValue (condition, message) {
@@ -47,7 +47,7 @@ export function nextAxisKey (axis, prefix) {
 }
 
 export function changeQuestionType (question, qType) {
-  const next = { ...question, qType, options: [], matrixCfg: null, scoreType: null }
+  const next = { ...question, qType, options: [], matrixCfg: null, inputCfg: null, scoreType: null }
   if (CHOICE_TYPES.includes(qType)) {
     next.options = ['A', 'B'].map(key => ({ key, label: '', score: null, isOther: false }))
   }
@@ -66,6 +66,10 @@ export function changeQuestionType (question, qType) {
     next.options[0].score = 0
     next.options[1].score = 1
   }
+  const field = (key, label) => ({ key, label, type: 'integer', unit: '', required: true, min: 0, max: null })
+  if (qType === 7) next.inputCfg = { fields: [field('f1', '')], fixedValues: {} }
+  if (qType === 8) next.inputCfg = { fields: [field('A', '选项 A')], fixedValues: {} }
+  if (qType === 9) next.inputCfg = { fields: [field('quantity', '数量')], fixedValues: {} }
   return next
 }
 
@@ -88,7 +92,7 @@ export function questionnaireRequest (form, isEdit) {
 }
 
 export function questionRequest (form) {
-  const qType = integer(form.qType, 1, 6, '请选择有效题型')
+  const qType = integer(form.qType, 1, 9, '请选择有效题型')
   const title = nullableText(form.title)
   requireValue(title && title.length <= 600, '题干须为 1 至 600 字符')
   const qNo = nullableText(form.qNo)
@@ -107,6 +111,7 @@ export function questionRequest (form) {
   })
   if (CHOICE_TYPES.includes(qType)) requireValue(options.length >= 2, '选择类题目至少需要两个选项')
   else requireValue(options.length === 0 && scoreType === null, '填空或矩阵题不能配置选项和计分方向')
+  if (qType >= 7) requireValue(scoreType === null, '新题型暂不支持计分')
   const others = options.filter(item => item.isOther).length
   requireValue(others <= 1 && (!others || [1, 2].includes(qType)), '只有单选/多选允许一个其他选项')
   if (qType === 6) {
@@ -123,13 +128,53 @@ export function questionRequest (form) {
     requireValue(matrix.rows.length >= 1 && matrix.cols.length >= 2, '矩阵至少需要一行、两列')
     matrixCfg = { rows: items(matrix.rows, '矩阵行'), cols: items(matrix.cols, '矩阵列') }
   }
-  return {
+  const request = {
     questionnaireId: integer(form.questionnaireId, 1, 2147483647, '请选择问卷'),
     orderNo: integer(form.orderNo, 1, 2147483647, '题目顺序须为正整数'),
     qNo, section, title, qType,
     isRequired: integer(form.isRequired, 0, 1, '必答状态不合法'),
     scoreType, options, matrixCfg
   }
+  if (qType >= 7) {
+    const cfg = form.inputCfg || {}
+    const originalFields = cfg.fields || []
+    requireValue(originalFields.length >= 1 && originalFields.length <= 50, '填空数量须为 1 至 50')
+    const baseFields = items(originalFields, '填空')
+    const optionKeys = new Set(options.map(option => option.key))
+    const fields = baseFields.map((item, index) => {
+      const source = originalFields[index]
+      requireValue(item.label.length <= 120, '填空名称不能超过 120 字符')
+      requireValue(['text', 'integer', 'decimal'].includes(source.type), '请选择有效的填空类型')
+      requireValue(typeof source.required === 'boolean', '请选择填空必填状态')
+      const unit = nullableText(source.unit)
+      requireValue(!unit || unit.length <= 20, '单位不能超过 20 字符')
+      const min = source.min === '' || source.min === undefined ? null : source.min
+      const max = source.max === '' || source.max === undefined ? null : source.max
+      requireValue((min === null || (typeof min === 'number' && Number.isFinite(min))) &&
+        (max === null || (typeof max === 'number' && Number.isFinite(max))) &&
+        (min === null || max === null || min <= max), '数字范围不合法')
+      requireValue(source.type !== 'text' || (min === null && max === null), '文本填空不能设置数字范围')
+      if (qType === 8) requireValue(optionKeys.has(item.key), '选项填空必须对应已有选项')
+      return { ...item, type: source.type, unit, required: source.required, min, max }
+    })
+    if (qType === 7) {
+      const fieldKeys = new Set(fields.map(field => field.key))
+      const tokens = title.match(/\{\{[A-Za-z0-9_-]{1,64}\}\}/g) || []
+      requireValue(tokens.every(token => fieldKeys.has(token.slice(2, -2))), '题干中的填空标记不存在')
+    }
+    if (qType === 9) requireValue(fields.length === 1 && fields[0].type !== 'text' && fields[0].required, '单选加数量须配置一个必填数字字段')
+    const fixedValues = cfg.fixedValues || {}
+    requireValue(qType === 9 || Object.keys(fixedValues).length === 0, '只有单选加数量可以设置固定数量')
+    Object.keys(fixedValues).forEach(key => {
+      const value = fixedValues[key]
+      const field = fields[0]
+      requireValue(optionKeys.has(key) && typeof value === 'number' && Number.isFinite(value) &&
+        (field.type !== 'integer' || Number.isInteger(value)) &&
+        (field.min === null || value >= field.min) && (field.max === null || value <= field.max), '固定数量不合法')
+    })
+    request.inputCfg = { fields, fixedValues }
+  }
+  return request
 }
 
 export function ruleRequest (form, questions, rules) {

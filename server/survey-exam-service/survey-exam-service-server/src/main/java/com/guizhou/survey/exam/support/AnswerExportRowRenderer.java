@@ -7,6 +7,7 @@ import com.guizhou.survey.exam.api.vo.AnswerDetailVO;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.util.MojibakeRepair;
 import com.guizhou.survey.question.api.dto.QuestionDTO;
+import com.guizhou.survey.question.api.dto.QuestionInputFieldDTO;
 import com.guizhou.survey.question.api.dto.QuestionMatrixDTO;
 import com.guizhou.survey.question.api.dto.QuestionMatrixItemDTO;
 import com.guizhou.survey.question.api.dto.QuestionOptionDTO;
@@ -38,13 +39,17 @@ public class AnswerExportRowRenderer {
     private static final int TEXT = 4;
     private static final int MATRIX = 5;
     private static final int ATTENTION = 6;
+    private static final int MULTI_INPUT = 7;
+    private static final int MULTIPLE_INPUT = 8;
+    private static final int SINGLE_NUMBER = 9;
 
     private final ObjectMapper objectMapper;
 
     /** 已答卷的所有题目列，题目 ID 作为内部定位键，不直接输出。 */
     public record SubmittedLayout(List<Integer> questionIds,
                                   Map<Integer, QuestionDTO> questionById,
-                                  List<String> questionHeaders) {
+                                  List<String> questionHeaders,
+                                  List<String> partKeys) {
     }
 
     public SubmittedLayout buildSubmittedLayout(List<QuestionnairePaperDTO> papers) {
@@ -55,24 +60,48 @@ public class AnswerExportRowRenderer {
             }
             for (QuestionDTO question : paper.getQuestions()) {
                 if (question.getId() != null) {
-                    columns.add(new QuestionColumn(paper, question));
+                    Integer type = question.getQType();
+                    if (Integer.valueOf(MULTI_INPUT).equals(type) && question.getInputCfg() != null) {
+                        for (QuestionInputFieldDTO field : question.getInputCfg().getFields()) {
+                            columns.add(new QuestionColumn(paper, question,
+                                    "field:" + field.getKey(), field.getLabel()));
+                        }
+                    } else if (Integer.valueOf(MULTIPLE_INPUT).equals(type) && question.getInputCfg() != null) {
+                        for (QuestionOptionDTO option : question.getOptions()) {
+                            columns.add(new QuestionColumn(paper, question, "selected:" + option.getKey(),
+                                    option.getLabel() + "（是否选择）"));
+                            for (QuestionInputFieldDTO field : question.getInputCfg().getFields()) {
+                                if (field.getKey().equals(option.getKey())) {
+                                    columns.add(new QuestionColumn(paper, question, "input:" + option.getKey(),
+                                            option.getLabel() + "（填写内容）"));
+                                }
+                            }
+                        }
+                    } else if (Integer.valueOf(SINGLE_NUMBER).equals(type) && question.getInputCfg() != null) {
+                        columns.add(new QuestionColumn(paper, question, "choice", "选择"));
+                        columns.add(new QuestionColumn(paper, question, "quantity",
+                                question.getInputCfg().getFields().getFirst().getLabel()));
+                    } else {
+                        columns.add(new QuestionColumn(paper, question, "", ""));
+                    }
                 }
             }
         }
 
         Map<String, Long> repeatedHeaders = columns.stream()
-                .collect(Collectors.groupingBy(column -> baseQuestionHeader(column.question()), Collectors.counting()));
+                .collect(Collectors.groupingBy(this::columnHeader, Collectors.counting()));
         List<Integer> questionIds = columns.stream().map(column -> column.question().getId()).toList();
         Map<Integer, QuestionDTO> questionById = columns.stream().collect(Collectors.toMap(
                 column -> column.question().getId(), QuestionColumn::question, (left, right) -> left,
                 LinkedHashMap::new));
         List<String> headers = columns.stream()
-                .map(column -> repeatedHeaders.get(baseQuestionHeader(column.question())) > 1
+                .map(column -> repeatedHeaders.get(columnHeader(column)) > 1
                         ? Objects.toString(column.paper().getName(), "未命名问卷")
-                                + " / " + baseQuestionHeader(column.question())
-                        : baseQuestionHeader(column.question()))
+                                + " / " + columnHeader(column)
+                        : columnHeader(column))
                 .toList();
-        return new SubmittedLayout(List.copyOf(questionIds), Map.copyOf(questionById), headers);
+        return new SubmittedLayout(List.copyOf(questionIds), Map.copyOf(questionById), headers,
+                columns.stream().map(QuestionColumn::partKey).toList());
     }
 
     /** 已答卷 Excel 行值，固定列在前、题目列在后。 */
@@ -148,9 +177,11 @@ public class AnswerExportRowRenderer {
             Map<Integer, Object> valueByQuestion = new HashMap<>();
             answers.forEach(item -> valueByQuestion.put(item.getQuestionId(), item.getValue()));
             List<Object> columns = new ArrayList<>(layout.questionIds().size());
-            for (Integer questionId : layout.questionIds()) {
+            for (int index = 0; index < layout.questionIds().size(); index++) {
+                Integer questionId = layout.questionIds().get(index);
                 columns.add(readableAnswer(
-                        layout.questionById().get(questionId), valueByQuestion.get(questionId)));
+                        layout.questionById().get(questionId), valueByQuestion.get(questionId),
+                        layout.partKeys().get(index)));
             }
             return List.copyOf(columns);
         }
@@ -171,9 +202,11 @@ public class AnswerExportRowRenderer {
         row.add(user == null ? null : user.getCounty());
         row.add(paper == null ? null : paper.getName());
         row.add(answer.getCreateTime() == null ? null : TIME_FORMAT.format(answer.getCreateTime()));
-        for (Integer questionId : layout.questionIds()) {
+        for (int index = 0; index < layout.questionIds().size(); index++) {
+            Integer questionId = layout.questionIds().get(index);
             row.add(applicableQuestionIds.contains(questionId)
-                    ? readableAnswer(layout.questionById().get(questionId), valueByQuestion.get(questionId))
+                    ? readableAnswer(layout.questionById().get(questionId), valueByQuestion.get(questionId),
+                            layout.partKeys().get(index))
                     : "");
         }
         return row;
@@ -190,7 +223,7 @@ public class AnswerExportRowRenderer {
         }
     }
 
-    private String readableAnswer(QuestionDTO question, Object rawValue) {
+    private Object readableAnswer(QuestionDTO question, Object rawValue, String partKey) {
         if (question == null) {
             return "未作答";
         }
@@ -198,6 +231,28 @@ public class AnswerExportRowRenderer {
             return "未作答";
         }
         Integer type = question.getQType();
+        if (rawValue instanceof Map<?, ?> values && type != null && type >= MULTI_INPUT && type <= SINGLE_NUMBER) {
+            if (partKey.startsWith("field:")) {
+                Object item = values.get(partKey.substring("field:".length()));
+                return item == null ? "" : item instanceof Number ? item : scalar(item);
+            }
+            if (partKey.startsWith("selected:")) {
+                String key = partKey.substring("selected:".length());
+                return values.get("selected") instanceof Collection<?> selected && selected.contains(key) ? "是" : "否";
+            }
+            if (partKey.startsWith("input:")) {
+                String key = partKey.substring("input:".length());
+                Object item = values.get("values") instanceof Map<?, ?> inputs ? inputs.get(key) : null;
+                return item == null ? "" : item instanceof Number ? item : scalar(item);
+            }
+            if ("choice".equals(partKey)) {
+                return formatOption(question.getOptions(), values.get("selected"));
+            }
+            if ("quantity".equals(partKey)) {
+                Object item = values.get("quantity");
+                return item == null ? "" : item instanceof Number ? item : scalar(item);
+            }
+        }
         if (type != null && type == MULTIPLE) {
             return formatMultiple(question.getOptions(), rawValue);
         }
@@ -275,11 +330,17 @@ public class AnswerExportRowRenderer {
             parts.add(question.getQNo());
         }
         if (question.getTitle() != null && !question.getTitle().isBlank()) {
-            parts.add(question.getTitle());
+            parts.add(question.getTitle().replaceAll("\\{\\{[A-Za-z0-9_-]+}}", "____"));
         }
         return parts.isEmpty() ? "题目" + question.getId() : String.join(" ", parts);
     }
 
-    private record QuestionColumn(QuestionnairePaperDTO paper, QuestionDTO question) {
+    /** 生成重复标题判断和实际表头共用的列名称。 */
+    private String columnHeader(QuestionColumn column) {
+        String base = baseQuestionHeader(column.question());
+        return column.partLabel().isBlank() ? base : base + " / " + column.partLabel();
+    }
+
+    private record QuestionColumn(QuestionnairePaperDTO paper, QuestionDTO question, String partKey, String partLabel) {
     }
 }

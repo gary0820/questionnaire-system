@@ -98,6 +98,7 @@ export function normalizeQuestion (q) {
     qType: isNaN(qType) ? 4 : qType,
     options: normalizeOptions(source.options),
     matrix,
+    inputCfg: parseJson(source.inputCfg !== undefined ? source.inputCfg : source.input_cfg, null),
     isRequired: isRequiredOf(source),
     scoreType: source.scoreType !== undefined ? source.scoreType : (source.score_type || ''),
     orderNo: Number(source.orderNo !== undefined ? source.orderNo : source.order_no) || 0

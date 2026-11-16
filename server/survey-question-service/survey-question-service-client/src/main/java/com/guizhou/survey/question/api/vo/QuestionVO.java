@@ -3,6 +3,7 @@ package com.guizhou.survey.question.api.vo;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.guizhou.survey.question.api.dto.QuestionMatrixDTO;
+import com.guizhou.survey.question.api.dto.QuestionInputConfigDTO;
 import com.guizhou.survey.question.api.dto.QuestionOptionDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
@@ -44,4 +45,7 @@ public class QuestionVO {
     private List<QuestionOptionDTO> options;
     /** 矩阵配置。 */
     private QuestionMatrixDTO matrixCfg;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private QuestionInputConfigDTO inputCfg;
 }

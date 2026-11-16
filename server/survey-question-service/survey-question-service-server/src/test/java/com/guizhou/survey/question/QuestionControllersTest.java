@@ -122,6 +122,23 @@ class QuestionControllersTest {
     }
 
     @Test
+    void acceptsNewInputConfigAndValidatesNestedFieldsAtHttpBoundary() throws Exception {
+        ObjectNode request = mapper.valueToTree(QuestionTestFixtures.request(fixture.getQuestions().get(3), mapper));
+        request.put("qType", 7);
+        request.put("title", "教师{{f1}}人");
+        request.set("inputCfg", mapper.readTree("""
+                {"fields":[{"key":"f1","label":"人数","type":"integer","unit":"人",
+                  "required":true,"min":0,"max":null}],"fixedValues":{}}
+                """));
+        when(questions.create(any())).thenReturn(100104);
+        mvc.perform(post("/api/question").contentType(MediaType.APPLICATION_JSON).content(request.toString()))
+                .andExpect(jsonPath("$.code").value(0));
+        ((ObjectNode) request.path("inputCfg").path("fields").get(0)).put("type", "invalid");
+        mvc.perform(post("/api/question").contentType(MediaType.APPLICATION_JSON).content(request.toString()))
+                .andExpect(jsonPath("$.code").value(400));
+    }
+
+    @Test
     void currentPaperReturnsWholeDefinitionWithFrozenFieldNames() throws Exception {
         when(papers.getPaper(1001)).thenReturn(fixture);
         mvc.perform(get("/inner/questionnaire/1001/paper").header(AuthHeaders.INTERNAL_CALLER, "exam")

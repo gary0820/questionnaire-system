@@ -14,7 +14,7 @@
         />
       </el-select>
       <span v-if="typeChanged" class="question-editor__warn">
-        切换题型会清空已配置的选项，请确认。
+        切换题型会清空已配置的选项和填空，请确认。
       </span>
     </el-form-item>
 
@@ -62,7 +62,7 @@
     </el-form-item>
 
     <el-form-item label="计分方向">
-      <el-select :value="value.scoreType" clearable :disabled="!hasOptions || value.qType === 6"
+      <el-select :value="value.scoreType" clearable :disabled="!hasOptions || value.qType === 6 || value.qType >= 7"
                  placeholder="不参与计分" class="full" @change="patch('scoreType', $event)">
         <el-option v-if="value.qType !== 6" label="正向计分" value="positive" />
         <el-option v-if="value.qType !== 6" label="反向计分" value="negative" />
@@ -74,6 +74,11 @@
     <el-form-item v-if="hasOptions" label="选项">
       <option-editor :value="value.options" :scoring-enabled="!!value.scoreType" :allow-other="[1, 2].includes(value.qType)"
                      @input="patch('options', $event)" />
+    </el-form-item>
+
+    <el-form-item v-if="value.qType >= 7 && value.inputCfg" label="填空配置">
+      <input-config-editor :value="value.inputCfg" :q-type="value.qType" :options="value.options"
+                           @input="patch('inputCfg', $event)" />
     </el-form-item>
 
     <el-form-item v-if="isMatrix" label="矩阵行">
@@ -110,12 +115,13 @@
  */
 import { Q_TYPE, Q_TYPE_OPTIONS } from '@shared/question'
 import OptionEditor from './OptionEditor.vue'
+import InputConfigEditor from './InputConfigEditor.vue'
 import { changeQuestionType, nextAxisKey } from '@/utils/questionContract.mjs'
 
 export default {
   name: 'QuestionEditor',
 
-  components: { OptionEditor },
+  components: { OptionEditor, InputConfigEditor },
 
   props: {
     value: { type: Object, required: true }
@@ -127,8 +133,8 @@ export default {
     },
 
     hasOptions () {
-      // 单选 / 多选 / 量表 / 注意力检测 都需要选项；填空和矩阵不需要
-      return [Q_TYPE.SINGLE, Q_TYPE.MULTIPLE, Q_TYPE.SCALE, Q_TYPE.ATTENTION]
+      // 选择类和选项附填需要选项；多项填空和矩阵不需要。
+      return [Q_TYPE.SINGLE, Q_TYPE.MULTIPLE, Q_TYPE.SCALE, Q_TYPE.ATTENTION, Q_TYPE.MULTIPLE_INPUT, Q_TYPE.SINGLE_NUMBER]
         .indexOf(Number(this.value.qType)) > -1
     },
 
@@ -156,6 +162,20 @@ export default {
         return
       }
       const next = Object.assign({}, this.value, { [field]: val })
+      if (field === 'options' && next.inputCfg) {
+        const keys = new Set(val.map(option => option.key))
+        if (next.qType === Q_TYPE.MULTIPLE_INPUT) {
+          next.inputCfg = { ...next.inputCfg, fields: next.inputCfg.fields.filter(item => keys.has(item.key)).map(item => {
+            const option = val.find(entry => entry.key === item.key)
+            return { ...item, label: option.label || ('选项 ' + item.key) }
+          }) }
+        }
+        if (next.qType === Q_TYPE.SINGLE_NUMBER) {
+          const fixedValues = { ...next.inputCfg.fixedValues }
+          Object.keys(fixedValues).forEach(key => { if (!keys.has(key)) delete fixedValues[key] })
+          next.inputCfg = { ...next.inputCfg, fixedValues }
+        }
+      }
       if (field === 'scoreType' && !val) {
         next.scoreType = null
         next.options = (this.value.options || []).map(item => ({ ...item, score: null }))

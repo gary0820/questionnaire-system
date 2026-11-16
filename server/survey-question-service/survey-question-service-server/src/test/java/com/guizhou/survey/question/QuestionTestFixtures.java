@@ -63,6 +63,7 @@ public final class QuestionTestFixtures {
         entity.setScoreType(dto.getScoreType());
         entity.setOptions(mapper.writeValueAsString(dto.getOptions()));
         entity.setMatrixCfg(dto.getMatrixCfg() == null ? null : mapper.writeValueAsString(dto.getMatrixCfg()));
+        entity.setInputCfg(dto.getInputCfg() == null ? null : mapper.writeValueAsString(dto.getInputCfg()));
         return entity;
     }
 

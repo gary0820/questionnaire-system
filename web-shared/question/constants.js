@@ -2,7 +2,8 @@
  * 题型常量 —— 前后端唯一的题型口径
  *
  * 数值必须和数据库 question.q_type 完全一致（sql/schema.sql 的列注释）：
- *   1 单选 / 2 多选 / 3 量表 / 4 填空 / 5 矩阵 / 6 注意力检测
+ *   1 单选 / 2 多选 / 3 量表 / 4 填空 / 5 矩阵 / 6 注意力检测 /
+ *   7 多项填空 / 8 多选填空 / 9 单选加数量
  *
  * 为什么不用枚举类：Vue2 模板里 {@link Q_TYPE.SINGLE} 写不进 :is 的属性值，
  * 而且这层只是「后端数字 → 前端组件」的翻译表，用普通对象最省事。
@@ -14,7 +15,10 @@ export const Q_TYPE = {
   SCALE: 3,
   TEXT: 4,
   MATRIX: 5,
-  ATTENTION: 6
+  ATTENTION: 6,
+  MULTI_INPUT: 7,
+  MULTIPLE_INPUT: 8,
+  SINGLE_NUMBER: 9
 }
 
 /** 题型中文名（后台题库列表、题目编辑器下拉共用） */
@@ -24,7 +28,10 @@ export const Q_TYPE_LABEL = {
   3: '量表题',
   4: '填空题',
   5: '矩阵题',
-  6: '注意力检测'
+  6: '注意力检测',
+  7: '多项填空',
+  8: '多选填空',
+  9: '单选加数量'
 }
 
 /** 后台「新增题目」下拉可直接 v-for 这个数组 */
@@ -46,7 +53,10 @@ export const Q_TYPE_COMPONENT = {
   3: 'ScaleQuestion',
   4: 'TextQuestion',
   5: 'MatrixQuestion',
-  6: 'AttentionCheck'
+  6: 'AttentionCheck',
+  7: 'MultiInputQuestion',
+  8: 'MultipleInputQuestion',
+  9: 'SingleNumberQuestion'
 }
 
 /** 未知题型的兜底组件：宁可让考生手写，也不能白屏 */

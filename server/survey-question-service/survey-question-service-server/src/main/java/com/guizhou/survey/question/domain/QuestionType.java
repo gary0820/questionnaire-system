@@ -20,7 +20,13 @@ public enum QuestionType {
     /** 矩阵单选。 */
     MATRIX(5),
     /** 注意力检测。 */
-    ATTENTION(6);
+    ATTENTION(6),
+    /** 一题多个填空。 */
+    MULTI_INPUT(7),
+    /** 多选及选项附填。 */
+    MULTIPLE_INPUT(8),
+    /** 单选及数量。 */
+    SINGLE_NUMBER(9);
 
     /** 数据库存储值。 */
     private final Integer code;

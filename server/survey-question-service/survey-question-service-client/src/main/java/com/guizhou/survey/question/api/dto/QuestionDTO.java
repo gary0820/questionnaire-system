@@ -27,7 +27,7 @@ public class QuestionDTO {
     private String section;
     /** 题干。 */
     private String title;
-    /** 六种题型的编号。 */
+    /** 题型编号。 */
     @JsonProperty("qType")
     @Getter(onMethod_ = @JsonProperty("qType"))
     private Integer qType;
@@ -40,4 +40,8 @@ public class QuestionDTO {
     private List<QuestionOptionDTO> options;
     /** 矩阵配置或null。 */
     private QuestionMatrixDTO matrixCfg;
+
+    /** 新题型配置；旧题型保持原来的JSON形状。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private QuestionInputConfigDTO inputCfg;
 }

@@ -21,6 +21,9 @@ import TextQuestion from './components/TextQuestion.vue'
 import MatrixQuestion from './components/MatrixQuestion.vue'
 import AttentionCheck from './components/AttentionCheck.vue'
 import OtherInput from './components/OtherInput.vue'
+import MultiInputQuestion from './components/MultiInputQuestion.vue'
+import MultipleInputQuestion from './components/MultipleInputQuestion.vue'
+import SingleNumberQuestion from './components/SingleNumberQuestion.vue'
 
 export {
   QuestionRenderer,
@@ -31,7 +34,10 @@ export {
   TextQuestion,
   MatrixQuestion,
   AttentionCheck,
-  OtherInput
+  OtherInput,
+  MultiInputQuestion,
+  MultipleInputQuestion,
+  SingleNumberQuestion
 }
 
 export * from './constants'
@@ -49,7 +55,10 @@ const components = {
   TextQuestion,
   MatrixQuestion,
   AttentionCheck,
-  OtherInput
+  OtherInput,
+  MultiInputQuestion,
+  MultipleInputQuestion,
+  SingleNumberQuestion
 }
 
 export default {

@@ -1,6 +1,7 @@
 package com.guizhou.survey.exam.support;
 
 import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.xssf.streaming.SXSSFWorkbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
@@ -57,5 +58,21 @@ class AnswerXlsxRendererTest {
                 assertTrue(output.size() > 0);
             }
         });
+    }
+
+    @Test
+    void writesNewNumericAnswerColumnsAsExcelNumbers() throws Exception {
+        AnswerXlsxRenderer renderer = new AnswerXlsxRenderer();
+        try (SXSSFWorkbook workbook = renderer.newWorkbook(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            Sheet sheet = renderer.createSheet(workbook, "问卷", List.of("人数", "文本"),
+                    new int[]{18, 18}, renderer.newSheetNameSet());
+            renderer.writeRow(sheet, 1, List.of(0, "0"));
+            workbook.write(output);
+            try (XSSFWorkbook actual = new XSSFWorkbook(new ByteArrayInputStream(output.toByteArray()))) {
+                assertEquals(CellType.NUMERIC, actual.getSheetAt(0).getRow(1).getCell(0).getCellType());
+                assertEquals(0, actual.getSheetAt(0).getRow(1).getCell(0).getNumericCellValue());
+                assertEquals(CellType.STRING, actual.getSheetAt(0).getRow(1).getCell(1).getCellType());
+            }
+        }
     }
 }

@@ -8,6 +8,8 @@ import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.question.api.dto.QuestionSaveRequestDTO;
+import com.guizhou.survey.question.api.dto.QuestionInputConfigDTO;
+import com.guizhou.survey.question.api.dto.QuestionInputFieldDTO;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
 import com.guizhou.survey.question.entity.Question;
 import com.guizhou.survey.question.entity.Questionnaire;
@@ -32,6 +34,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -121,6 +125,33 @@ class QuestionServiceImplTest {
         assertThrows(BizException.class, () -> service.create(request));
         verify(mapper, never()).insert(any(Question.class));
         verify(lifecycle, never()).contentChanged(any());
+    }
+
+    @Test
+    void createsNewInputQuestionWithConfigurationInJsonColumn() throws Exception {
+        QuestionSaveRequestDTO request = QuestionTestFixtures.request(paper.getQuestions().get(3), json);
+        request.setQType(7);
+        request.setTitle("教师{{f1}}人");
+        QuestionInputFieldDTO field = new QuestionInputFieldDTO();
+        field.setKey("f1");
+        field.setLabel("教师人数");
+        field.setType("integer");
+        field.setRequired(true);
+        field.setMin(BigDecimal.ZERO);
+        QuestionInputConfigDTO config = new QuestionInputConfigDTO();
+        config.setFields(List.of(field));
+        config.setFixedValues(Map.of());
+        request.setInputCfg(config);
+        when(lifecycle.lock(1001)).thenReturn(questionnaire);
+        when(mapper.exists(any())).thenReturn(false);
+
+        service.create(request);
+
+        ArgumentCaptor<Question> captured = ArgumentCaptor.forClass(Question.class);
+        verify(mapper).insert(captured.capture());
+        assertEquals(config, json.readValue(captured.getValue().getInputCfg(), QuestionInputConfigDTO.class));
+        assertEquals(config, new QuestionMapping(json).toVO(captured.getValue()).getInputCfg());
+        verify(lifecycle).contentChanged(questionnaire);
     }
 
     @Test

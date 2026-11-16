@@ -126,3 +126,30 @@ test('矩阵源题只允许任意有效作答触发', () => {
   assert.throws(() => ruleRequest(form, paper.questions, []), /任意有效作答/)
   assert.equal(ruleRequest({ ...form, triggerValue: '' }, paper.questions, []).triggerValue, null)
 })
+
+test('新题型使用独立配置，旧题型仍保持原契约', () => {
+  const multi = changeQuestionType(emptyQuestion(1, 1), 7)
+  multi.title = '骨干{{f1}}人'
+  multi.inputCfg.fields[0].label = '骨干教师'
+  assert.equal(questionRequest(multi).inputCfg.fields[0].key, 'f1')
+
+  const choice = changeQuestionType(emptyQuestion(1, 2), 8)
+  choice.title = '课题'
+  choice.options[0].label = '国家级'
+  choice.options[1].label = '省级'
+  assert.equal(questionRequest(choice).inputCfg.fields[0].key, 'A')
+  choice.inputCfg.fields[0].key = 'Z'
+  assert.throws(() => questionRequest(choice), /已有选项/)
+
+  const single = changeQuestionType(emptyQuestion(1, 3), 9)
+  single.title = '有图书室吗'
+  single.options[0].label = '是'
+  single.options[1].label = '否'
+  single.inputCfg.fixedValues.B = 0
+  assert.equal(questionRequest(single).inputCfg.fixedValues.B, 0)
+  single.inputCfg.fixedValues.B = -1
+  assert.throws(() => questionRequest(single), /固定数量/)
+
+  const old = clone(paper.questions[0])
+  assert.equal(Object.hasOwn(questionRequest(old), 'inputCfg'), false)
+})

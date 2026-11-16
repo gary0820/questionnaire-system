@@ -29,6 +29,9 @@ public class AnswerRuleEngine {
     private static final int TEXT = 4;
     private static final int MATRIX = 5;
     private static final int ATTENTION = 6;
+    private static final int MULTI_INPUT = 7;
+    private static final int MULTIPLE_INPUT = 8;
+    private static final int SINGLE_NUMBER = 9;
 
     public Evaluation evaluate(QuestionnairePaperDTO paper, Map<Integer, Object> answers) {
         List<QuestionDTO> questions = (paper.getQuestions() == null ? List.<QuestionDTO>of()
@@ -82,6 +85,15 @@ public class AnswerRuleEngine {
     }
 
     private List<String> selectedKeys(QuestionDTO question, Object answer) {
+        if (answer instanceof Map<?, ?> values) {
+            if (Integer.valueOf(MULTIPLE_INPUT).equals(question.getQType())
+                    && values.get("selected") instanceof Collection<?> selected) {
+                return selected.stream().map(String::valueOf).toList();
+            }
+            if (Integer.valueOf(SINGLE_NUMBER).equals(question.getQType())) {
+                return List.of(String.valueOf(values.get("selected")));
+            }
+        }
         if (Integer.valueOf(MULTIPLE).equals(question.getQType()) && answer instanceof Collection<?> values) {
             List<String> result = new ArrayList<>(values.size());
             for (Object value : values) {
@@ -121,6 +133,15 @@ public class AnswerRuleEngine {
             }
             return values.values().stream().anyMatch(value -> value != null
                     && !String.valueOf(value).isBlank());
+        }
+        if (type == MULTI_INPUT && answer instanceof Map<?, ?> values) {
+            return values.values().stream().anyMatch(value -> value != null && !String.valueOf(value).isBlank());
+        }
+        if (type == MULTIPLE_INPUT && answer instanceof Map<?, ?> values) {
+            return values.get("selected") instanceof Collection<?> selected && !selected.isEmpty();
+        }
+        if (type == SINGLE_NUMBER && answer instanceof Map<?, ?> values) {
+            return values.get("selected") instanceof String selected && !selected.isBlank();
         }
         if (type == TEXT) {
             return answer instanceof String text && !text.trim().isEmpty();

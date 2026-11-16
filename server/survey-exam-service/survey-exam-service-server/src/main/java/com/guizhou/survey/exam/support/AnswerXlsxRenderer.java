@@ -102,7 +102,11 @@ public final class AnswerXlsxRenderer {
         for (int index = 0; index < values.size(); index++) {
             Cell cell = row.createCell(index);
             Object value = values.get(index);
-            cell.setCellValue(normalizeCellText(value == null ? "" : String.valueOf(value)));
+            if (value instanceof Number number) {
+                cell.setCellValue(number.doubleValue());
+            } else {
+                cell.setCellValue(normalizeCellText(value == null ? "" : String.valueOf(value)));
+            }
         }
     }
 

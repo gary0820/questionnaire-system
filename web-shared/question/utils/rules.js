@@ -20,6 +20,8 @@ function splitTrigger (value) {
 
 function selectedKeys (question, answer) {
   if (!isAnswered(question.qType, answer)) return []
+  if (Number(question.qType) === Q_TYPE.MULTIPLE_INPUT) return answer.selected || []
+  if (Number(question.qType) === Q_TYPE.SINGLE_NUMBER) return [answer.selected]
   if (Number(question.qType) === Q_TYPE.MULTIPLE) {
     return (Array.isArray(answer) ? answer : []).map(toOptionKey.bind(null, question))
   }

@@ -32,6 +32,8 @@ public class Question {
     private String options;
     /** 矩阵JSON或SQL NULL。 */
     private String matrixCfg;
+    /** 多填空和选项附填JSON或SQL NULL。 */
+    private String inputCfg;
     /** 基础必答状态。 */
     @TableField("is_required")
     private Integer required;

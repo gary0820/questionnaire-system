@@ -3,6 +3,8 @@ package com.guizhou.survey.exam.support;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.exam.api.dto.AnswerItemDTO;
 import com.guizhou.survey.question.api.dto.QuestionDTO;
+import com.guizhou.survey.question.api.dto.QuestionInputConfigDTO;
+import com.guizhou.survey.question.api.dto.QuestionInputFieldDTO;
 import com.guizhou.survey.question.api.dto.QuestionMatrixDTO;
 import com.guizhou.survey.question.api.dto.QuestionMatrixItemDTO;
 import com.guizhou.survey.question.api.dto.QuestionOptionDTO;
@@ -13,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -67,6 +70,8 @@ class AnswerSubmissionValidatorTest {
                 List.of(answer(1, List.of("A", "other:游泳")))));
         assertThrows(BizException.class,
                 () -> validator.validate(paper, List.of(answer(1, List.of("other:  ")))));
+        assertThrows(BizException.class,
+                () -> validator.validate(paper, List.of(answer(1, List.of("A", "OTHER")))));
     }
 
     @Test
@@ -74,6 +79,61 @@ class AnswerSubmissionValidatorTest {
         QuestionnairePaperDTO paper = basicPaper();
         assertThrows(BizException.class,
                 () -> validator.validate(paper, List.of(answer(1, "A"), answer(2, "x".repeat(501)))));
+    }
+
+    @Test
+    void validatesIndependentFieldsSelectionsAndFixedQuantity() {
+        QuestionDTO multi = question(1, 7, 1);
+        multi.setOptions(List.of());
+        multi.setInputCfg(config(List.of(field("a", "骨干"), field("b", "高级")), Map.of()));
+        QuestionnairePaperDTO paper = basicPaper();
+        paper.setQuestions(List.of(multi));
+        assertDoesNotThrow(() -> validator.validate(paper, List.of(answer(1, Map.of("a", 0, "b", 5)))));
+        assertThrows(BizException.class, () -> validator.validate(paper, List.of(answer(1, Map.of("a", 0)))));
+        assertThrows(BizException.class, () -> validator.validate(paper, List.of(answer(1, Map.of("a", -1, "b", 5)))));
+        assertThrows(BizException.class, () -> validator.validate(paper, List.of(answer(1, Map.of("a", "2", "b", 5)))));
+        QuestionInputFieldDTO decimalField = field("a", "比例");
+        decimalField.setType("decimal");
+        multi.setInputCfg(config(List.of(decimalField), Map.of()));
+        assertDoesNotThrow(() -> validator.validate(paper, List.of(answer(1, Map.of("a", 0.000001)))));
+        assertThrows(BizException.class, () -> validator.validate(paper, List.of(answer(1, Map.of("a", 0.0000001)))));
+
+        QuestionDTO multiple = question(2, 8, 1);
+        multiple.setInputCfg(config(List.of(field("A", "国家级")), Map.of()));
+        paper.setQuestions(List.of(multiple));
+        assertDoesNotThrow(() -> validator.validate(paper,
+                List.of(answer(2, Map.of("selected", List.of("A", "B"), "values", Map.of("A", 0))))));
+        assertThrows(BizException.class, () -> validator.validate(paper,
+                List.of(answer(2, Map.of("selected", List.of("A"), "values", Map.of())))));
+        assertThrows(BizException.class, () -> validator.validate(paper,
+                List.of(answer(2, Map.of("selected", List.of("B"), "values", Map.of("A", 2))))));
+
+        QuestionDTO single = question(3, 9, 1);
+        single.setInputCfg(config(List.of(field("quantity", "藏书量")), Map.of("B", BigDecimal.ZERO)));
+        paper.setQuestions(List.of(single));
+        assertDoesNotThrow(() -> validator.validate(paper,
+                List.of(answer(3, Map.of("selected", "B", "quantity", 0)))));
+        assertThrows(BizException.class, () -> validator.validate(paper,
+                List.of(answer(3, Map.of("selected", "B", "quantity", 2)))));
+        assertThrows(BizException.class, () -> validator.validate(paper,
+                List.of(answer(3, Map.of("selected", "A", "quantity", 1.5)))));
+    }
+
+    private QuestionInputConfigDTO config(List<QuestionInputFieldDTO> fields, Map<String, BigDecimal> fixed) {
+        QuestionInputConfigDTO config = new QuestionInputConfigDTO();
+        config.setFields(fields);
+        config.setFixedValues(fixed);
+        return config;
+    }
+
+    private QuestionInputFieldDTO field(String key, String label) {
+        QuestionInputFieldDTO field = new QuestionInputFieldDTO();
+        field.setKey(key);
+        field.setLabel(label);
+        field.setType("integer");
+        field.setRequired(true);
+        field.setMin(BigDecimal.ZERO);
+        return field;
     }
 
     private QuestionnairePaperDTO basicPaper() {

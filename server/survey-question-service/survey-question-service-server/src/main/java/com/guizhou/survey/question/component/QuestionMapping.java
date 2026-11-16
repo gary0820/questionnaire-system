@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.question.api.dto.QuestionDTO;
+import com.guizhou.survey.question.api.dto.QuestionInputConfigDTO;
 import com.guizhou.survey.question.api.dto.QuestionMatrixDTO;
 import com.guizhou.survey.question.api.dto.QuestionOptionDTO;
 import com.guizhou.survey.question.api.dto.QuestionRuleDTO;
@@ -44,6 +45,8 @@ public class QuestionMapping {
                     : objectMapper.readValue(question.getOptions(), OPTION_LIST));
             dto.setMatrixCfg(question.getMatrixCfg() == null ? null
                     : objectMapper.readValue(question.getMatrixCfg(), QuestionMatrixDTO.class));
+            dto.setInputCfg(question.getInputCfg() == null ? null
+                    : objectMapper.readValue(question.getInputCfg(), QuestionInputConfigDTO.class));
         } catch (JsonProcessingException e) {
             throw new BizException(ResultCode.BIZ_ERROR, "题目JSON配置不合法，题目ID：" + question.getId());
         }
@@ -60,7 +63,7 @@ public class QuestionMapping {
         return QuestionVO.builder().id(dto.getId()).questionnaireId(dto.getQuestionnaireId())
                 .orderNo(dto.getOrderNo()).qNo(dto.getQNo()).section(dto.getSection()).title(dto.getTitle())
                 .qType(dto.getQType()).required(dto.getRequired()).scoreType(dto.getScoreType())
-                .options(dto.getOptions()).matrixCfg(dto.getMatrixCfg()).build();
+                .options(dto.getOptions()).matrixCfg(dto.getMatrixCfg()).inputCfg(dto.getInputCfg()).build();
     }
 
     /** 规则快照定义。 */

@@ -91,6 +91,21 @@ class AnswerRuleEngineTest {
                 Map.of(1, Map.of("r1", "c1"))).isEmpty());
     }
 
+    @Test
+    void inputChoiceRulesMatchStableSelectedKeys() {
+        QuestionDTO source = question(1, 8, 1);
+        QuestionDTO target = question(2, 1, 0);
+        QuestionnairePaperDTO paper = paper(List.of(source, target), List.of(rule(1, "B", 2, 1)));
+        assertTrue(engine.evaluate(paper, Map.of(1, Map.of("selected", List.of("A", "B"),
+                "values", Map.of("A", 2)))).states().get(2).visible());
+        assertFalse(engine.evaluate(paper, Map.of(1, Map.of("selected", List.of("A"),
+                "values", Map.of("A", 2)))).states().get(2).visible());
+        source.setQType(9);
+        assertTrue(engine.evaluate(paper, Map.of(1, Map.of("selected", "B", "quantity", 0)))
+                .states().get(2).visible());
+        assertFalse(engine.evaluate(paper, Map.of()).states().get(2).visible());
+    }
+
     private QuestionnairePaperDTO paper(List<QuestionDTO> questions, List<QuestionRuleDTO> rules) {
         QuestionnairePaperDTO paper = new QuestionnairePaperDTO();
         paper.setQuestions(new ArrayList<>(questions));

@@ -30,7 +30,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/** 六题型统一保存，按问卷行锁保证排序和规则检查不被并发写绕过。@author question @since 2026-10-31 */
+/** 题型统一保存，按问卷行锁保证排序和规则检查不被并发写绕过。@author question @since 2026-10-31 */
 @Service
 @RequiredArgsConstructor
 public class QuestionServiceImpl implements QuestionService {
@@ -108,7 +108,8 @@ public class QuestionServiceImpl implements QuestionService {
                 .set(Question::getQType, replacement.getQType()).set(Question::getRequired, replacement.getRequired())
                 .set(Question::getScoreType, replacement.getScoreType())
                 .set(Question::getOptions, replacement.getOptions())
-                .set(Question::getMatrixCfg, replacement.getMatrixCfg()));
+                .set(Question::getMatrixCfg, replacement.getMatrixCfg())
+                .set(Question::getInputCfg, replacement.getInputCfg()));
         lifecycle.contentChanged(questionnaire);
     }
 
@@ -166,6 +167,7 @@ public class QuestionServiceImpl implements QuestionService {
         question.setScoreType(request.getScoreType());
         question.setOptions(mapping.toJson(request.getOptions()));
         question.setMatrixCfg(mapping.toJson(request.getMatrixCfg()));
+        question.setInputCfg(mapping.toJson(request.getInputCfg()));
         return question;
     }
 }

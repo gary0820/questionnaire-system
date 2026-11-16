@@ -43,8 +43,34 @@ export function clearAnswer (answers, qId) {
  *   矩阵：去掉空行
  *   其他项：文本 trim，保留 other: 前缀
  */
-export function normalizeValue (qType, raw) {
+export function normalizeValue (qType, raw, question) {
   const type = Number(qType)
+
+  if ([Q_TYPE.MULTI_INPUT, Q_TYPE.MULTIPLE_INPUT, Q_TYPE.SINGLE_NUMBER].indexOf(type) !== -1) {
+    const cfg = (question && question.inputCfg) || {}
+    const fields = cfg.fields || []
+    const convert = (field, value) => field.type === 'text' ? String(value).trim() : Number(value)
+    if (type === Q_TYPE.MULTI_INPUT) {
+      const result = {}
+      fields.forEach(field => {
+        const value = raw && raw[field.key]
+        if (value !== undefined && value !== null && String(value).trim() !== '') result[field.key] = convert(field, value)
+      })
+      return result
+    }
+    if (type === Q_TYPE.MULTIPLE_INPUT) {
+      const selected = (raw && raw.selected) || []
+      const values = {}
+      fields.forEach(field => {
+        const value = raw && raw.values && raw.values[field.key]
+        if (selected.indexOf(field.key) !== -1 && value !== undefined && value !== null && String(value).trim() !== '') {
+          values[field.key] = convert(field, value)
+        }
+      })
+      return { selected, values }
+    }
+    return { selected: raw.selected, quantity: convert(fields[0], raw.quantity) }
+  }
 
   if (type === Q_TYPE.MULTIPLE) {
     if (!Array.isArray(raw)) return []
@@ -100,7 +126,7 @@ export function toPayload (questions, answers) {
     if (!isAnswered(q.qType, raw)) return
     payload.push({
       questionId: /^\d+$/.test(String(q.id)) ? Number(q.id) : q.id,
-      value: normalizeValue(q.qType, raw)
+      value: normalizeValue(q.qType, raw, q)
     })
   })
 
