@@ -1,6 +1,7 @@
 package com.guizhou.survey.common.api;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 
@@ -24,6 +25,9 @@ public class Result<T> {
     private final int code;
     private final String message;
     private final T data;
+    /** 仅服务端明确生成的用户提示可在前端展示；旧服务缺少此字段时不默认信任。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private final Boolean messageSafe;
 
     /**
      * 私有构造：对外只暴露 ok / fail 两个入口，避免有人 new 出一个
@@ -32,30 +36,32 @@ public class Result<T> {
     @JsonCreator
     private Result(@JsonProperty("code") int code,
                    @JsonProperty("message") String message,
-                   @JsonProperty("data") T data) {
+                   @JsonProperty("data") T data,
+                   @JsonProperty("messageSafe") Boolean messageSafe) {
         this.code = code;
         this.message = message;
         this.data = data;
+        this.messageSafe = messageSafe;
     }
 
     public static <T> Result<T> ok() {
-        return new Result<>(ResultCode.OK.getCode(), ResultCode.OK.getMessage(), null);
+        return new Result<>(ResultCode.OK.getCode(), ResultCode.OK.getMessage(), null, null);
     }
 
     public static <T> Result<T> ok(T data) {
-        return new Result<>(ResultCode.OK.getCode(), ResultCode.OK.getMessage(), data);
+        return new Result<>(ResultCode.OK.getCode(), ResultCode.OK.getMessage(), data, null);
     }
 
     public static <T> Result<T> fail(ResultCode resultCode) {
-        return new Result<>(resultCode.getCode(), resultCode.getMessage(), null);
+        return new Result<>(resultCode.getCode(), resultCode.getMessage(), null, true);
     }
 
     public static <T> Result<T> fail(ResultCode resultCode, String message) {
-        return new Result<>(resultCode.getCode(), message, null);
+        return new Result<>(resultCode.getCode(), message, null, true);
     }
 
     public static <T> Result<T> fail(int code, String message) {
-        return new Result<>(code, message, null);
+        return new Result<>(code, message, null, true);
     }
 
     /**
@@ -67,7 +73,7 @@ public class Result<T> {
      */
     public T orThrow() {
         if (code != ResultCode.OK.getCode()) {
-            throw new BizException(code, message);
+            throw new BizException(code, message, Boolean.TRUE.equals(messageSafe));
         }
         return data;
     }

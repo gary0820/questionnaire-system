@@ -66,4 +66,21 @@ class LoginSnapshotSyncTaskStoreTest {
         assertFalse(result.started());
         assertEquals("active-task", result.task().getTaskId());
     }
+
+    @Test
+    void get_sanitizesLegacyFailureButKeepsKnownBusinessMessage() throws Exception {
+        LoginSyncTaskVO failed = new LoginSyncTaskVO();
+        failed.setStatus(LoginSyncTaskStatus.FAILED);
+        failed.setMessage("同步失败：SQL connection secret");
+        when(redis.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(anyString())).thenReturn("{}");
+        when(objectMapper.readValue(anyString(), eq(LoginSyncTaskVO.class))).thenReturn(failed);
+
+        assertEquals("同步失败，请重新执行；登录会回查数据库", store.get("exam", "task").getMessage());
+        failed.setMessage(null);
+        assertEquals("同步失败，请重新执行；登录会回查数据库", store.get("exam", "task").getMessage());
+        failed.setMessage("同步结束，但快照写入不完整；登录会回查数据库，请重新执行同步");
+        assertEquals("同步结束，但快照写入不完整；登录会回查数据库，请重新执行同步",
+                store.get("exam", "task").getMessage());
+    }
 }

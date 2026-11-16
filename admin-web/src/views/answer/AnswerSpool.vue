@@ -50,7 +50,7 @@
         </template>
       </el-table-column>
       <el-table-column label="说明" min-width="220">
-        <template #default="{ row }">{{ row.errorMessage || '—' }}</template>
+        <template #default="{ row }">{{ row.errorMessage ? spoolErrorMessage(row.errorMessage) : '—' }}</template>
       </el-table-column>
       <el-table-column label="操作" min-width="150" fixed="right">
         <template #default="{ row }">
@@ -91,6 +91,7 @@ import QueryBar from '@/components/base/QueryBar.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import EmptyState from '@/components/base/EmptyState.vue'
 import { fetchSpoolList, redeliverSpool, moveSpoolToDead } from '@/api/answerSpool'
+import { safeUserMessage } from '@shared/errorMessages.mjs'
 
 export default {
   name: 'AnswerSpoolView',
@@ -123,6 +124,10 @@ export default {
   },
 
   methods: {
+    spoolErrorMessage (message) {
+      return safeUserMessage(message, '暂存消息无法读取，请联系管理员')
+    },
+
     async load () {
       this.loading = true
       try {

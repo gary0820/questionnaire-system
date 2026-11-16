@@ -609,6 +609,22 @@ class ExamUserServiceImplTest {
     }
 
     @Test
+    void importRowFailure_doesNotExposeDatabaseException() {
+        ExamRole role = role(3, "teacher_primary", "小学教师");
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role));
+        when(examUserMapper.selectList(any())).thenReturn(List.of());
+        when(examUserMapper.batchUpsert(anyList())).thenThrow(new RuntimeException("batch failed"));
+        when(examUserMapper.insert(any(ExamUser.class))).thenThrow(new RuntimeException("SQL: insert secret"));
+        ExamUserImportRowDTO row = importRow("failed_user", "teacher_primary");
+        when(validator.validate(row)).thenReturn(Set.of());
+
+        var result = service.importUsers(List.of(row), false);
+
+        assertEquals(1, result.getFailed());
+        assertEquals("写入失败，请检查数据后重试", result.getErrors().getFirst().getReason());
+    }
+
+    @Test
     void page_usesDefaultSizeWhenNull() {
         ExamUserPageDTO dto = new ExamUserPageDTO();
         dto.setSize(null);

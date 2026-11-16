@@ -4,6 +4,7 @@ import axios from 'axios'
 import Message from 'element-ui/lib/message'
 import { getToken, removeToken } from './auth'
 import { apiBase, loginUrl } from './deployment'
+import { normalizeHttpError, resultErrorMessage, retryAfterMs } from '@shared/errorMessages.mjs'
 
 let lastToastMessage = ''
 let lastToastAt = 0
@@ -91,7 +92,10 @@ service.interceptors.response.use(
 
     if (res.code === 401 && !skipRedirect) {
       kickToLogin()
-      return Promise.reject(new Error(res.message || '未登录'))
+      const err = new Error(resultErrorMessage(res, '未登录，请重新登录'))
+      err.diagnosticMessage = res.message
+      err.code = res.code
+      return Promise.reject(err)
     }
 
     // 429 = 被限流（Sentinel 把 FlowException / ParamFlowException 都翻成这个码）。
@@ -99,13 +103,12 @@ service.interceptors.response.use(
     // 登录接口配了 retryOn429，会自己退避重试，这里就不弹红字 —— 开考瞬间几十万人
     // 同时登录，限流是正常现象，弹「请求过于频繁」只会让人以为登录失败。
     if (res.code === 429) {
-      const err = new Error(res.message || '请求过于频繁')
+      const err = new Error(resultErrorMessage(res, '请求过于频繁，请稍后重试'))
+      err.diagnosticMessage = res.message
       err.code = 429
       err.status = 429
       // 服务端给了 Retry-After（秒）就照它来，没给则由调用方按指数退避自己算
-      const retryAfter = Number(response.headers && response.headers['retry-after'])
-      // 不用 Number.isFinite：IE10 没有该方法，全局 isFinite 已覆盖数字转换后的判断。
-      err.retryAfterMs = isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 0
+      err.retryAfterMs = retryAfterMs(response.headers)
       if (!response.config.retryOn429) {
         toastOnce('error', err.message)
       }
@@ -114,8 +117,13 @@ service.interceptors.response.use(
 
     // 后端 ResultCode.OK 就是 0（不再是 0 或 200）
     if (res.code !== 0) {
-      toastOnce('error', res.message || '请求失败')
-      const err = new Error(res.message || 'Error')
+      const fallback = res.code === 401 && response.config.authProbe
+        ? '登录状态已失效，请重新登录'
+        : '请求未能完成，请稍后重试'
+      const message = resultErrorMessage(res, fallback)
+      toastOnce('error', message)
+      const err = new Error(message)
+      err.diagnosticMessage = res.message
       err.code = res.code
       err.status = response.status
       return Promise.reject(err)
@@ -124,8 +132,19 @@ service.interceptors.response.use(
     return res.data
   },
   error => {
+    error = normalizeHttpError(error)
     error.status = error.response ? error.response.status : 0
-    toastOnce('error', error.message || '网络异常')
+    if (error.status === 401 && !(error.config && error.config.skipAuthRedirect)) {
+      kickToLogin()
+      return Promise.reject(error)
+    }
+    if (error.status === 429) {
+      error.axiosCode = error.code
+      error.code = 429
+      error.retryAfterMs = retryAfterMs(error.response.headers)
+      if (error.config && error.config.retryOn429) return Promise.reject(error)
+    }
+    toastOnce('error', error.message)
     return Promise.reject(error)
   }
 )

@@ -189,6 +189,7 @@ import {
   startAdminLoginSnapshotSync, getAdminLoginSnapshotSyncTask
 } from '@/api/sysUser'
 import { protectedDownload } from '@/utils/protectedDownload'
+import { displayErrorMessage, safeUserMessage } from '@shared/errorMessages.mjs'
 import { listEnabledRoles } from '@/api/rbac'
 import { normalizeOrgSelection } from '@/utils/orgSelection.mjs'
 
@@ -310,7 +311,7 @@ export default {
           inputType: 'password', inputValidator: value => !!value || '请输入密码'
         })
         await protectedDownload('/user/admin/allocation/' + batch.id + '/download', '初始凭据-' + batch.id + '.csv', { password: value })
-      } catch (error) { if (error instanceof Error) this.$message.error(error.message) }
+      } catch (error) { if (error instanceof Error) this.$message.error(displayErrorMessage(error, '下载失败，请稍后重试')) }
     },
     emptyForm () {
       return { id: null, realName: '', roleId: null, orgId: null }
@@ -509,7 +510,7 @@ export default {
         if (finalTask.status === 'SUCCESS') {
           this.$message.success(`同步完成：写入 ${finalTask.cached || 0} 条，扫描 ${finalTask.scanned || 0} 行${seconds ? `，用时 ${seconds} 秒` : ''}`)
         } else {
-          this.$message.warning(finalTask.message || '同步失败，请重新执行；登录会回查数据库')
+          this.$message.warning(safeUserMessage(finalTask.message, '同步失败，请重新执行；登录会回查数据库'))
         }
       } catch (e) {
         this.$message.warning('同步任务未完成，可稍后重新点击「同步到 Redis」；登录会回查数据库')
@@ -573,7 +574,7 @@ export default {
         await protectedDownload(schoolAccountExportUrl,
           '学校管理员账号.xlsx')
       } catch (error) {
-        if (error instanceof Error) this.$message.error(error.message)
+        if (error instanceof Error) this.$message.error(displayErrorMessage(error, '下载失败，请稍后重试'))
       }
     }
   },

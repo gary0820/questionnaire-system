@@ -16,6 +16,7 @@ npm run build        # 打包到 dist/
 - 接口前缀：`/api`，由 `vue.config.js` 代理到后端 `http://localhost:8190`
 - axios 统一封装在 `src/utils/request.js`（自动带 token、统一解包 `{code,message,data}`）
 - `@` 指向 `src/`
+- 只面向现代浏览器，构建不生成 IE10 legacy 包，也不跑 `exam-web` 的旧浏览器审计
 
 ## 用 VSCode 打开
 

@@ -6,6 +6,7 @@ const { transformSync } = require('../exam-web/node_modules/@babel/core')
 
 const root = path.resolve(__dirname, '..')
 const shared = import('../web-shared/deployment.mjs')
+const errorMessages = import('../web-shared/errorMessages.mjs')
 
 // 加载真实模块；只替换浏览器与网络边界，不运行开发服务器或访问云资源。
 function load (relativePath, { imports = {}, env = {}, localStorage, window, fetch, document } = {}) {
@@ -78,8 +79,10 @@ for (const [app, publicPath, tokenKey] of [
         imports: {
           axios: { create: value => { options = value; return service } },
           'element-ui': { Message: { warning () {}, error () {} } },
+          'element-ui/lib/message': () => {},
           './auth': { getToken: () => 'test-token', removeToken: () => removals++ },
-          './deployment': config
+          './deployment': config,
+          '@shared/errorMessages.mjs': await errorMessages
         },
         window: { location: { replace: url => redirects.push(url) } }
       })
@@ -101,8 +104,10 @@ for (const [app, publicPath, tokenKey] of [
           request: { use () {} }, response: { use: callback => { onResponse = callback } }
         } }) },
         'element-ui': { Message: { warning () {}, error () {} } },
+        'element-ui/lib/message': () => {},
         './auth': { removeToken: () => assert.fail('不应清除会话') },
-        './deployment': await deployment(true)
+        './deployment': await deployment(true),
+        '@shared/errorMessages.mjs': await errorMessages
       },
       window: { location: { replace: () => assert.fail('不应跳转') } }
     })
@@ -144,7 +149,7 @@ test('管理端下载：票据URL和fetch均使用问卷前缀，保留编码与
 
     let actual
     const download = load('admin-web/src/utils/protectedDownload.js', {
-      imports: { './auth': { getToken: () => 'admin-token' }, './deployment': { apiBase } },
+      imports: { './auth': { getToken: () => 'admin-token' }, './deployment': { apiBase }, '@shared/errorMessages.mjs': await errorMessages },
       fetch: async (url, options) => {
         actual = { url, options }
         return {

@@ -88,6 +88,7 @@ import {
   deleteRule
 } from '@/api/question'
 import { ruleRequest } from '@/utils/questionContract.mjs'
+import { displayErrorMessage } from '@shared/errorMessages.mjs'
 
 export default {
   name: 'RuleManageView',
@@ -156,7 +157,7 @@ export default {
         this.currentId = rows.some(item => item.id === wanted) ? wanted : (rows[0] ? rows[0].id : null)
         await this.loadRules()
       } catch (error) {
-        if (version === this.loadVersion) this.loadError = '问卷加载失败，请刷新：' + error.message
+        if (version === this.loadVersion) this.loadError = '问卷加载失败，请刷新：' + displayErrorMessage(error)
       } finally { if (version === this.loadVersion) this.loading = false }
     },
     async loadRules () {
@@ -173,7 +174,7 @@ export default {
           this.rules = rules
         }
       } catch (error) {
-        if (version === this.loadVersion) this.loadError = '规则加载失败，请刷新：' + error.message
+        if (version === this.loadVersion) this.loadError = '规则加载失败，请刷新：' + displayErrorMessage(error)
       } finally { if (version === this.loadVersion) this.loading = false }
     },
     selectQuestionnaire (key) {
@@ -199,7 +200,7 @@ export default {
       if (this.saving) return
       let payload
       try { payload = ruleRequest(this.form, this.questions, this.rules) } catch (error) {
-        this.$message.warning(error.message)
+        this.$message.warning(displayErrorMessage(error, '请检查规则信息'))
         return
       }
       this.saving = true

@@ -139,6 +139,7 @@ import RegionCompareChart from '@/components/chart/RegionCompareChart.vue'
 import TrendLineChart from '@/components/chart/TrendLineChart.vue'
 import { getReportDashboard, getScopedQuestionnaires } from '@/api/report'
 import { protectedDownload } from '@/utils/protectedDownload'
+import { displayErrorMessage } from '@shared/errorMessages.mjs'
 import { withReportRowKeys } from '@/utils/reportRows.mjs'
 import { buildAdaptiveTrend } from '@/utils/trendBuckets.mjs'
 import { completionRate, completionRateText } from '@/utils/reportRate.mjs'
@@ -252,7 +253,7 @@ export default {
       this.exporting = true
       try {
         await protectedDownload('/report/export?questionnaireId=' + this.questionnaireId, '辖区汇总.csv')
-      } catch (error) { this.$message.error(error.message) } finally { this.exporting = false }
+      } catch (error) { this.$message.error(displayErrorMessage(error, '下载失败，请稍后重试')) } finally { this.exporting = false }
     },
     async loadQuestionnaires () {
       const sequence = ++this.questionnaireRequestSequence

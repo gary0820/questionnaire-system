@@ -52,7 +52,7 @@ export function createUnsubmittedExportTask (data) {
 
 /** 查询导出任务进度。 */
 export function getAnswerExportTask (taskId) {
-  return request.get(`/exam/answer/export/tasks/${encodeURIComponent(taskId)}`)
+  return request.get(`/exam/answer/export/tasks/${encodeURIComponent(taskId)}`, { skipErrorMessage: true })
 }
 
 /** 票据下载地址；不把登录 token 拼进 URL。 */

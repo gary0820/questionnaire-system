@@ -2,6 +2,7 @@ import axios from 'axios'
 import { Message } from 'element-ui'
 import { getToken, removeToken } from './auth'
 import { apiBase, loginUrl } from './deployment'
+import { normalizeHttpError, resultErrorMessage } from '@shared/errorMessages.mjs'
 
 // 本地 /api 走开发代理；生产 /survey-api 与原考试系统隔离。
 const service = axios.create({
@@ -59,22 +60,39 @@ service.interceptors.response.use(
 
     if (res.code === 401 && !skipRedirect) {
       kickToLogin()
-      return Promise.reject(new Error(res.message || '未登录'))
+      const error = new Error(resultErrorMessage(res, '未登录，请重新登录'))
+      error.diagnosticMessage = res.message
+      error.code = res.code
+      return Promise.reject(error)
     }
 
     // 后端 ResultCode.OK 就是 0（不再是 0 或 200）
     if (res.code !== 0) {
+      const fallback = res.code === 401 && response.config.authProbe
+        ? '登录状态已失效，请重新登录'
+        : '请求未能完成，请稍后重试'
+      const message = resultErrorMessage(res, fallback)
       if (!response.config.skipErrorMessage) {
-        Message.error(res.message || '请求失败')
+        Message.error(message)
       }
-      return Promise.reject(new Error(res.message || 'Error'))
+      const error = new Error(message)
+      error.diagnosticMessage = res.message
+      error.code = res.code
+      error.status = response.status
+      return Promise.reject(error)
     }
 
     return res.data
   },
   error => {
+    error = normalizeHttpError(error)
+    const status = error.response && error.response.status
+    if (status === 401 && !(error.config && error.config.skipAuthRedirect)) {
+      kickToLogin()
+      return Promise.reject(error)
+    }
     if (!error.config || !error.config.skipErrorMessage) {
-      Message.error(error.message || '网络异常')
+      Message.error(error.message)
     }
     return Promise.reject(error)
   }

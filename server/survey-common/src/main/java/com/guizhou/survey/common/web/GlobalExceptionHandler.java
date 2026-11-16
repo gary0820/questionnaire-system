@@ -36,7 +36,19 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BizException.class)
     public Result<Void> handleBiz(BizException e) {
         log.warn("[业务异常] code={} msg={}", e.getCode(), e.getMessage());
-        return Result.fail(e.getCode(), e.getMessage());
+        String message = e.isMessageSafe() ? e.getMessage() : upstreamFallback(e.getCode());
+        return Result.fail(e.getCode(), message);
+    }
+
+    private String upstreamFallback(int code) {
+        return switch (code) {
+            case 401 -> "登录已过期，请重新登录";
+            case 403 -> "没有权限执行此操作";
+            case 404 -> "请求的内容不存在";
+            case 429 -> "请求过于频繁，请稍后重试";
+            case 503 -> "服务暂时不可用，请稍后重试";
+            default -> "请求未能完成，请稍后重试";
+        };
     }
 
     /** @Valid 校验不通过（DTO 上 @NotNull / @Size 等注解触发）。 */

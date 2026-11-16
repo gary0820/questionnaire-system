@@ -18,25 +18,35 @@ public class BizException extends RuntimeException {
 
     /** 业务状态码，默认 1000，特殊场景可传 401/403 等。 */
     private final int code;
+    private final boolean messageSafe;
 
     public BizException(String message) {
         super(message);
         this.code = ResultCode.BIZ_ERROR.getCode();
+        this.messageSafe = true;
     }
 
     public BizException(ResultCode resultCode) {
         super(resultCode.getMessage());
         this.code = resultCode.getCode();
+        this.messageSafe = true;
     }
 
     public BizException(ResultCode resultCode, String message) {
         super(message);
         this.code = resultCode.getCode();
+        this.messageSafe = true;
     }
 
     /** 跨服务透传用：原样保留上游服务的错误码，不降级成 1000。 */
     public BizException(int code, String message) {
+        this(code, message, false);
+    }
+
+    /** 保留跨服务调用的提示来源；旧服务没有标记时不信任其消息。 */
+    public BizException(int code, String message, boolean messageSafe) {
         super(message);
         this.code = code;
+        this.messageSafe = messageSafe;
     }
 }

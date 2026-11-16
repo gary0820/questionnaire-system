@@ -15,6 +15,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -37,6 +38,11 @@ public class LoginSnapshotSyncTaskStore {
     private static final String LOCK_KEY_SUFFIX = ":sync-lock";
     private static final Duration TASK_TTL = Duration.ofHours(24);
     private static final Duration LOCK_TTL = Duration.ofHours(2);
+    private static final Set<String> SAFE_FAILURE_MESSAGES = Set.of(
+            "同步失败，请重新执行；登录会回查数据库",
+            "同步任务启动失败，请稍后重试",
+            "同步结束，但快照写入不完整；登录会回查数据库，请重新执行同步",
+            "同步结束，但部分账号未写入 Redis；登录会回查数据库，请重新执行同步");
     private static final RedisScript<Long> RELEASE_LOCK_SCRIPT = new DefaultRedisScript<>(
             "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
             Long.class);
@@ -102,6 +108,11 @@ public class LoginSnapshotSyncTaskStore {
         LoginSyncTaskVO task = find(namespace, taskId);
         if (task == null) {
             throw new BizException(ResultCode.NOT_FOUND, "同步任务不存在或已过期");
+        }
+        // 旧版本可能已将原始异常写入 Redis；读历史失败任务时也不能透传。
+        if (task.getStatus() == LoginSyncTaskStatus.FAILED
+                && (task.getMessage() == null || !SAFE_FAILURE_MESSAGES.contains(task.getMessage()))) {
+            task.setMessage("同步失败，请重新执行；登录会回查数据库");
         }
         return task;
     }

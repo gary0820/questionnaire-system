@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
+import * as errorMessages from '../../web-shared/errorMessages.mjs'
 
 const require = createRequire(import.meta.url)
 const Vue = require('vue')
@@ -36,7 +37,8 @@ function createPanel (api, schoolScoped = false) {
     '@/components/base/ProTable.vue': { props: ['showPager'] },
     '@/utils/areas': { AREA_OPTIONS: [] },
     '@/utils/download': {},
-    '@/utils/answerExportTask': {}
+    '@/utils/answerExportTask': {},
+    '@shared/errorMessages.mjs': errorMessages
   }
   runInNewContext(compiledScript, {
     module,

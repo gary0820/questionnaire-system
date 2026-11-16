@@ -85,7 +85,7 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
                 .totalRows(totalRows)
                 .progressPercent(progressPercent)
                 .fileName(job.fileName())
-                .errorMessage(blankToNull(job.errorMessage()))
+                .errorMessage(userFacingError(job.errorMessage()))
                 .downloadToken(downloadToken)
                 .expiresAt(LocalDateTime.ofInstant(
                         Instant.ofEpochMilli(job.createdAt()).plus(jobStore.retention()),
@@ -212,7 +212,15 @@ public class AdminAnswerExportTaskServiceImpl implements AdminAnswerExportTaskSe
         }
     }
 
-    private String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
+    private String userFacingError(String value) {
+        if (value == null || value.isBlank()) return null;
+        // 旧任务可能存有原始异常；仅透传当前任务执行器产生的固定文案。
+        return switch (value) {
+            case "导出任务已失效，请重新提交",
+                    "导出生成失败，请稍后重试",
+                    "没有权限导出答卷数据，请联系管理员",
+                    "导出条件有误，请检查筛选条件后重试" -> value;
+            default -> "导出生成失败，请稍后重试";
+        };
     }
 }

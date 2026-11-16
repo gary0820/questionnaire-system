@@ -3,6 +3,7 @@ package com.guizhou.survey.common.util;
 import com.alibaba.excel.EasyExcel;
 import com.guizhou.survey.common.api.BizException;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.net.URLEncoder;
@@ -25,6 +26,7 @@ import java.util.List;
  * 中文文件名按通行做法 URLEncoder 后挂 {@code filename*=utf-8''}，
  * 空格编码出来的 {@code +} 要换回 {@code %20}，否则IE/Edge 下载下来的文件名会带加号。
  */
+@Slf4j
 public final class ExcelUtils {
 
     private ExcelUtils() {
@@ -54,7 +56,8 @@ public final class ExcelUtils {
         } catch (IOException e) {
             // 流都交给 EasyExcel 了，这里基本只剩客户端中断下载这一种情况，
             // 响应已提交没法再改回 JSON，抛业务异常只为留下一条日志线索
-            throw new BizException("导出失败：" + e.getMessage());
+            log.warn("[Excel 导出] 输出失败", e);
+            throw new BizException("导出失败，请稍后重试");
         }
     }
 }

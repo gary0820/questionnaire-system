@@ -5,12 +5,9 @@
   "description": "Guizhou survey · admin console",
   "scripts": {
     "serve": "vue-cli-service serve",
-    "prebuild": "node scripts/audit-legacy-compat.cjs",
-    "build": "vue-cli-service build --modern",
-    "postbuild": "node scripts/check-legacy-dist.cjs",
+    "build": "vue-cli-service build",
     "test": "node --test test/*.test.mjs",
-    "test:question": "node --test test/question-contract.test.mjs",
-    "audit:legacy": "node scripts/audit-legacy-compat.cjs"
+    "test:question": "node --test test/question-contract.test.mjs"
   },
   "dependencies": {
     "axios": "^1.10.0",

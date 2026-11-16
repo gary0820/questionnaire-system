@@ -115,7 +115,7 @@ export default new Vuex.Store({
       }
       let profile
       try {
-        profile = await fetchProfile({ skipAuthRedirect: true })
+        profile = await fetchProfile({ skipAuthRedirect: true, authProbe: true })
       } catch (e) {
         // 后端明确拒绝了这个 token（过期 / 被吊销 / 伪造）→ 它已经没用了，必须清掉。
         // 不清的后果：每次刷新都要白发一次请求才能再次发现它失效，

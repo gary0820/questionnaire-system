@@ -22,6 +22,12 @@
       </el-form-item>
     </query-bar>
 
+    <div v-if="downloadTaskId" class="export-download-hint" role="status">
+      <span>导出文件已生成，请在浏览器下载列表确认；如未完成，可重新下载。</span>
+      <el-button v-permission="'survey:answer:unsubmitted:export'" type="text" size="small" :disabled="exporting" @click="retryExportDownload">重新下载</el-button>
+      <el-button type="text" size="small" :disabled="exporting" @click="dismissExportDownload">关闭</el-button>
+    </div>
+
     <pro-table
       :data="rows"
       :loading="loading"
@@ -92,11 +98,13 @@ import {
 } from '@/api/answer'
 import { AREA_OPTIONS } from '@/utils/areas'
 import { triggerUrlDownload } from '@/utils/download'
+import { displayErrorMessage, safeUserMessage } from '@shared/errorMessages.mjs'
 import {
   ANSWER_EXPORT_KIND_UNSUBMITTED,
   clearAnswerExportTask,
   isMissingAnswerExportTask,
-  loadAnswerExportTask,
+  loadAnswerExportState,
+  markAnswerExportReady,
   saveAnswerExportTask
 } from '@/utils/answerExportTask'
 
@@ -116,6 +124,7 @@ export default {
       exporting: false,
       exportPercent: null,
       exportStatus: null,
+      downloadTaskId: null,
       total: null,
       totalKnown: false,
       countLoading: false,
@@ -143,6 +152,7 @@ export default {
     exportButtonText () {
       if (!this.exporting) return '导出未答卷人员'
       if (this.exportStatus === 'QUEUED') return '任务排队中'
+      if (this.exportStatus === 'SUCCEEDED') return '正在下载'
       if (this.exportPercent === null) return '正在统计'
       return `生成中 ${this.exportPercent}%`
     }
@@ -197,7 +207,7 @@ export default {
         if (sequence !== this.pageSequence) return
         this.rows = []
         this.hasNext = false
-        this.$message.error(error.message || '查询未答卷人员失败')
+        this.$message.error(displayErrorMessage(error, '查询未答卷人员失败，请稍后重试'))
       } finally {
         if (sequence === this.pageSequence) this.loading = false
       }
@@ -217,7 +227,7 @@ export default {
       } catch (error) {
         if (sequence === this.loadSequence) {
           this.countFailed = true
-          this.$message.error(error.message || '统计未答卷总数失败')
+          this.$message.error(displayErrorMessage(error, '统计未答卷总数失败，请稍后重试'))
         }
       } finally {
         if (sequence === this.loadSequence) this.countLoading = false
@@ -244,6 +254,7 @@ export default {
       this.exportStatus = 'QUEUED'
       try {
         const task = await createUnsubmittedExportTask(this.appliedParams())
+        this.downloadTaskId = null
         saveAnswerExportTask(
           ANSWER_EXPORT_KIND_UNSUBMITTED,
           this.exportTaskOwnerId(),
@@ -257,7 +268,7 @@ export default {
             this.exportTaskOwnerId()
           )
         }
-        this.$message.error(error.message || '导出未答卷人员失败')
+        this.$message.error(displayErrorMessage(error, '导出未答卷人员失败，请稍后重试'))
       } finally {
         this.exporting = false
         this.exportPercent = null
@@ -274,22 +285,27 @@ export default {
           this.exportPercent = task.progressPercent
         }
         if (task.status === 'SUCCEEDED') {
-          clearAnswerExportTask(
-            ANSWER_EXPORT_KIND_UNSUBMITTED,
-            this.exportTaskOwnerId()
-          )
-          triggerUrlDownload(answerExportDownloadUrl(task.downloadToken))
-          this.$message.success('导出文件已生成，正在下载')
+          this.downloadTaskId = taskId
+          markAnswerExportReady(ANSWER_EXPORT_KIND_UNSUBMITTED, this.exportTaskOwnerId(), taskId)
+          this._downloadAttempt = (this._downloadAttempt || 0) + 1
+          const attempt = this._downloadAttempt
+          await triggerUrlDownload(answerExportDownloadUrl(task.downloadToken), () => {
+            if (this.downloadTaskId === taskId && this._downloadAttempt === attempt && !this._isDestroyed) {
+              this.$message.error('下载失败，请重新导出或稍后重试')
+            }
+          }, task.fileName)
           return
         }
         if (task.status === 'FAILED') {
+          this.downloadTaskId = null
           clearAnswerExportTask(
             ANSWER_EXPORT_KIND_UNSUBMITTED,
             this.exportTaskOwnerId()
           )
-          throw new Error(task.errorMessage || '导出生成失败')
+          throw new Error(safeUserMessage(task.errorMessage, '导出生成失败，请稍后重试'))
         }
         if (task.status === 'EXPIRED') {
+          this.downloadTaskId = null
           clearAnswerExportTask(
             ANSWER_EXPORT_KIND_UNSUBMITTED,
             this.exportTaskOwnerId()
@@ -305,22 +321,49 @@ export default {
       return user ? user.userId : null
     },
 
+    async retryExportDownload () {
+      if (!this.downloadTaskId || this.exporting) return
+      this.exporting = true
+      try {
+        await this.waitForExport(this.downloadTaskId)
+      } catch (error) {
+        if (isMissingAnswerExportTask(error)) {
+          clearAnswerExportTask(ANSWER_EXPORT_KIND_UNSUBMITTED, this.exportTaskOwnerId())
+          this.downloadTaskId = null
+        }
+        this.$message.error(displayErrorMessage(error, '下载失败，请稍后重试'))
+      } finally {
+        this.exporting = false
+        this.exportPercent = null
+        this.exportStatus = null
+      }
+    },
+
+    dismissExportDownload () {
+      clearAnswerExportTask(ANSWER_EXPORT_KIND_UNSUBMITTED, this.exportTaskOwnerId())
+      this.downloadTaskId = null
+    },
+
     async restoreExportTask () {
       const ownerId = this.exportTaskOwnerId()
-      const taskId = loadAnswerExportTask(ANSWER_EXPORT_KIND_UNSUBMITTED, ownerId)
-      if (!taskId) return
+      const saved = loadAnswerExportState(ANSWER_EXPORT_KIND_UNSUBMITTED, ownerId)
+      if (!saved) return
+      if (saved.ready) {
+        this.downloadTaskId = saved.taskId
+        return
+      }
 
       this.exporting = true
       this.exportPercent = null
       this.exportStatus = 'QUEUED'
       try {
-        await this.waitForExport(taskId)
+        await this.waitForExport(saved.taskId)
       } catch (error) {
         if (isMissingAnswerExportTask(error)) {
           clearAnswerExportTask(ANSWER_EXPORT_KIND_UNSUBMITTED, ownerId)
           this.$message.warning('上次导出任务已失效，请重新提交')
         } else {
-          this.$message.error(error.message || '恢复导出进度失败')
+          this.$message.error(displayErrorMessage(error, '恢复导出进度失败，请稍后重试'))
         }
       } finally {
         this.exporting = false
@@ -393,6 +436,15 @@ export default {
 </script>
 
 <style scoped>
+.export-download-hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  color: #606266;
+  font-size: 13px;
+}
+
 .unsubmitted__count {
   font-size: 12px;
   color: #909399;

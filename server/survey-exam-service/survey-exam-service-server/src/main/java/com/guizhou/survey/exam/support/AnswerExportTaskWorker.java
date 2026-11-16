@@ -1,6 +1,8 @@
 package com.guizhou.survey.exam.support;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.guizhou.survey.common.api.BizException;
+import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.exam.api.dto.AnswerExportRequestDTO;
 import com.guizhou.survey.exam.api.dto.UnsubmittedExportRequestDTO;
 import com.guizhou.survey.common.auth.LoginUser;
@@ -60,7 +62,8 @@ public class AnswerExportTaskWorker {
         try {
             actor = readActor(job);
         } catch (RuntimeException e) {
-            jobStore.fail(taskId, safeMessage(e));
+            log.error("[导出任务] 无法读取账号权限快照 taskId={}", taskId, e);
+            jobStore.fail(taskId, "导出任务已失效，请重新提交");
             return;
         }
         UserContext.set(actor);
@@ -103,10 +106,10 @@ public class AnswerExportTaskWorker {
             jobStore.succeed(taskId, finalFileName);
             log.info("[导出任务] 完成 taskId={} file={}", taskId, finalFileName);
         } catch (Exception e) {
+            log.error("[导出任务] 失败 taskId={} kind={}", taskId, job.kind(), e);
             deleteQuietly(temporary);
             deleteQuietly(completed);
-            jobStore.fail(taskId, safeMessage(e));
-            log.error("[导出任务] 失败 taskId={} kind={}", taskId, job.kind(), e);
+            jobStore.fail(taskId, userMessage(e));
         } finally {
             heartbeat.cancel(false);
             UserContext.clear();
@@ -134,12 +137,17 @@ public class AnswerExportTaskWorker {
         return AnswerExportJobStore.KIND_UNSUBMITTED.equals(kind) ? "未答卷人员" : "已答卷";
     }
 
-    private String safeMessage(Exception error) {
-        String message = error.getMessage();
-        if (message == null || message.isBlank()) {
-            return "导出生成失败";
+    private String userMessage(Exception error) {
+        if (error instanceof BizException business) {
+            if (business.getCode() == ResultCode.FORBIDDEN.getCode()) {
+                return "没有权限导出答卷数据，请联系管理员";
+            }
+            if (business.getCode() == ResultCode.PARAM_ERROR.getCode()
+                    || business.getCode() == ResultCode.BIZ_ERROR.getCode()) {
+                return "导出条件有误，请检查筛选条件后重试";
+            }
         }
-        return message.length() > 300 ? message.substring(0, 300) : message;
+        return "导出生成失败，请稍后重试";
     }
 
     private void deleteQuietly(Path path) {

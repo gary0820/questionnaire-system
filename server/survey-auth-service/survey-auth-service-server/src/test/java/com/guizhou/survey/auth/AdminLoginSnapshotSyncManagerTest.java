@@ -85,6 +85,22 @@ class AdminLoginSnapshotSyncManagerTest {
         verify(snapshotCache, never()).finishSync("admin-task-failed");
     }
 
+    @Test
+    void taskFailure_doesNotExposeDatabaseException() {
+        LoginSyncTaskVO task = task("admin-task-error");
+        when(taskStore.begin("admin")).thenReturn(new LoginSnapshotSyncTaskStore.StartResult(task, true));
+        when(taskStore.find("admin", "admin-task-error")).thenReturn(task);
+        when(sysUserMapper.selectCount(isNull())).thenThrow(new RuntimeException("SQL: select secret from users"));
+        Runnable background = captureBackground();
+
+        manager.start();
+        background.run();
+
+        assertEquals(LoginSyncTaskStatus.FAILED, task.getStatus());
+        assertEquals("同步失败，请重新执行；登录会回查数据库", task.getMessage());
+        verify(taskStore).finish("admin", task);
+    }
+
     private Runnable captureBackground() {
         final Runnable[] background = new Runnable[1];
         doAnswer(invocation -> {

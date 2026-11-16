@@ -37,7 +37,7 @@ export function saveAnswerExportTask (kind, ownerId, taskId) {
   }
 }
 
-export function loadAnswerExportTask (kind, ownerId) {
+export function loadAnswerExportState (kind, ownerId) {
   const target = storage()
   if (!target) return null
   const key = taskKey(kind, ownerId)
@@ -51,10 +51,32 @@ export function loadAnswerExportTask (kind, ownerId) {
       target.removeItem(key)
       return null
     }
-    return saved.taskId
+    return { taskId: saved.taskId, savedAt, ready: saved.ready === true }
   } catch (error) {
     target.removeItem(key)
     return null
+  }
+}
+
+export function loadAnswerExportTask (kind, ownerId) {
+  const saved = loadAnswerExportState(kind, ownerId)
+  return saved ? saved.taskId : null
+}
+
+/** 文件就绪后保留任务，刷新只恢复重试入口，不自动重复下载。 */
+export function markAnswerExportReady (kind, ownerId, taskId) {
+  const target = storage()
+  if (!target || !taskId) return
+  const saved = loadAnswerExportState(kind, ownerId)
+  if (saved && saved.taskId !== taskId) return
+  try {
+    target.setItem(taskKey(kind, ownerId), JSON.stringify({
+      taskId,
+      savedAt: saved ? saved.savedAt : Date.now(),
+      ready: true
+    }))
+  } catch (error) {
+    // 存储不可用时，当前页面仍保留重试入口。
   }
 }
 

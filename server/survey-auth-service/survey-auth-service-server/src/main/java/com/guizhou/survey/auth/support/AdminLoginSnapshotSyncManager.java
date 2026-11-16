@@ -41,8 +41,8 @@ public class AdminLoginSnapshotSyncManager {
         try {
             taskExecutor.execute(() -> run(result.task().getTaskId()));
         } catch (RuntimeException e) {
-            markStartFailed(result.task(), e);
             log.error("[后台登录快照同步] 后台线程提交失败 taskId={}", result.task().getTaskId(), e);
+            markStartFailed(result.task());
             throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "同步任务启动失败，请稍后重试");
         }
         return result.task();
@@ -117,23 +117,23 @@ public class AdminLoginSnapshotSyncManager {
             log.info("[后台登录快照同步] 任务结束 taskId={}，扫描 {} 行，写入 {} 条，完整={}",
                     taskId, scanned, cached, complete);
         } catch (Exception e) {
+            log.error("[后台登录快照同步] 任务失败 taskId={}，已扫描 {} 行", taskId, scanned, e);
             snapshotCache.abortSync(taskId);
             task.setScanned(scanned);
             task.setCached(cached);
             task.setTrusted(false);
             task.setStatus(LoginSyncTaskStatus.FAILED);
             task.setFinishedAt(System.currentTimeMillis());
-            task.setMessage("同步失败：" + safeMessage(e));
+            task.setMessage("同步失败，请重新执行；登录会回查数据库");
             finish(task);
-            log.error("[后台登录快照同步] 任务失败 taskId={}，已扫描 {} 行", taskId, scanned, e);
         }
     }
 
-    private void markStartFailed(LoginSyncTaskVO task, Exception failure) {
+    private void markStartFailed(LoginSyncTaskVO task) {
         task.setStatus(LoginSyncTaskStatus.FAILED);
         task.setTrusted(false);
         task.setFinishedAt(System.currentTimeMillis());
-        task.setMessage("同步任务启动失败：" + safeMessage(failure));
+        task.setMessage("同步任务启动失败，请稍后重试");
         taskStore.finish(NAMESPACE, task);
     }
 
@@ -148,8 +148,4 @@ public class AdminLoginSnapshotSyncManager {
         return (int) Math.min(99L, scanned * 100L / total);
     }
 
-    private static String safeMessage(Exception exception) {
-        String message = exception.getMessage();
-        return message == null || message.isBlank() ? exception.getClass().getSimpleName() : message;
-    }
 }

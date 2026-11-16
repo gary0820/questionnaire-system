@@ -94,6 +94,24 @@ class LoginSnapshotSyncManagerTest {
     }
 
     @Test
+    void taskFailure_doesNotExposeDatabaseException() {
+        LoginSyncTaskVO task = pendingTask("task-error");
+        when(taskStore.begin("exam")).thenReturn(new LoginSnapshotSyncTaskStore.StartResult(task, true));
+        when(taskStore.find("exam", "task-error")).thenReturn(task);
+        when(examUserMapper.selectCount(isNull())).thenThrow(new RuntimeException("SQL: select secret from users"));
+        final Runnable[] background = new Runnable[1];
+        doAnswer(invocation -> { background[0] = invocation.getArgument(0); return null; })
+                .when(taskExecutor).execute(any(Runnable.class));
+
+        manager.start();
+        background[0].run();
+
+        assertEquals(LoginSyncTaskStatus.FAILED, task.getStatus());
+        assertEquals("同步失败，请重新执行；登录会回查数据库", task.getMessage());
+        verify(taskStore).finish("exam", task);
+    }
+
+    @Test
     void taskState_canRoundTripThroughRedisJson() throws Exception {
         LoginSyncTaskVO task = pendingTask("task-json");
         task.setStatus(LoginSyncTaskStatus.RUNNING);

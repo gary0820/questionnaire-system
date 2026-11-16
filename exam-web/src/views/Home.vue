@@ -76,6 +76,7 @@ import ExamLayout from '@/components/ExamLayout.vue'
 import GradientButton from '@/components/GradientButton.vue'
 import { clearDraft, evaluateRules, initAnswers, toPayload, validateAll } from '@shared/question'
 import { clearSubmissionIntent, getOrCreateSubmissionId } from '@/utils/submission'
+import { displayErrorMessage } from '@shared/errorMessages.mjs'
 
 export default {
   name: 'ExamHomeView',
@@ -166,7 +167,7 @@ export default {
         this.submitError = ''
         this.recalculateRules()
       } catch (e) {
-        this.loadError = e.message || '加载题目失败，请重试'
+        this.loadError = displayErrorMessage(e, '加载题目失败，请重试')
       } finally {
         this.loading = false
       }
@@ -226,7 +227,7 @@ export default {
         clearDraft(questionnaireId)
         clearSubmissionIntent(this.profile.userId, questionnaireId)
       } catch (error) {
-        this.submitError = error.message || '交卷失败，请稍后重试'
+        this.submitError = displayErrorMessage(error, '交卷失败，请稍后重试')
       } finally {
         this.submitting = false
       }

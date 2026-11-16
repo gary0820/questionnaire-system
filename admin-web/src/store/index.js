@@ -87,7 +87,7 @@ export default new Vuex.Store({
       // 不该让 request.js 抢着整页跳走，跳哪由路由守卫决定。
       let user
       try {
-        user = await fetchMe({ skipAuthRedirect: true })
+        user = await fetchMe({ skipAuthRedirect: true, authProbe: true })
       } catch (e) {
         // 后端明确拒绝了这个 token（过期 / 被吊销 / 伪造）→ 它已经没用了，必须清掉。
         // 不清的后果：每次刷新都要白发一次 /auth/me 才能再次发现它失效，

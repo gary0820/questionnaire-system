@@ -41,8 +41,8 @@
 
 - `exam-web` 面向学校机房，构建目标包含 IE10 / Chrome 49，使用 modern + legacy 双产物；legacy 包必须是 ES5。
 - 学生端样式禁止 CSS Grid、`flex-wrap` 和 flex `gap`，多行布局用 inline-block / inline-flex，间距用子项 margin。
-- `npm run build` 前后会自动检查旧浏览器红线、ES5 legacy 产物、`nomodule` 入口和 IE10 CSS 前缀。
-- `admin-web` 只面向教育局内网现代浏览器，不采用 IE10 级兼容方案。
+- `exam-web` 的 `npm run build` 前后会自动检查旧浏览器红线、ES5 legacy 产物、`nomodule` 入口和 IE10 CSS 前缀。
+- `admin-web` 只面向教育局内网现代浏览器，不采用 IE10 级兼容方案，构建也不跑上述 legacy 审计。
 
 ---
 

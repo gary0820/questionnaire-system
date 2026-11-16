@@ -151,6 +151,7 @@ import { pageUser, createUser, importRows, updateUser, updateUserStatus, resetUs
 import { listRoleOptions } from '@/api/role'
 import { readExamineeCsv, parseExamineeImportLine } from '@/utils/examineeImport'
 import { AREA_OPTIONS } from '@/utils/areas'
+import { displayErrorMessage, safeUserMessage } from '@shared/errorMessages.mjs'
 
 export default {
   name: 'RosterManageView',
@@ -453,7 +454,7 @@ export default {
         if (finalTask.status === 'SUCCESS') {
           this.$message.success(`同步完成：写入 ${finalTask.cached || 0} 条，扫描 ${finalTask.scanned || 0} 行${seconds ? `，用时 ${seconds} 秒` : ''}`)
         } else {
-          this.$message.warning(finalTask.message || '同步失败，请重新执行；登录暂回查数据库')
+          this.$message.warning(safeUserMessage(finalTask.message, '同步失败，请重新执行；登录暂回查数据库'))
         }
       } catch (e) {
         // 具体 HTTP 错误由 request 拦截器统一弹出
@@ -561,7 +562,7 @@ export default {
           } catch (e) {
             // 格式错的行不进 batch，直接记失败（行号从读取侧拿，报错能指到具体行）
             stat.failed += 1
-            errors.push({ lineNo, username: '', reason: e.message })
+            errors.push({ lineNo, username: '', reason: displayErrorMessage(e, '该行数据格式不正确') })
             return
           }
           if (!row) return // 空行 / 表头
@@ -575,7 +576,7 @@ export default {
           + (stat.skipped ? `、跳过 ${stat.skipped}` : '')
           + (stat.failed ? `、失败 ${stat.failed}` : '')
         const detail = errors.slice(0, 5)
-          .map(e => `第 ${e.lineNo || '?'} 行${e.username ? `（${e.username}）` : ''}：${e.reason}`)
+          .map(e => `第 ${e.lineNo || '?'} 行${e.username ? `（${e.username}）` : ''}：${safeUserMessage(e.reason, '该行处理失败，请检查数据')}`)
           .join('；')
 
         this.$refs.importDlg.setResult({
@@ -594,7 +595,7 @@ export default {
           total: stat.total,
           success: stat.imported + stat.updated,
           failed: stat.failed,
-          message: `读到第 ${lastLine} 行时中断：${e.message}。`
+          message: `读到第 ${lastLine} 行时中断：${displayErrorMessage(e, '导入失败，请稍后重试')}。`
             + `已写入的 ${stat.imported + stat.updated} 行不会回滚；`
             + '修好问题后重新导入同一份文件即可 —— 已存在的账号只会被覆盖，不会重复。'
         })

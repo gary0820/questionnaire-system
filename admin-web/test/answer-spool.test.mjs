@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
+import * as errorMessages from '../../web-shared/errorMessages.mjs'
 
 const require = createRequire(import.meta.url)
 const Vue = require('vue')
@@ -40,7 +41,8 @@ function createView (overrides = {}) {
     '@/components/base/PageHeader.vue': {},
     '@/components/base/QueryBar.vue': {},
     '@/components/base/ProTable.vue': {},
-    '@/components/base/EmptyState.vue': {}
+    '@/components/base/EmptyState.vue': {},
+    '@shared/errorMessages.mjs': errorMessages
   }
   runInNewContext(compiledScript, {
     module,
@@ -107,7 +109,11 @@ test('转死信成功与失败使用对应提示', async () => {
 })
 
 test('坏 payload 显示说明并禁用重新投递', () => {
-  assert.match(descriptor.template.content, /row\.errorMessage \|\| '—'/)
+  assert.match(descriptor.template.content, /spoolErrorMessage\(row\.errorMessage\)/)
+  const { vm } = createView()
+  assert.equal(vm.spoolErrorMessage('暂存消息正文缺失或格式损坏'), '暂存消息正文缺失或格式损坏')
+  assert.equal(vm.spoolErrorMessage('SQL internal error'), '暂存消息无法读取，请联系管理员')
+  vm.$destroy()
   assert.match(descriptor.template.content, /row\.status === 'processing' \|\| !!row\.errorMessage/)
   assert.match(descriptor.template.content, /row\.userId == null \? '—'/)
   assert.match(descriptor.template.content, /row\.questionnaireId == null \? '—'/)

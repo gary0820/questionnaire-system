@@ -30,10 +30,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 
 /**
  * 管理端答题记录查询接口，仅管理员可查询已提交记录。
@@ -119,14 +122,24 @@ public class AdminAnswerController {
      */
     @GetMapping("/export/download")
     @Operation(summary = "下载异步导出 ZIP", description = "使用任务状态接口返回的短期下载票据")
-    public ResponseEntity<Resource> downloadExport(@RequestParam String token) {
+    public ResponseEntity<Resource> downloadExport(@RequestParam String token) throws IOException {
         var download = exportTaskService.resolveDownload(token);
-        FileSystemResource resource = new FileSystemResource(download.path());
+        return downloadHeaders(download).body(new FileSystemResource(download.path()));
+    }
+
+    /** 只校验票据和响应头，不读取导出文件，供浏览器在启动大文件下载前检查。 */
+    @RequestMapping(value = "/export/download", method = RequestMethod.HEAD)
+    public ResponseEntity<Void> checkExportDownload(@RequestParam String token) throws IOException {
+        return downloadHeaders(exportTaskService.resolveDownload(token)).build();
+    }
+
+    private ResponseEntity.BodyBuilder downloadHeaders(AdminAnswerExportTaskService.ExportDownload download) throws IOException {
         return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .contentType(MediaType.parseMediaType("application/zip"))
+                .contentLength(Files.size(download.path()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
                         .filename(download.fileName(), StandardCharsets.UTF_8)
-                        .build().toString())
-                .body(resource);
+                        .build().toString());
     }
 }

@@ -1086,7 +1086,7 @@ public class ExamUserServiceImpl implements ExamUserService {
                 touchedIds.add(user.getId());
             } catch (Exception e) {
                 log.error("[名单导入] 插入失败：username={}", user.getUsername(), e);
-                result.addError(null, user.getUsername(), "写入失败：" + e.getMessage());
+                result.addError(null, user.getUsername(), "写入失败，请检查数据后重试");
             }
         }
         int updated = 0;
@@ -1097,7 +1097,7 @@ public class ExamUserServiceImpl implements ExamUserService {
                 touchedIds.add(update.getId());
             } catch (Exception e) {
                 log.error("[名单导入] 覆盖失败：id={}", update.getId(), e);
-                result.addError(null, String.valueOf(update.getId()), "覆盖失败：" + e.getMessage());
+                result.addError(null, String.valueOf(update.getId()), "更新失败，请检查数据后重试");
             }
         }
         return new ImportWriteResult(inserted, updated, touchedIds);

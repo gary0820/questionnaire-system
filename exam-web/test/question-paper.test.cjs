@@ -5,6 +5,7 @@ const test = require('node:test')
 const Vue = require('vue')
 const compiler = require('vue-template-compiler')
 const { transformSync } = require('@babel/core')
+const errorMessages = loadModule(readFileSync(path.join(__dirname, '../../web-shared/errorMessages.mjs'), 'utf8'), {})
 
 // 使用工程已有的编译器加载真实页面逻辑，网络与子组件是此处唯一的替身。
 function loadModule (source, imports) {
@@ -38,6 +39,7 @@ function page (fetchQuestionPaper, questionnaireId = fixture.id, submitPaper = a
     '@/components/exam/QuestionList.vue': {},
     '@/components/exam/QuestionNavigator.vue': {},
     '@/components/exam/SubmitConfirmDialog.vue': {},
+    '@shared/errorMessages.mjs': errorMessages,
     '@/utils/submission': {
       getOrCreateSubmissionId: (userId, questionnaireId) => 'submission-' + userId + '-' + questionnaireId,
       clearSubmissionIntent: () => {}

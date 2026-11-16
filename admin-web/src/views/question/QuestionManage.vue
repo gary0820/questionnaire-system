@@ -67,6 +67,7 @@ import QuestionPreview from '@/components/biz/QuestionPreview.vue'
 import { Q_TYPE_LABEL, Q_TYPE_OPTIONS } from '@shared/question'
 import { listQuestionnaireOptions, listQuestions, createQuestion, updateQuestion, deleteQuestion } from '@/api/question'
 import { emptyQuestion, questionRequest } from '@/utils/questionContract.mjs'
+import { displayErrorMessage } from '@shared/errorMessages.mjs'
 
 export default {
   name: 'QuestionManageView',
@@ -110,7 +111,7 @@ export default {
         this.currentId = rows.some(item => item.id === wanted) ? wanted : (rows[0] ? rows[0].id : null)
         await this.loadQuestions()
       } catch (error) {
-        if (version === this.loadVersion) this.loadError = '问卷加载失败，请刷新：' + error.message
+        if (version === this.loadVersion) this.loadError = '问卷加载失败，请刷新：' + displayErrorMessage(error)
       } finally { if (version === this.loadVersion) this.loading = false }
     },
     async loadQuestions () {
@@ -123,7 +124,7 @@ export default {
         const rows = id ? await listQuestions(id) : []
         if (version === this.loadVersion && id === this.currentId) this.questions = rows
       } catch (error) {
-        if (version === this.loadVersion) this.loadError = '题目加载失败，请刷新：' + error.message
+        if (version === this.loadVersion) this.loadError = '题目加载失败，请刷新：' + displayErrorMessage(error)
       } finally { if (version === this.loadVersion) this.loading = false }
     },
     selectQuestionnaire (key) {
@@ -150,7 +151,7 @@ export default {
         payload = questionRequest(this.draft)
         if (this.questions.some(item => item.id !== this.draft.id && item.orderNo === payload.orderNo)) throw new Error('同卷题目顺序不能重复')
       } catch (error) {
-        this.$message.warning(error.message)
+        this.$message.warning(displayErrorMessage(error, '请检查题目信息'))
         return
       }
       this.saving = true

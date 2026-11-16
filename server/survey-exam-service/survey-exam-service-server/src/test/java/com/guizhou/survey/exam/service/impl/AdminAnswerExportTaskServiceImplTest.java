@@ -59,6 +59,19 @@ class AdminAnswerExportTaskServiceImplTest {
     }
 
     @Test
+    void taskStatus_sanitizesLegacyErrorsAndKeepsKnownBusinessMessage() {
+        when(jobStore.find("task-1")).thenReturn(new StoredJob(
+                "task-1", "1", AnswerExportJobStore.KIND_SUBMITTED, "{}", "{}",
+                "FAILED", 0, null, null, "SQL internal error", System.currentTimeMillis()));
+        assertEquals("导出生成失败，请稍后重试", service.get("task-1").getErrorMessage());
+
+        when(jobStore.find("task-1")).thenReturn(new StoredJob(
+                "task-1", "1", AnswerExportJobStore.KIND_SUBMITTED, "{}", "{}",
+                "FAILED", 0, null, null, "没有权限导出答卷数据，请联系管理员", System.currentTimeMillis()));
+        assertEquals("没有权限导出答卷数据，请联系管理员", service.get("task-1").getErrorMessage());
+    }
+
+    @Test
     void rejectsSecondActiveTaskOfSameKindForOneAdmin() {
         when(jobStore.newTaskId()).thenReturn("task-2");
         when(jobStore.lockUser("1", AnswerExportJobStore.KIND_SUBMITTED, "task-2"))

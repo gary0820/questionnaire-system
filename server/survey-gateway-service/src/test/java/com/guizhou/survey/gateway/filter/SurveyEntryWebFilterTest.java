@@ -83,6 +83,25 @@ class SurveyEntryWebFilterTest {
         assertEquals(exchange.getRequest().getURI().getRawQuery(), actual.getRawQuery());
     }
 
+    @Test
+    void downloadHeadKeepsMethodAndTicketThroughEntryAndAuthentication() {
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .method(HttpMethod.HEAD, URI.create("/survey-api/exam/answer/export/download?token=a%2Bb"))
+                .header(SurveyEntryWebFilter.ORIGIN_HEADER, TOKEN));
+        var auth = new AuthGlobalFilter(null, null, new ObjectMapper());
+        filter.filter(exchange, rewritten -> auth.filter(rewritten, downstream -> {
+            forwarded.set(downstream);
+            return Mono.empty();
+        })).block();
+
+        assertNotNull(forwarded.get());
+        var request = forwarded.get().getRequest();
+        assertEquals(HttpMethod.HEAD, request.getMethod());
+        assertEquals("/api/exam/answer/export/download", request.getURI().getRawPath());
+        assertEquals("token=a%2Bb", request.getURI().getRawQuery());
+        assertEquals("no-store", exchange.getResponse().getHeaders().getCacheControl());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"/api/auth/login", "/exam/", "/survey/", "/survey-api",
             "/survey-api/", "/survey-api-other/auth/login", "/doc.html",

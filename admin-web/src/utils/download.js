@@ -1,3 +1,8 @@
+import { httpErrorMessage, normalizeHttpError, resultErrorMessage } from '@shared/errorMessages.mjs'
+import { protectedDownload } from './protectedDownload'
+
+const BUFFERED_DOWNLOAD_LIMIT = 32 * 1024 * 1024
+
 /** 触发本地下载；Blob 为 JSON 时还原后端业务错误，避免把错误信息存成 CSV。 */
 export async function saveBlob (blob, fileName) {
   if (!(blob instanceof Blob)) {
@@ -8,7 +13,7 @@ export async function saveBlob (blob, fileName) {
     let message = '导出失败'
     try {
       const body = JSON.parse(await blob.text())
-      message = body.message || message
+      message = resultErrorMessage(body, message)
     } catch (error) {
       // 保持通用错误，避免把无法解析的响应体直接展示给用户。
     }
@@ -36,11 +41,63 @@ export function fileTimestamp (date = new Date()) {
     + pad(date.getSeconds())
 }
 
-/** 使用浏览器原生下载处理大文件，避免 axios 把整个 ZIP 读进页面内存。 */
-export function triggerUrlDownload (url) {
-  const link = document.createElement('a')
-  link.href = url
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
+/** 校验票据；小文件监测传输，大文件交给浏览器原生下载。 */
+export async function triggerUrlDownload (url, onError, fileName) {
+  const controller = typeof window.AbortController === 'function' ? new window.AbortController() : null
+  let timedOut = false
+  const timeout = controller && window.setTimeout(() => { timedOut = true; controller.abort() }, 30000)
+  let response
+  try {
+    response = await fetch(url, { method: 'HEAD', cache: 'no-store', ...(controller ? { signal: controller.signal } : {}) })
+  } catch (error) {
+    if (timedOut) throw new Error('请求超时，请稍后重试')
+    throw normalizeHttpError(error)
+  } finally {
+    if (timeout) window.clearTimeout(timeout)
+  }
+  if (!response.ok) {
+    const error = new Error(httpErrorMessage({ response: { status: response.status } }))
+    error.status = response.status
+    throw error
+  }
+  const contentType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+  if (contentType !== 'application/zip') throw new Error('下载链接无效或已失效，请重新导出')
+
+  // 小文件可直接监测传输错误；大文件仍交给浏览器原生流式下载。
+  const size = Number(response.headers.get('content-length'))
+  if (fileName && /\.zip$/i.test(fileName) && Number.isFinite(size) && size > 0 && size <= BUFFERED_DOWNLOAD_LIMIT) {
+    await protectedDownload(url, fileName, undefined, { directUrl: true, withoutAuth: true })
+    return
+  }
+
+  const frame = document.createElement('iframe')
+  let finished = false
+  let timer
+  const finish = failed => {
+    if (finished) return
+    finished = true
+    frame.onload = null
+    frame.onerror = null
+    if (timer) window.clearTimeout(timer)
+    if (frame.parentNode) frame.parentNode.removeChild(frame)
+    if (failed && typeof onError === 'function') onError()
+  }
+  frame.style.display = 'none'
+  frame.setAttribute('aria-hidden', 'true')
+  // 附件由浏览器接管；空白页面的 load 在部分浏览器中也可能代表成功。
+  frame.onload = () => {
+    try {
+      if (frame.contentWindow && frame.contentWindow.location.href === 'about:blank') return
+      const doc = frame.contentDocument
+      if (!doc || !doc.body || !String(doc.body.textContent || doc.body.innerText || '').trim()) return
+    } catch (error) {
+      // Edge 可能为成功的附件下载触发不可读的内部页面，不能据此判定失败。
+      return
+    }
+    finish(true)
+  }
+  frame.onerror = () => finish(true)
+  frame.src = url
+  document.body.appendChild(frame)
+  timer = window.setTimeout(() => finish(false), 10 * 60 * 1000)
 }

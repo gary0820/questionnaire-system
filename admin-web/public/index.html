@@ -79,8 +79,8 @@
         }, 15000)
 
         var mode = document.documentMode
-        if (mode && mode < 10) {
-          showFailure('当前为 IE' + mode + '，本系统最低支持 IE10。请改用 Chrome 或 Edge 最新版后再登录管理端。')
+        if (mode) {
+          showFailure('当前为 IE 浏览器，管理端不再支持 IE。请改用 Chrome 或 Edge 最新版后再登录。')
         }
 
         function onError(event) {

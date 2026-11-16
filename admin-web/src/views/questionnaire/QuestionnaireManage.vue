@@ -52,6 +52,7 @@ import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import QuestionnaireForm from '@/components/biz/QuestionnaireForm.vue'
 import { listQuestionnaires, createQuestionnaire, updateQuestionnaire, deleteQuestionnaire, publishQuestionnaire } from '@/api/question'
 import { questionnaireRequest } from '@/utils/questionContract.mjs'
+import { displayErrorMessage } from '@shared/errorMessages.mjs'
 
 export default {
   name: 'QuestionnaireManageView',
@@ -75,7 +76,7 @@ export default {
       try {
         this.rows = await listQuestionnaires()
       } catch (error) {
-        this.loadError = '问卷加载失败，请检查服务后点击刷新：' + error.message
+        this.loadError = '问卷加载失败，请检查服务后点击刷新：' + displayErrorMessage(error)
       } finally {
         this.loading = false
       }
@@ -96,7 +97,7 @@ export default {
       if (this.saving) return
       let payload
       try { payload = questionnaireRequest(this.form, this.isEdit) } catch (error) {
-        this.$message.warning(error.message)
+        this.$message.warning(displayErrorMessage(error, '请检查问卷信息'))
         return
       }
       this.saving = true

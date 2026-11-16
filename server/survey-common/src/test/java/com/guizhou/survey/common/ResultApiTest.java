@@ -1,5 +1,6 @@
 package com.guizhou.survey.common;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.api.ResultCode;
@@ -8,7 +9,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 统一返回体 + 全局异常处理器的验收测试。
@@ -44,5 +48,36 @@ class ResultApiTest {
                 () -> Result.fail(ResultCode.FORBIDDEN, "没有权限").orThrow());
         assertEquals(403, e.getCode());
         assertEquals("没有权限", e.getMessage());
+        assertTrue(e.isMessageSafe());
+        assertEquals("没有权限", handler.handleBiz(e).getMessage());
+    }
+
+    @Test
+    @DisplayName("业务提示的来源标记可跨服务传递，成功响应不增加字段")
+    void messageSafetySurvivesJsonRoundTrip() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        String success = mapper.writeValueAsString(Result.ok("ok"));
+        assertFalse(success.contains("messageSafe"));
+        String json = mapper.writeValueAsString(Result.fail(ResultCode.BIZ_ERROR, "账号已存在：error"));
+        Result<?> result = mapper.readValue(json, Result.class);
+        assertEquals(Boolean.TRUE, result.getMessageSafe());
+        BizException e = assertThrows(BizException.class, result::orThrow);
+        assertTrue(e.isMessageSafe());
+        assertEquals("账号已存在：error", handler.handleBiz(e).getMessage());
+    }
+
+    @Test
+    @DisplayName("旧服务未标记的异常保留诊断码和日志，对外使用通用提示")
+    void unmarkedUpstreamMessageIsNotExposed() throws Exception {
+        Result<?> legacy = new ObjectMapper().readValue(
+                "{\"code\":1000,\"message\":\"SQL: secret details\",\"data\":null}", Result.class);
+        assertNull(legacy.getMessageSafe());
+        BizException e = assertThrows(BizException.class, legacy::orThrow);
+        assertFalse(e.isMessageSafe());
+        assertEquals("SQL: secret details", e.getMessage());
+        Result<Void> result = handler.handleBiz(e);
+        assertEquals(1000, result.getCode());
+        assertEquals("请求未能完成，请稍后重试", result.getMessage());
+        assertEquals(Boolean.TRUE, result.getMessageSafe());
     }
 }
