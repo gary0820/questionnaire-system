@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** 已答卷 Excel 渲染：每个问卷一张 Sheet，使用流式工作簿控制大导出内存。 */
 @Component
@@ -26,6 +27,7 @@ public final class AnswerXlsxRenderer {
     private static final int MAX_SHEET_NAME_LENGTH = 31;
     private static final int ROW_ACCESS_WINDOW = 1_024;
     private static final int DEFAULT_COLUMN_WIDTH = 22;
+    private static final Pattern INVISIBLE_CHARACTERS = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Z}]+");
 
     public SXSSFWorkbook newWorkbook() {
         /*
@@ -77,7 +79,7 @@ public final class AnswerXlsxRenderer {
         Row header = sheet.createRow(0);
         for (int index = 0; index < headers.size(); index++) {
             Cell cell = header.createCell(index);
-            cell.setCellValue(headers.get(index));
+            cell.setCellValue(normalizeCellText(headers.get(index)));
             cell.setCellStyle(headerStyle);
         }
         /*
@@ -100,7 +102,7 @@ public final class AnswerXlsxRenderer {
         for (int index = 0; index < values.size(); index++) {
             Cell cell = row.createCell(index);
             Object value = values.get(index);
-            cell.setCellValue(value == null ? "" : String.valueOf(value));
+            cell.setCellValue(normalizeCellText(value == null ? "" : String.valueOf(value)));
         }
     }
 
@@ -131,7 +133,7 @@ public final class AnswerXlsxRenderer {
     }
 
     public String uniqueSheetName(String rawName, Set<String> usedNames) {
-        String base = rawName == null ? "问卷" : rawName
+        String base = rawName == null ? "问卷" : normalizeCellText(rawName)
                 .replaceAll("[\\\\/?*\\[\\]:]", "_")
                 .replaceAll("^'+|'+$", "")
                 .trim();
@@ -153,6 +155,16 @@ public final class AnswerXlsxRenderer {
 
     public Set<String> newSheetNameSet() {
         return new HashSet<>();
+    }
+
+    /**
+     * Excel 单元格和 Sheet 名统一删除空白及不可见字符。
+     *
+     * <p>包含普通空格、Tab、CR/LF、NBSP、零宽字符、BOM 和控制字符。
+     * 导出数据用于筛选和透视分析时必须保持单行，且不能夹带肉眼不可见的字符。
+     */
+    private String normalizeCellText(String value) {
+        return INVISIBLE_CHARACTERS.matcher(value).replaceAll("");
     }
 
     private CellStyle headerStyle(SXSSFWorkbook workbook) {
