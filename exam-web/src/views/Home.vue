@@ -50,14 +50,16 @@
       </el-card>
       <el-empty v-if="!paper.questions.length" description="该问卷暂无题目，请联系管理员" />
       <div v-else class="paper-content">
-        <question-list :questions="visibleQuestions" :answers="answers" :errors="errors" @answer="onAnswer" />
+        <div class="paper-main">
+          <question-list :questions="visibleQuestions" :answers="answers" :errors="errors" @answer="onAnswer" />
+          <div v-if="visibleQuestions.length" class="paper-actions">
+            <span>提交后仍可再次填写，答卷管理会保留每次提交记录。</span>
+            <gradient-button class="paper-actions__submit" :loading="submitting" @click="openSubmit">提交问卷</gradient-button>
+          </div>
+        </div>
         <aside class="paper-nav">
           <question-navigator :questions="visibleQuestions" :answers="answers" :current-id="currentId" @jump="jumpToQuestion" />
         </aside>
-      </div>
-      <div v-if="visibleQuestions.length" class="paper-actions">
-        <span>提交后仍可再次填写，答卷管理会保留每次提交记录。</span>
-        <gradient-button class="paper-actions__submit" :loading="submitting" @click="openSubmit">提交问卷</gradient-button>
       </div>
       </template>
     </div>
@@ -422,9 +424,11 @@ export default {
   display: flex;
   align-items: flex-start;
 }
-.paper-content > .question-list {
+.paper-main {
   flex: 1;
   min-width: 0;
+}
+.paper-main > .question-list {
   padding-right: 16px;
   box-sizing: border-box;
 }
@@ -452,8 +456,13 @@ export default {
     flex-direction: column-reverse;
   }
   .paper-nav,
-  .paper-content > .question-list {
+  .paper-main {
     width: 100%;
+  }
+  .paper-main {
+    flex: 0 0 auto;
+  }
+  .paper-main > .question-list {
     padding-right: 0;
   }
   .paper-nav {
