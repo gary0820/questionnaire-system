@@ -13,16 +13,6 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties(prefix = "survey.question.cache")
 public class QuestionCacheProperties {
-    /** 基础有效期，默认一天。 */
-    @Min(60)
-    @Max(604800)
-    private long ttlSeconds = 86400;
-
-    /** 附加随机有效期，避免多卷同时过期。 */
-    @Min(0)
-    @Max(3600)
-    private long ttlJitterSeconds = 300;
-
     /** 每个实例同时回源的不同问卷上限。 */
     @Min(1)
     @Max(16)

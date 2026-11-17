@@ -150,6 +150,7 @@ class ExamUserServiceImplTest {
                 .dataScope(1).superAdmin(true)
                 .permissions(java.util.List.of(com.guizhou.survey.common.auth.PermissionCodes.ALL)).build());
         lenient().when(questionnaireSelectionCache.get(any())).thenReturn(null);
+        lenient().when(questionnaireSelectionCache.version()).thenReturn("version:1");
     }
 
     @AfterEach
@@ -180,7 +181,21 @@ class ExamUserServiceImplTest {
         assertEquals(1, rows.get(0).getQuestionnaireId());
         assertEquals("小学学生问卷", rows.get(0).getQuestionnaireName());
         assertEquals(1, rows.get(0).getStatus());
-        verify(questionnaireSelectionCache).put(eq(1), anyList());
+        verify(questionnaireSelectionCache).put(eq(1), anyList(), eq("version:1"));
+    }
+
+    @Test
+    void syncRoleReadsFreshPublishedMetadataAndRequiresSuccessfulCacheWrite() {
+        when(examRoleMapper.selectById(1)).thenReturn(role(1, "student_primary", "小学学生"));
+        ExamRoleQuestionnaire mapping = new ExamRoleQuestionnaire();
+        mapping.setRoleId(1); mapping.setQuestionnaireId(11);
+        when(examRoleQuestionnaireMapper.selectList(any())).thenReturn(List.of(mapping));
+        when(questionClient.freshNames(List.of(11))).thenReturn(Result.ok(List.of(brief(11, "最新问卷", 1, 0))));
+        when(questionnaireSelectionCache.put(eq(1), anyList(), eq("version:1"))).thenReturn(true, false);
+
+        assertTrue(service.syncRoleQuestionnaires(1));
+        assertThrows(BizException.class, () -> service.syncRoleQuestionnaires(1));
+        verify(questionClient, never()).names(any());
     }
 
     @Test
@@ -280,6 +295,7 @@ class ExamUserServiceImplTest {
         when(loginSnapshotCache.get("stu01")).thenReturn(new LoginSnapshotCache.Snapshot(
                 "stu01", 7L, "$2a$08$hash", 1, 1, "student_primary", "小学学生",
                 "张三", "测试小学", "三年级"));
+        when(examRoleMapper.selectById(1)).thenReturn(role(1, "student_primary", "小学学生"));
         ExamRoleQuestionnaire first = new ExamRoleQuestionnaire();
         first.setRoleId(1); first.setQuestionnaireId(1);
         ExamRoleQuestionnaire second = new ExamRoleQuestionnaire();
@@ -292,7 +308,7 @@ class ExamUserServiceImplTest {
 
         assertEquals(2, profile.getQuestionnaireId());
         assertEquals("小学体育问卷", profile.getQuestionnaireName());
-        verify(questionnaireSelectionCache).put(eq(1), anyList());
+        verify(questionnaireSelectionCache).put(eq(1), anyList(), eq("version:1"));
     }
 
     @Test
@@ -320,6 +336,7 @@ class ExamUserServiceImplTest {
         when(loginSnapshotCache.get("stu01")).thenReturn(new LoginSnapshotCache.Snapshot(
                 "stu01", 7L, "$2a$08$hash", 1, 1, "student_primary", "小学学生",
                 "张三", "测试小学", "三年级"));
+        when(examRoleMapper.selectById(1)).thenReturn(role(1, "student_primary", "小学学生"));
         ExamRoleQuestionnaire mapping = new ExamRoleQuestionnaire();
         mapping.setRoleId(1); mapping.setQuestionnaireId(1);
         when(examRoleQuestionnaireMapper.selectList(any())).thenReturn(List.of(mapping));

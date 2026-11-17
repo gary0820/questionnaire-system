@@ -162,14 +162,30 @@ public class QuestionnairePaperServiceImpl implements QuestionnairePaperService 
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
     public void refresh(Integer id) {
+        refreshLocked(id, false);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW, rollbackFor = Exception.class)
+    public boolean refreshForSync(Integer id) {
+        return refreshLocked(id, true);
+    }
+
+    private boolean refreshLocked(Integer id, boolean strict) {
         Questionnaire questionnaire = questionnaireMapper.selectForUpdate(id);
         String fence = cache.evict(id);
         if (questionnaire == null || !QuestionnaireStatus.PUBLISHED.getCode().equals(questionnaire.getStatus())) {
-            return;
+            if (!cache.removeFence(id, fence) && strict) {
+                throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "问卷缓存清理失败，请重新同步");
+            }
+            return false;
         }
         QuestionnairePaperDTO paper = materialize(questionnaire);
         validator.validatePaper(paper);
-        cache.put(paper, fence);
+        if (!cache.put(paper, fence) && strict) {
+            throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "整卷缓存写入失败，请重新同步");
+        }
+        return true;
     }
 
     /** 发布、当前整卷回显、回源读取和提交后缓存填充共用完整题库组装逻辑。 */

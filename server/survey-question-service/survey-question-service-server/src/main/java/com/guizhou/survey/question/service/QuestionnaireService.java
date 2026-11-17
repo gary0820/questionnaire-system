@@ -22,4 +22,5 @@ public interface QuestionnaireService {
     void delete(Integer id);
     /** 内部凭据已由拦截器校验，不要求管理员会话。 */
     List<QuestionnaireBriefDTO> names(List<Integer> ids);
+    List<QuestionnaireBriefDTO> freshNames(List<Integer> ids);
 }

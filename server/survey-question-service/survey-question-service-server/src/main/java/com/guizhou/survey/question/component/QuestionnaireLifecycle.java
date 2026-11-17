@@ -18,6 +18,7 @@ public class QuestionnaireLifecycle {
     private final QuestionnaireMapper questionnaireMapper;
     private final ApplicationEventPublisher events;
     private final QuestionnaireCache cache;
+    private final QuestionnaireSelectionCacheInvalidator selectionCacheInvalidator;
 
     /** 调用方必须处于本地事务，按问卷锁串行处理题目和规则。 */
     public Questionnaire lock(Integer id) {
@@ -41,6 +42,7 @@ public class QuestionnaireLifecycle {
     /** 提交前严格失效，失败使本地事务回滚；提交后再刷新，回滚后由读取回源。 */
     public void notifyChanged(Integer id) {
         cache.evict(id);
+        selectionCacheInvalidator.beginChange(id);
         events.publishEvent(new QuestionnaireChangedEvent(id));
     }
 }

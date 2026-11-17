@@ -70,7 +70,8 @@ class QuestionControllersTest {
         validator.afterPropertiesSet();
         mvc = MockMvcBuilders.standaloneSetup(new QuestionnaireController(questionnaires, papers),
                         new QuestionController(questions), new QuestionRuleController(rules),
-                        new InnerQuestionnaireController(questionnaires, papers), new QuestionPaperController(papers))
+                        new InnerQuestionnaireController(questionnaires, papers,
+                                mock(com.guizhou.survey.question.service.QuestionnaireCacheSyncService.class)), new QuestionPaperController(papers))
                 .setControllerAdvice(new QuestionRequestExceptionHandler(), new GlobalExceptionHandler())
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(mapper))
                 .setValidator(validator)

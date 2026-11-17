@@ -199,6 +199,11 @@ public class ExamUserServiceImpl implements ExamUserService {
      */
     private List<ExamRoleQuestionnaireVO.Item> filterPublishedAndFillNames(
             List<ExamRoleQuestionnaireVO.Item> items) {
+        return filterPublishedAndFillNames(items, false);
+    }
+
+    private List<ExamRoleQuestionnaireVO.Item> filterPublishedAndFillNames(
+            List<ExamRoleQuestionnaireVO.Item> items, boolean fresh) {
         if (items == null || items.isEmpty()) {
             return List.of();
         }
@@ -212,7 +217,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         }
         try {
             Map<Integer, QuestionnaireBriefDTO> briefs = new HashMap<>();
-            for (QuestionnaireBriefDTO brief : questionClient.names(ids).orThrow()) {
+            for (QuestionnaireBriefDTO brief : (fresh ? questionClient.freshNames(ids) : questionClient.names(ids)).orThrow()) {
                 if (brief != null && Integer.valueOf(1).equals(brief.getStatus())) {
                     briefs.put(brief.getId(), brief);
                 }
@@ -301,8 +306,13 @@ public class ExamUserServiceImpl implements ExamUserService {
         }
 
         try {
-            List<ExamRoleQuestionnaireVO.Item> fresh = filterPublishedAndFillNames(roleQuestionnaires(role));
-            questionnaireSelectionCache.put(role.getId(), fresh);
+            String version = questionnaireSelectionCache.version();
+            ExamRole currentRole = examRoleMapper.selectById(role.getId());
+            List<ExamRoleQuestionnaireVO.Item> fresh = currentRole == null || !STATUS_ENABLED.equals(currentRole.getStatus())
+                    ? List.of() : filterPublishedAndFillNames(roleQuestionnaires(currentRole));
+            questionnaireSelectionCache.put(role.getId(), fresh, version);
+            // Do not let requests arriving after this load join its older result.
+            questionnaireSelectionLoads.remove(role.getId(), loading);
             loading.complete(fresh);
             return fresh;
         } catch (RuntimeException | Error e) {
@@ -311,6 +321,24 @@ public class ExamUserServiceImpl implements ExamUserService {
         } finally {
             questionnaireSelectionLoads.remove(role.getId(), loading);
         }
+    }
+
+    @Override
+    public boolean syncRoleQuestionnaires(Integer roleId) {
+        ExamRole role = examRoleMapper.selectById(roleId);
+        if (role == null || !STATUS_ENABLED.equals(role.getStatus())) {
+            questionnaireSelectionCache.state().removeRole(roleId);
+            return false;
+        }
+        String version = questionnaireSelectionCache.version();
+        if (version == null) {
+            throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "问卷正在修改，请稍后重新同步");
+        }
+        List<ExamRoleQuestionnaireVO.Item> fresh = filterPublishedAndFillNames(roleQuestionnaires(role), true);
+        if (!questionnaireSelectionCache.put(roleId, fresh, version)) {
+            throw new BizException(ResultCode.SERVICE_UNAVAILABLE, "问卷缓存同步失败，请重新执行");
+        }
+        return true;
     }
 
     // ------------------------------------------------------------------

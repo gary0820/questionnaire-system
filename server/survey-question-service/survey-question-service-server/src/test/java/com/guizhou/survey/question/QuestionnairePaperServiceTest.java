@@ -98,7 +98,8 @@ class QuestionnairePaperServiceTest {
         questionnaire.setSortNo(paper.getSortNo());
         properties = new QuestionCacheProperties();
         service = new QuestionnairePaperServiceImpl(mapper, questions, rules,
-                new QuestionnaireLifecycle(mapper, events, cache), new QuestionMapping(json),
+                new QuestionnaireLifecycle(mapper, events, cache,
+                        org.mockito.Mockito.mock(com.guizhou.survey.question.component.QuestionnaireSelectionCacheInvalidator.class)), new QuestionMapping(json),
                 new QuestionDefinitionValidator(factory.getValidator(), json), cache, transactions, properties);
         service.initialize();
     }

@@ -68,7 +68,8 @@ class QuestionPaperControllerTest {
         transactions = mock(PlatformTransactionManager.class);
         validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
-        var lifecycle = new QuestionnaireLifecycle(questionnaires, mock(ApplicationEventPublisher.class), cache);
+        var lifecycle = new QuestionnaireLifecycle(questionnaires, mock(ApplicationEventPublisher.class), cache,
+                mock(com.guizhou.survey.question.component.QuestionnaireSelectionCacheInvalidator.class));
         var service = new QuestionnairePaperServiceImpl(questionnaires, questions, rules, lifecycle,
                 new QuestionMapping(json), new QuestionDefinitionValidator(validator, json), cache,
                 transactions, new QuestionCacheProperties());

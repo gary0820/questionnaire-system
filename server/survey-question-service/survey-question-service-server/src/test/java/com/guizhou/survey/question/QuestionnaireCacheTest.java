@@ -2,12 +2,10 @@ package com.guizhou.survey.question;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.common.api.BizException;
-import com.guizhou.survey.question.config.QuestionCacheProperties;
 import com.guizhou.survey.question.component.QuestionnaireCache;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -16,7 +14,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -25,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -46,7 +42,7 @@ class QuestionnaireCacheTest {
 
     @BeforeEach
     void setUp() {
-        cache = new QuestionnaireCache(redis, mapper, new QuestionCacheProperties());
+        cache = new QuestionnaireCache(redis, mapper);
     }
 
     @Test
@@ -70,7 +66,7 @@ class QuestionnaireCacheTest {
         when(redis.opsForValue()).thenReturn(values);
         doAnswer(invocation -> {
             throw new DataAccessResourceFailureException("offline");
-        }).when(values).set(anyString(), anyString(), any(Duration.class));
+        }).when(values).set(anyString(), anyString());
         assertEquals(503, assertThrows(BizException.class, () -> cache.evict(1001)).getCode());
     }
 
@@ -93,13 +89,10 @@ class QuestionnaireCacheTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void storesWholePaperWithConfiguredTtlAndJitter() throws Exception {
+    void storesWholePaperWithoutTtl() throws Exception {
         cache.put(QuestionTestFixtures.paper(mapper), "current-fence");
-        ArgumentCaptor<String> ttl = ArgumentCaptor.forClass(String.class);
         verify(redis).execute(any(RedisScript.class), eq(List.of("survey:question:paper:1001")),
-                eq("current-fence"), anyString(), ttl.capture());
-        assertTrue(Long.parseLong(ttl.getValue()) >= 86400000);
-        assertTrue(Long.parseLong(ttl.getValue()) <= 86700000);
+                eq("current-fence"), anyString());
     }
 
     @Test
@@ -112,7 +105,7 @@ class QuestionnaireCacheTest {
             String json = invocation.getArgument(3);
             delayed.set(() -> stored.updateAndGet(value -> fence.equals(value) ? json : value));
             throw new QueryTimeoutException("client timed out but Redis command is still pending");
-        }).when(redis).execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString());
+        }).when(redis).execute(any(RedisScript.class), anyList(), anyString(), anyString());
 
         cache.put(QuestionTestFixtures.paper(mapper), cache.beginLoad(1001));
         cache.evict(1001);
@@ -136,7 +129,7 @@ class QuestionnaireCacheTest {
             }
             command.run();
             return 1L;
-        }).when(redis).execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString());
+        }).when(redis).execute(any(RedisScript.class), anyList(), anyString(), anyString());
         var old = QuestionTestFixtures.paper(mapper);
         cache.put(old, cache.beginLoad(1001));
         var latest = QuestionTestFixtures.paper(mapper);
@@ -147,28 +140,26 @@ class QuestionnaireCacheTest {
     }
 
     @Test
-    void invalidationWritesDifferentExpiringFencesAndMakesTheSnapshotUnreadable() throws Exception {
+    void invalidationWritesDifferentPersistentFencesAndMakesTheSnapshotUnreadable() throws Exception {
         AtomicReference<String> stored = simulateFenceStorage();
         stored.set(mapper.writeValueAsString(QuestionTestFixtures.paper(mapper)));
         String first = cache.evict(1001);
         assertNull(cache.get(1001));
         String second = cache.evict(1001);
         assertNotEquals(first, second);
-        ArgumentCaptor<Duration> ttl = ArgumentCaptor.forClass(Duration.class);
-        verify(values).set(eq("survey:question:paper:1001"), eq(first), ttl.capture());
-        assertTrue(ttl.getValue().getSeconds() >= 86400);
+        verify(values).set(eq("survey:question:paper:1001"), eq(first));
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void expiredFenceNeverAuthorizesAnOldFill() throws Exception {
+    void removedFenceNeverAuthorizesAnOldFill() throws Exception {
         AtomicReference<String> stored = simulateFenceStorage();
         doAnswer(invocation -> {
             String fence = invocation.getArgument(2);
             String json = invocation.getArgument(3);
             stored.updateAndGet(value -> fence.equals(value) ? json : value);
             return 0L;
-        }).when(redis).execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString());
+        }).when(redis).execute(any(RedisScript.class), anyList(), anyString(), anyString());
         String fence = cache.beginLoad(1001);
         stored.set(null);
         cache.put(QuestionTestFixtures.paper(mapper), fence);
@@ -181,11 +172,11 @@ class QuestionnaireCacheTest {
         when(redis.opsForValue()).thenReturn(values);
         doAnswer(invocation -> {
             throw new DataAccessResourceFailureException("offline");
-        }).when(values).set(anyString(), anyString(), any(Duration.class));
+        }).when(values).set(anyString(), anyString());
         String fence = cache.beginLoad(1001);
         assertNull(fence);
         cache.put(QuestionTestFixtures.paper(mapper), fence);
-        verify(redis, never()).execute(any(RedisScript.class), anyList(), anyString(), anyString(), anyString());
+        verify(redis, never()).execute(any(RedisScript.class), anyList(), anyString(), anyString());
     }
 
     @Test
@@ -202,7 +193,7 @@ class QuestionnaireCacheTest {
         doAnswer(invocation -> {
             stored.set(invocation.getArgument(1));
             return null;
-        }).when(values).set(anyString(), anyString(), any(Duration.class));
+        }).when(values).set(anyString(), anyString());
         return stored;
     }
 }

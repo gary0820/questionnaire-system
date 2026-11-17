@@ -3,6 +3,7 @@ package com.guizhou.survey.auth.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.guizhou.survey.auth.entity.ExamRole;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 /**
  * 角色字典。
@@ -12,4 +13,5 @@ import org.apache.ibatis.annotations.Mapper;
  */
 @Mapper
 public interface ExamRoleMapper extends BaseMapper<ExamRole> {
+    ExamRole selectForUpdate(@Param("id") Integer id);
 }

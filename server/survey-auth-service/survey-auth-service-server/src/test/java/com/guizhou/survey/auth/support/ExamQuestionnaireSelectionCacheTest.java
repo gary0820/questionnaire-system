@@ -1,26 +1,47 @@
 package com.guizhou.survey.auth.support;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.guizhou.survey.common.auth.RedisKeys;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
-/** 角色选卷缓存写后双删时序验证，不连接真实 Redis。 */
 class ExamQuestionnaireSelectionCacheTest {
+    @Test
+    @SuppressWarnings("unchecked")
+    void roleChangeKeepsMarkerUntilTransactionFinishes() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        when(redis.execute(any(RedisScript.class), anyList(), anyString(), anyString())).thenReturn(1L);
+        ExamQuestionnaireSelectionCache cache = new ExamQuestionnaireSelectionCache(redis, new ObjectMapper());
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            cache.evictAfterCommit(4);
+            verify(redis).execute(any(RedisScript.class), anyList(), anyString(), anyString());
+            TransactionSynchronizationManager.getSynchronizations().forEach(
+                    synchronization -> synchronization.afterCompletion(TransactionSynchronization.STATUS_COMMITTED));
+            verify(redis).execute(any(RedisScript.class), anyList(), anyString());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
 
     @Test
-    void evictDeletesImmediatelyAndAgainAfterDelay() {
+    void cannotFillWithoutStableVersion() {
         StringRedisTemplate redis = mock(StringRedisTemplate.class);
-        ExamQuestionnaireSelectionCache cache =
-                new ExamQuestionnaireSelectionCache(redis, new ObjectMapper());
-
-        cache.evictAfterCommit(4);
-
-        verify(redis, timeout(1500).times(2)).delete(RedisKeys.roleQuestionnaires(4));
-        cache.shutdown();
+        var cache = new ExamQuestionnaireSelectionCache(redis, new ObjectMapper());
+        assertFalse(cache.put(4, List.of(), null));
+        verifyNoInteractions(redis);
     }
 }

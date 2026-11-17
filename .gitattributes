@@ -1,2 +1,5 @@
-# 发布脚本在 Linux / Git Bash 中执行，Windows 检出也保持 LF。
+# 文本文件在版本库和工作区统一使用 LF，二进制文件由 Git 自动识别。
+* text=auto eol=lf
+
+# 发布脚本在 Linux / Git Bash 中执行。
 *.sh text eol=lf

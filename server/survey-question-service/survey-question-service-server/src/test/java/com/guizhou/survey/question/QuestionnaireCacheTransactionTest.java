@@ -77,7 +77,8 @@ class QuestionnaireCacheTransactionTest {
     @Test
     void mutationInvalidatesBeforeCommitAndRollbackDoesNotRefresh() {
         QuestionnaireCache cache = mock(QuestionnaireCache.class);
-        var lifecycle = new QuestionnaireLifecycle(mock(QuestionnaireMapper.class), context, cache);
+        var lifecycle = new QuestionnaireLifecycle(mock(QuestionnaireMapper.class), context, cache,
+                mock(QuestionnaireSelectionCacheInvalidator.class));
         transaction.executeWithoutResult(status -> {
             lifecycle.notifyChanged(1);
             verify(cache).evict(1);
@@ -90,7 +91,8 @@ class QuestionnaireCacheTransactionTest {
     @Test
     void failedMutationInvalidationPreventsRefreshEvent() {
         QuestionnaireCache cache = mock(QuestionnaireCache.class);
-        var lifecycle = new QuestionnaireLifecycle(mock(QuestionnaireMapper.class), context, cache);
+        var lifecycle = new QuestionnaireLifecycle(mock(QuestionnaireMapper.class), context, cache,
+                mock(QuestionnaireSelectionCacheInvalidator.class));
         doThrow(new BizException(ResultCode.SERVICE_UNAVAILABLE, "缓存不可用")).when(cache).evict(1);
         assertThrows(BizException.class, () -> transaction.executeWithoutResult(status -> lifecycle.notifyChanged(1)));
         verifyNoInteractions(papers);

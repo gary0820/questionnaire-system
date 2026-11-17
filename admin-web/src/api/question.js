@@ -26,6 +26,14 @@ export function publishQuestionnaire (id) {
   return request.post(`/questionnaire/${id}/publish`)
 }
 
+export function startQuestionnaireCacheSync () {
+  return request.post('/system/questionnaire-cache-sync')
+}
+
+export function getQuestionnaireCacheSyncTask (taskId) {
+  return request.get(`/system/questionnaire-cache-sync/${encodeURIComponent(taskId)}`)
+}
+
 export function listQuestions (questionnaireId) {
   return request.get('/question/list', { params: { questionnaireId } })
 }

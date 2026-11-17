@@ -453,6 +453,20 @@ cd server && mvn test
 都会在数据库事务提交后更新对应快照；密码重置/修改先刷新 Redis 再吊销旧会话。
 缓存 value 包含明文密码，只允许存放在内部 Redis，禁止通过接口、日志或导出暴露。
 
+### 问卷缓存同步
+
+问卷管理页的“同步到 Redis”会后台同步全部已发布整卷和启用答卷角色的可选问卷列表，
+并清理不再可用的旧快照。两类业务缓存均不设置过期时间；常规问卷、题目、规则和角色
+分配变更会自动失效或刷新缓存。直接修改数据库后需要点击按钮同步，且同步期间不要继续手工改库。
+缓存不可用时读请求回源，无法核实问卷发布状态时选卷请求返回服务不可用。
+
+同步任务接口为 `POST /api/system/questionnaire-cache-sync` 和
+`GET /api/system/questionnaire-cache-sync/{taskId}`，使用 `survey:questionnaire:sync` 权限。
+已有数据库执行 `sql/migrations/20261117_questionnaire_cache_sync_permission.sql`；
+迁移后递增 Redis 的 `survey:auth:rbac:version`，后台账号重新登录以获取新权限。
+新库的 `sql/survey_auth.sql` 已包含该按钮。部署时需同时升级全部 auth 和 question 实例，
+避免新旧缓存协议混用，再点击一次同步；任务状态及互斥锁仍保留有限有效期。
+
 #### 高并发下的同步与热点查询
 
 - 名单和后台账号两份登录快照均**不设置过期时间**。全量同步写固定 shadow Hash，

@@ -77,7 +77,7 @@ class ExamRoleQuestionnaireServiceImplTest {
     private void roleExists() {
         ExamRole role = new ExamRole();
         role.setId(1);
-        when(examRoleMapper.selectById(1)).thenReturn(role);
+        when(examRoleMapper.selectForUpdate(1)).thenReturn(role);
     }
 
     @AfterEach

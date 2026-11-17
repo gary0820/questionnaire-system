@@ -49,7 +49,9 @@ public class ExamRoleQuestionnaireServiceImpl implements ExamRoleQuestionnaireSe
     @Transactional(rollbackFor = Exception.class)
     public void save(Integer roleId, List<Integer> questionnaireIds) {
         PermissionChecker.require(PermissionCodes.ANSWER_ROLE_ASSIGN);
-        requireRole(roleId);
+        if (roleId == null || examRoleMapper.selectForUpdate(roleId) == null) {
+            throw new BizException(ResultCode.BIZ_ERROR, "角色不存在，请刷新页面重试");
+        }
 
         // 1. 先删干净。全量替换语义：勾选框就是「这个角色能答哪些卷」的完整快照
         examRoleQuestionnaireMapper.delete(new LambdaQueryWrapper<ExamRoleQuestionnaire>()

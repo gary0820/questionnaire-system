@@ -15,4 +15,6 @@ public interface QuestionnairePaperService {
     QuestionPaperVO getForExaminee(Integer questionnaireId);
     /** 变更提交后在独立事务中刷新最新已发布快照。 */
     void refresh(Integer id);
+    /** Force a database reload and report whether an active paper was cached. */
+    boolean refreshForSync(Integer id);
 }

@@ -15,6 +15,9 @@ import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 
@@ -57,6 +60,7 @@ public class ExamRoleServiceImpl implements ExamRoleService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Integer create(ExamRoleSaveDTO dto) {
         PermissionChecker.require(PermissionCodes.ANSWER_ROLE_ADD);
         String code = dto.getCode().trim();
@@ -76,13 +80,16 @@ public class ExamRoleServiceImpl implements ExamRoleService {
         role.setSortNo(dto.getSortNo() == null ? 0 : dto.getSortNo());
         role.setStatus(dto.getStatus() == null ? 1 : dto.getStatus());
         examRoleMapper.insert(role);
+        if (role.getId() == null) throw new IllegalStateException("新建角色未返回 ID");
+        questionnaireSelectionCache.evictAfterCommit(role.getId());
         return role.getId();
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void update(Integer id, ExamRoleSaveDTO dto) {
         PermissionChecker.require(PermissionCodes.ANSWER_ROLE_EDIT);
-        ExamRole exist = examRoleMapper.selectById(id);
+        ExamRole exist = examRoleMapper.selectForUpdate(id);
         if (exist == null) {
             throw new BizException(ResultCode.BIZ_ERROR, "角色不存在，请刷新页面重试");
         }
@@ -102,7 +109,13 @@ public class ExamRoleServiceImpl implements ExamRoleService {
         examRoleMapper.updateById(update);
         // 角色名/启停都进了登录快照，且影响的是挂在该角色下的所有人 ——
         // 按账号删不划算，直接整份丢弃，下次登录重新回填
-        loginSnapshotCache.clear();
         questionnaireSelectionCache.evictAfterCommit(id);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { loginSnapshotCache.clear(); }
+            });
+        } else {
+            loginSnapshotCache.clear();
+        }
     }
 }

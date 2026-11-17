@@ -10,6 +10,7 @@ public final class PermissionCodes {
     public static final String QUESTIONNAIRE_EDIT = "survey:questionnaire:edit";
     public static final String QUESTIONNAIRE_REMOVE = "survey:questionnaire:remove";
     public static final String QUESTIONNAIRE_PUBLISH = "survey:questionnaire:publish";
+    public static final String QUESTIONNAIRE_SYNC = "survey:questionnaire:sync";
     public static final String QUESTION_VIEW = "survey:question:view";
     public static final String QUESTION_ADD = "survey:question:add";
     public static final String QUESTION_EDIT = "survey:question:edit";

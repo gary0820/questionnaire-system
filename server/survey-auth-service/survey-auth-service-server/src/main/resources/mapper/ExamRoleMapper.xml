@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.guizhou.survey.auth.mapper.ExamRoleMapper">
+    <resultMap id="examRoleMap" type="com.guizhou.survey.auth.entity.ExamRole">
+        <id column="id" property="id"/>
+        <result column="code" property="code"/>
+        <result column="name" property="name"/>
+        <result column="sort_no" property="sortNo"/>
+        <result column="status" property="status"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <!-- 行锁与角色资料和问卷分配的事务共用。 -->
+    <select id="selectForUpdate" resultMap="examRoleMap">
+        SELECT id, code, name, sort_no, status, create_time
+        FROM exam_role
+        WHERE id = #{id}
+        FOR UPDATE
+    </select>
+</mapper>

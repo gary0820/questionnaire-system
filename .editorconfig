@@ -1,0 +1,8 @@
+root = true
+
+[*]
+end_of_line = lf
+
+# Maven Wrapper 的子目录 .gitattributes 明确要求 Windows 批处理使用 CRLF。
+[history/questionnaire/*.cmd]
+end_of_line = crlf

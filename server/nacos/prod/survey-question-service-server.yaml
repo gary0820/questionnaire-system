@@ -51,8 +51,6 @@ spring:
 survey:
   question:
     cache:
-      ttl-seconds: 86400
-      ttl-jitter-seconds: 300
       max-concurrent-loads: 4
       load-wait-millis: 3000
 

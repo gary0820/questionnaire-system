@@ -114,4 +114,11 @@ public class QuestionnaireServiceImpl implements QuestionnaireService {
         List<Integer> uniqueIds = ids.stream().filter(Objects::nonNull).distinct().sorted().toList();
         return uniqueIds.isEmpty() ? List.of() : nameCache.names(uniqueIds);
     }
+
+    @Override
+    public List<QuestionnaireBriefDTO> freshNames(List<Integer> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        List<Integer> uniqueIds = ids.stream().filter(Objects::nonNull).distinct().sorted().toList();
+        return uniqueIds.isEmpty() ? List.of() : nameCache.freshNames(uniqueIds);
+    }
 }

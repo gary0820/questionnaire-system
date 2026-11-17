@@ -42,7 +42,7 @@ const javaPermissions = new Set(
 test('每个页面按钮都有菜单树记录', () => {
   const expectedByPage = {
     2: ['survey:questionnaire:add', 'survey:questionnaire:edit',
-      'survey:questionnaire:remove', 'survey:questionnaire:publish'],
+      'survey:questionnaire:remove', 'survey:questionnaire:publish', 'survey:questionnaire:sync'],
     3: ['survey:question:add', 'survey:question:edit', 'survey:question:remove'],
     4: ['survey:rule:add', 'survey:rule:edit', 'survey:rule:remove'],
     5: ['survey:role:add', 'survey:role:edit', 'survey:role:assign'],

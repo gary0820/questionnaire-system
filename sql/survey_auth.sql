@@ -222,6 +222,7 @@ VALUES
   (202, 2, '编辑问卷', 'F', NULL, NULL, 'survey:questionnaire:edit', NULL, 20, 1, 1),
   (203, 2, '删除问卷', 'F', NULL, NULL, 'survey:questionnaire:remove', NULL, 30, 1, 1),
   (204, 2, '发布问卷', 'F', NULL, NULL, 'survey:questionnaire:publish', NULL, 40, 1, 1),
+  (205, 2, '同步问卷缓存', 'F', NULL, NULL, 'survey:questionnaire:sync', NULL, 50, 1, 1),
   (3, 20000, '题目管理', 'C', 'question', 'QuestionManage', 'survey:question:view', 'el-icon-edit-outline', 20, 1, 1),
   (301, 3, '新增题目', 'F', NULL, NULL, 'survey:question:add', NULL, 10, 1, 1),
   (302, 3, '编辑题目', 'F', NULL, NULL, 'survey:question:edit', NULL, 20, 1, 1),

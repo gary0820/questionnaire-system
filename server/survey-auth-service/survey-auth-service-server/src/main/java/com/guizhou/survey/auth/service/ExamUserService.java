@@ -62,6 +62,9 @@ public interface ExamUserService {
      */
     List<ExamRoleQuestionnaireVO.Item> listMyQuestionnaires();
 
+    /** Rebuild a role list from current database records; return false for a disabled/missing role. */
+    boolean syncRoleQuestionnaires(Integer roleId);
+
     /**
      * 选定本次要答的问卷 —— 「选择问卷」页点「开始答题」时调。
      *

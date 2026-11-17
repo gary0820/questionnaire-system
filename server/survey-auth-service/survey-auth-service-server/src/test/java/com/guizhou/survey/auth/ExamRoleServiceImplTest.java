@@ -94,6 +94,10 @@ class ExamRoleServiceImplTest {
     void create_defaultsSortNoAndStatus() {
         // 不传 sortNo 排最前（0）、不传 status 默认启用：停用必须是显式动作
         when(examRoleMapper.selectCount(any())).thenReturn(0L);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            invocation.<ExamRole>getArgument(0).setId(1);
+            return 1;
+        }).when(examRoleMapper).insert(any(ExamRole.class));
 
         service.create(dto("student_primary", "小学学生", null, null));
 
@@ -111,7 +115,7 @@ class ExamRoleServiceImplTest {
         ExamRole exist = new ExamRole();
         exist.setId(1);
         exist.setCode("student_primary");
-        when(examRoleMapper.selectById(1)).thenReturn(exist);
+        when(examRoleMapper.selectForUpdate(1)).thenReturn(exist);
 
         BizException ex = assertThrows(BizException.class,
                 () -> service.update(1, dto("student_junior", "小学学生", 10, 1)));
@@ -123,7 +127,7 @@ class ExamRoleServiceImplTest {
 
     @Test
     void update_rejectsMissingRole() {
-        when(examRoleMapper.selectById(999)).thenReturn(null);
+        when(examRoleMapper.selectForUpdate(999)).thenReturn(null);
 
         BizException ex = assertThrows(BizException.class,
                 () -> service.update(999, dto("whatever", "不存在的角色", 10, 1)));
@@ -136,7 +140,7 @@ class ExamRoleServiceImplTest {
         ExamRole exist = new ExamRole();
         exist.setId(1);
         exist.setCode("student_primary");
-        when(examRoleMapper.selectById(1)).thenReturn(exist);
+        when(examRoleMapper.selectForUpdate(1)).thenReturn(exist);
 
         service.update(1, dto("student_primary", "小学学生", 10, 1));
 

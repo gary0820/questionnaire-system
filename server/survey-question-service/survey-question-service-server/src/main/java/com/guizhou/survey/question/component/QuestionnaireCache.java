@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
-import com.guizhou.survey.question.config.QuestionCacheProperties;
 import com.guizhou.survey.question.domain.QuestionnaireStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -15,10 +14,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 
 /** 单版本 Redis 快照；同 key 失效标记和条件回填阻止超时旧写复活，热命中无需查库。@author question @since 2026-10-31 */
 @Slf4j
@@ -28,6 +25,9 @@ public class QuestionnaireCache {
     private static final String KEY_PREFIX = "survey:question:paper:";
     private static final String FENCE_PREFIX = "!question-cache-fence:";
     private static final DefaultRedisScript<Long> FILL_IF_CURRENT = new DefaultRedisScript<>();
+    private static final DefaultRedisScript<Long> DELETE_IF_CURRENT = new DefaultRedisScript<>(
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end",
+            Long.class);
 
     static {
         FILL_IF_CURRENT.setLocation(new ClassPathResource("redis/questionnaire-paper-fill.lua"));
@@ -36,7 +36,6 @@ public class QuestionnaireCache {
 
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
-    private final QuestionCacheProperties properties;
 
     /** Redis故障或损坏缓存时回源，但不吞掉数据库或业务校验错误。 */
     public QuestionnairePaperDTO get(Integer id) {
@@ -71,16 +70,17 @@ public class QuestionnaireCache {
         }
     }
 
-    /** 调用方持有问卷锁；Lua 原子比较令牌，失效/过期/较新回填后拒绝执行旧 SET。 */
-    public void put(QuestionnairePaperDTO paper, String fence) {
+    /** 调用方持有问卷锁；Lua 原子比较令牌，失效或较新回填后拒绝执行旧 SET。 */
+    public boolean put(QuestionnairePaperDTO paper, String fence) {
         if (fence == null) {
-            return;
+            return false;
         }
         try {
-            redis.execute(FILL_IF_CURRENT, List.of(KEY_PREFIX + paper.getId()), fence,
-                    objectMapper.writeValueAsString(paper), Long.toString(timeToLive().toMillis()));
+            return Long.valueOf(1).equals(redis.execute(FILL_IF_CURRENT, List.of(KEY_PREFIX + paper.getId()), fence,
+                    objectMapper.writeValueAsString(paper)));
         } catch (DataAccessException e) {
             log.warn("题库快照缓存写入失败，后续读取将回源。questionnaireId={}", paper.getId(), e);
+            return false;
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("整卷快照序列化失败", e);
         }
@@ -96,16 +96,15 @@ public class QuestionnaireCache {
         }
     }
 
-    /** 单 key 命令：替换任意旧值，保留有限 TTL，不依赖 Redis 集群跨槽操作。 */
+    /** 单 key 命令：替换任意旧值并移除旧 TTL，不依赖 Redis 集群跨槽操作。 */
     private String replaceWithFence(Integer id) {
         String fence = FENCE_PREFIX + UUID.randomUUID();
-        redis.opsForValue().set(KEY_PREFIX + id, fence, timeToLive());
+        redis.opsForValue().set(KEY_PREFIX + id, fence);
         return fence;
     }
 
-    /** 快照和失效标记均有过期与抖动；标记过期后旧令牌不再匹配，仍不能回填。 */
-    private Duration timeToLive() {
-        long jitter = ThreadLocalRandom.current().nextLong(properties.getTtlJitterSeconds() + 1);
-        return Duration.ofSeconds(properties.getTtlSeconds() + jitter);
+    /** 删除无效卷的标记时仍需比较令牌，不能删除并发产生的新快照。 */
+    public boolean removeFence(Integer id, String fence) {
+        return Long.valueOf(1).equals(redis.execute(DELETE_IF_CURRENT, List.of(KEY_PREFIX + id), fence));
     }
 }

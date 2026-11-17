@@ -2,6 +2,8 @@
   <div class="qn-manage">
     <page-header title="问卷管理">
       <template #actions>
+        <el-button v-permission="'survey:questionnaire:sync'" size="small" icon="el-icon-refresh"
+                   :loading="syncing" @click="syncToRedis">{{ syncButtonText }}</el-button>
         <el-button v-permission="'survey:questionnaire:add'" size="small" type="primary" icon="el-icon-plus" :disabled="busy" @click="openCreate">新增问卷</el-button>
         <el-button size="small" icon="el-icon-refresh" :disabled="busy" @click="loadData">刷新</el-button>
       </template>
@@ -50,7 +52,7 @@ import FormDialog from '@/components/base/FormDialog.vue'
 import StatusTag from '@/components/base/StatusTag.vue'
 import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import QuestionnaireForm from '@/components/biz/QuestionnaireForm.vue'
-import { listQuestionnaires, createQuestionnaire, updateQuestionnaire, deleteQuestionnaire, publishQuestionnaire } from '@/api/question'
+import { listQuestionnaires, createQuestionnaire, updateQuestionnaire, deleteQuestionnaire, publishQuestionnaire, startQuestionnaireCacheSync, getQuestionnaireCacheSyncTask } from '@/api/question'
 import { questionnaireRequest } from '@/utils/questionContract.mjs'
 import { displayErrorMessage } from '@shared/errorMessages.mjs'
 
@@ -60,16 +62,50 @@ export default {
   data () {
     return {
       rows: [], loading: false, loadError: '', saving: false, busyId: null, busyAction: '',
+      syncing: false, syncPolling: false, syncTask: null,
       formOpen: false, isEdit: false, originalStatus: 0,
       form: { id: null, name: '', allowMultiple: 1, sortNo: 0, status: 0 },
       statusMap: { 0: ['草稿', 'info'], 1: ['已发布', 'success'], 2: ['已归档', 'warning'] }
     }
   },
   computed: {
-    busy () { return this.loading || this.saving || this.busyId !== null }
+    busy () { return this.loading || this.saving || this.busyId !== null },
+    syncButtonText () {
+      if (!this.syncing) return '同步到 Redis'
+      return this.syncTask ? `后台同步中 ${this.syncTask.progress || 0}%` : '正在提交同步任务…'
+    }
   },
   created () { this.loadData() },
+  beforeDestroy () { this.syncPolling = false },
   methods: {
+    async syncToRedis () {
+      if (this.syncing) return
+      this.syncing = true
+      this.syncPolling = true
+      this.syncTask = null
+      try {
+        let task = await startQuestionnaireCacheSync()
+        this.syncTask = task
+        this.$message.info(task.status === 'RUNNING' ? '已有同步任务在后台运行，正在接入进度' : '同步任务已转到后台执行')
+        while (this.syncPolling && task.status !== 'SUCCESS' && task.status !== 'FAILED') {
+          await new Promise(resolve => setTimeout(resolve, 1000))
+          if (!this.syncPolling) return
+          task = await getQuestionnaireCacheSyncTask(task.taskId)
+          this.syncTask = task
+        }
+        if (!this.syncPolling) return
+        if (task.status === 'SUCCESS') {
+          this.$message.success(`同步完成：整卷 ${task.paperCached || 0} 份，可选问卷列表 ${task.roleCached || 0} 份`)
+        } else {
+          this.$message.warning(`同步未完成：整卷已处理 ${task.paperProcessed || 0} 份，角色列表已处理 ${task.roleProcessed || 0} 份；请检查服务后重新执行`)
+        }
+      } catch (error) {
+        if (this.syncPolling) this.$message.warning('同步任务未完成，可稍后重新点击「同步到 Redis」')
+      } finally {
+        this.syncPolling = false
+        this.syncing = false
+      }
+    },
     async loadData () {
       this.loading = true
       this.loadError = ''

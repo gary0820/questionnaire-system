@@ -39,4 +39,9 @@ public final class RedisKeys {
     public static String roleQuestionnaires(Integer roleId) {
         return ROLE_QUESTIONNAIRE_PREFIX + roleId;
     }
+
+    /** State and list keys share a Redis Cluster slot so guarded reads/writes are atomic. */
+    public static final String QUESTIONNAIRE_SELECTION_STATE = "survey:auth:{questionnaire-selection}:state";
+    public static final String QUESTIONNAIRE_SELECTION_PREFIX = "survey:auth:{questionnaire-selection}:role:";
+    public static final String QUESTIONNAIRE_SELECTION_NAMES = "survey:auth:{questionnaire-selection}:names";
 }
