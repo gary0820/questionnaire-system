@@ -4,6 +4,7 @@ import com.guizhou.survey.auth.api.dto.ExamLoginRequestDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
+import com.guizhou.survey.auth.api.dto.SchoolIdImportRowRequestDTO;
 import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
@@ -14,6 +15,7 @@ import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
+import com.guizhou.survey.auth.api.vo.UserSchoolIdVO;
 import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
 import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import java.util.List;
@@ -223,5 +225,11 @@ public interface ExamUserService {
      *                     防止上一批"服务端已提交但响应丢了"时把数据又覆盖一遍）
      */
     ExamUserImportResultVO importUsers(List<ExamUserImportRowDTO> rows, boolean skipExisting);
+
+    /** 按账号批量补录原始学校编码。 */
+    ExamUserImportResultVO importSchoolIds(List<SchoolIdImportRowRequestDTO> rows);
+
+    /** 按授权范围批量读取导出需要的原始学校编码。 */
+    List<UserSchoolIdVO> schoolIds(List<Long> userIds);
 
 }

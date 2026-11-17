@@ -135,13 +135,15 @@ class ExamUserMapperXmlTest {
                         "com.guizhou.survey.auth.mapper.ExamUserMapper.batchInsert")
                 .getBoundSql(params).getSql().replaceAll("\\s+", " ");
         assertThat(insertSql).contains(
-                "INSERT INTO exam_user", "VALUES", "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                "INSERT INTO exam_user", "school_id", "VALUES", "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
 
         String upsertSql = configuration.getMappedStatement(
                         "com.guizhou.survey.auth.mapper.ExamUserMapper.batchUpsert")
                 .getBoundSql(params).getSql().replaceAll("\\s+", " ");
         assertThat(upsertSql).contains(
                 "ON DUPLICATE KEY UPDATE",
+                "school_id = CASE",
+                "WHEN VALUES(school_id) IS NOT NULL THEN VALUES(school_id)",
                 "real_name = COALESCE(VALUES(real_name), real_name)",
                 "role_id = VALUES(role_id)");
         String updateClause = upsertSql.substring(upsertSql.indexOf("ON DUPLICATE KEY UPDATE"));

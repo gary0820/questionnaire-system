@@ -3,6 +3,7 @@
     <page-header title="名单管理">
       <template #actions>
         <el-button v-permission="'survey:roster:import'" size="small" icon="el-icon-upload2" @click="importOpen = true">批量导入</el-button>
+        <el-button v-permission="'survey:roster:import'" size="small" @click="schoolIdImportOpen = true">补录学校ID</el-button>
         <el-button v-permission="'survey:roster:sync'" size="small" icon="el-icon-refresh" :loading="syncing" @click="syncToRedis">{{ syncButtonText }}</el-button>
         <el-button v-permission="'survey:roster:add'" size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增</el-button>
       </template>
@@ -65,6 +66,7 @@
         <template #default="{ row }">{{ row.roleName || roleName(row.roleId) }}</template>
       </el-table-column>
       <el-table-column prop="schoolName" label="学校" min-width="200" show-overflow-tooltip />
+      <el-table-column v-if="!narrowScreen" prop="schoolId" label="学校ID" min-width="130" show-overflow-tooltip />
       <el-table-column v-if="!narrowScreen" label="地区" width="150">
         <template #default="{ row }">{{ row.city }}{{ row.county ? ' / ' + row.county : '' }}</template>
       </el-table-column>
@@ -119,6 +121,17 @@
       :loading="importing"
       @upload="doImport"
     />
+    <import-dialog
+      ref="schoolIdImportDlg"
+      :visible.sync="schoolIdImportOpen"
+      title="补录学校ID"
+      accept=".csv"
+      :max-size="50"
+      :template-url="schoolIdTemplateUrl"
+      hint="CSV 填写账号和原始学校ID，只更新学校ID；请将编码列设为文本以保留前导零。"
+      :loading="schoolIdImporting"
+      @upload="doSchoolIdImport"
+    />
   </div>
 </template>
 
@@ -147,9 +160,9 @@ import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import UserForm from '@/components/biz/UserForm.vue'
 import RoleSelect from '@/components/biz/RoleSelect.vue'
 
-import { pageUser, createUser, importRows, updateUser, updateUserStatus, resetUserPassword, startLoginSnapshotSync, getLoginSnapshotSyncTask } from '@/api/user'
+import { pageUser, createUser, importRows, importSchoolIds, updateUser, updateUserStatus, resetUserPassword, startLoginSnapshotSync, getLoginSnapshotSyncTask } from '@/api/user'
 import { listRoleOptions } from '@/api/role'
-import { readExamineeCsv, parseExamineeImportLine } from '@/utils/examineeImport'
+import { readExamineeCsv, parseExamineeImportLine, parseSchoolIdImportLine } from '@/utils/examineeImport'
 import { AREA_OPTIONS } from '@/utils/areas'
 import { displayErrorMessage, safeUserMessage } from '@shared/errorMessages.mjs'
 
@@ -167,6 +180,8 @@ export default {
       roleLoading: false,
       saving: false,
       importing: false,
+      schoolIdImporting: false,
+      schoolIdErrorFileUrl: '',
       /** 登录快照异步任务运行中：按钮显示进度并挡住重复提交 */
       syncing: false,
       /** 最近一次/当前同步任务，由后台任务状态接口轮询更新 */
@@ -175,6 +190,7 @@ export default {
       syncPolling: false,
       formOpen: false,
       importOpen: false,
+      schoolIdImportOpen: false,
       isEdit: false,
 
       statusMap: { 1: ['启用', 'success'], 0: ['停用', 'info'] },
@@ -208,6 +224,10 @@ export default {
       return process.env.BASE_URL + 'roster-import-template.csv'
     },
 
+    schoolIdTemplateUrl () {
+      return process.env.BASE_URL + 'school-id-import-template.csv'
+    },
+
     /** 翻页/改每页条数都由 ProTable 通过 .sync 改这两个值，这里只负责监听 */
     pager () {
       return { page: this.page, size: this.pageSize }
@@ -237,6 +257,7 @@ export default {
 
   beforeDestroy () {
     this.syncPolling = false
+    if (this.schoolIdErrorFileUrl) URL.revokeObjectURL(this.schoolIdErrorFileUrl)
   },
 
   methods: {
@@ -247,6 +268,7 @@ export default {
         username: '',
         realName: '',
         schoolName: '',
+        schoolId: '',
         city: '',
         county: '',
         grade: '',
@@ -370,6 +392,7 @@ export default {
         username: row.username,
         realName: row.realName || '',
         schoolName: row.schoolName || '',
+        schoolId: row.schoolId || '',
         city: row.city || '',
         county: row.county || '',
         grade: row.grade || '',
@@ -397,6 +420,7 @@ export default {
           username: this.form.username,
           realName: this.form.realName,
           schoolName: this.form.schoolName,
+          schoolId: this.form.schoolId,
           city: this.form.city,
           county: this.form.county,
           grade: this.form.grade,
@@ -517,19 +541,96 @@ export default {
       this.loadData()
     },
 
-    /**
-     * 批量导入：浏览器流式读 CSV → 每 2000 行一批 POST（文件不传给后端）。
-     *
-     * 为什么分批：27 万行塞进一个请求必然超时；分批后内存只压在一批上，
-     * 某批失败时前面成功的批次也不用重来。
-     *
-     * 两类失败分开记，都汇总到弹窗里：
-     *   · 格式错（列数不对、引号没闭合）→ 前端当场判掉，不发后端，直接记 errors；
-     *   · 业务错（角色码不存在、字段超长）→ 后端逐行返回 errors，带行号。
-     *
-     * 为什么不需要"跳过已存在"的重试开关：后端是"先查已存在、再决定插入还是覆盖"，
-     * 重导同一份文件只会覆盖，不会插重复行，天然幂等。
-     */
+    /** 按账号分批补录学校ID，跨批次检查重复账号。 */
+    async doSchoolIdImport (file) {
+      this.schoolIdImporting = true
+      if (this.schoolIdErrorFileUrl) {
+        URL.revokeObjectURL(this.schoolIdErrorFileUrl)
+        this.schoolIdErrorFileUrl = ''
+      }
+      const stat = { total: 0, updated: 0, skipped: 0, failed: 0 }
+      const errors = []
+      const seen = new Map()
+      let batch = []
+      let lastLine = 0
+      const flush = async () => {
+        if (!batch.length) return
+        const rows = batch
+        batch = []
+        const result = await importSchoolIds(rows)
+        stat.updated += result.updated || 0
+        stat.skipped += result.skipped || 0
+        stat.failed += (result.errors || []).length
+        errors.push(...(result.errors || []))
+      }
+      const makeErrorFile = () => {
+        if (!errors.length) return ''
+        const escape = value => {
+          let text = String(value == null ? '' : value)
+          if (/^[=+\-@\t\r]/.test(text)) text = "'" + text
+          return '"' + text.replace(/"/g, '""') + '"'
+        }
+        const lines = errors.map(error => [error.lineNo, error.username, error.reason].map(escape).join(','))
+        const csv = '\uFEFF行号,账号,失败原因\r\n' + lines.join('\r\n')
+        this.schoolIdErrorFileUrl = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+        return this.schoolIdErrorFileUrl
+      }
+      try {
+        await readExamineeCsv(file, async (line, lineNo) => {
+          lastLine = lineNo
+          let row
+          try {
+            row = parseSchoolIdImportLine(line, lineNo)
+          } catch (error) {
+            stat.total += 1
+            stat.failed += 1
+            errors.push({ lineNo, reason: displayErrorMessage(error, '该行数据格式不正确') })
+            return
+          }
+          if (!row) return
+          stat.total += 1
+          if (seen.has(row.username)) {
+            if (seen.get(row.username) === row.schoolId) {
+              stat.skipped += 1
+            } else {
+              stat.failed += 1
+              errors.push({ lineNo, username: row.username, reason: '账号重复且学校ID不一致' })
+            }
+            return
+          }
+          seen.set(row.username, row.schoolId)
+          batch.push(row)
+          if (batch.length >= 2000) await flush()
+        })
+        await flush()
+        const summary = `共 ${stat.total} 行：更新 ${stat.updated}、跳过 ${stat.skipped}、失败 ${stat.failed}`
+        const detail = errors.slice(0, 5)
+          .map(e => `第 ${e.lineNo || '?'} 行${e.username ? `（${e.username}）` : ''}：${safeUserMessage(e.reason, '请检查数据')}`)
+          .join('；')
+        this.$refs.schoolIdImportDlg.setResult({
+          total: stat.total,
+          success: stat.updated + stat.skipped,
+          failed: stat.failed,
+          errorFileUrl: makeErrorFile(),
+          errorFileName: '学校ID补录失败明细.csv',
+          message: errors.length ? `${summary}。${errors.length > 5 ? '前 5 条失败：' : ''}${detail}` : summary
+        })
+        if (stat.updated) this.loadData()
+      } catch (error) {
+        this.$refs.schoolIdImportDlg.setResult({
+          total: stat.total,
+          success: stat.updated + stat.skipped,
+          failed: stat.failed,
+          errorFileUrl: makeErrorFile(),
+          errorFileName: '学校ID补录失败明细.csv',
+          message: `读到第 ${lastLine} 行时中断：${displayErrorMessage(error, '补录失败，请稍后重试')}。已更新的 ${stat.updated} 行不会回滚。`
+        })
+      } finally {
+        this.schoolIdImporting = false
+      }
+    },
+
+    /** 流式读取名单并分批导入，保留每行的失败原因。 */
     async doImport (file) {
       this.importing = true
       const MAX_BATCH = 2000

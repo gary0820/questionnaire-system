@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.guizhou.survey.auth.api.client.AuthUserClient;
+import com.guizhou.survey.auth.api.client.AuthSchoolIdClient;
+import com.guizhou.survey.auth.api.vo.UserSchoolIdVO;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.LoginUser;
@@ -25,6 +27,12 @@ import com.guizhou.survey.exam.support.ProfileAnswerCountService;
 import com.guizhou.survey.exam.support.ScopedSummaryCache;
 import com.guizhou.survey.question.api.client.QuestionClient;
 import com.guizhou.survey.question.api.dto.QuestionnairePaperDTO;
+import com.guizhou.survey.question.api.dto.QuestionDTO;
+import com.guizhou.survey.question.api.dto.QuestionInputConfigDTO;
+import com.guizhou.survey.question.api.dto.QuestionInputFieldDTO;
+import com.guizhou.survey.question.api.dto.QuestionMatrixDTO;
+import com.guizhou.survey.question.api.dto.QuestionMatrixItemDTO;
+import com.guizhou.survey.question.api.dto.QuestionOptionDTO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.AfterEach;
@@ -42,11 +50,15 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
 import java.util.stream.IntStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -65,6 +77,7 @@ class AdminAnswerExportServiceImplTest {
     @Mock private UnsubmittedAnswerMapper unsubmittedAnswerMapper;
     @Mock private AnswerDataScopeService answerDataScopeService;
     @Mock private AuthUserClient authUserClient;
+    @Mock private AuthSchoolIdClient schoolIdClient;
     @Mock private QuestionClient questionClient;
     @Mock private ProfileAnswerCountService profileAnswerCountService;
     private AdminAnswerExportServiceImpl service;
@@ -78,13 +91,14 @@ class AdminAnswerExportServiceImplTest {
     @BeforeEach
     void setUp() {
         lenient().when(answerDataScopeService.scopedSchools()).thenReturn(null);
+        lenient().when(schoolIdClient.schoolIds(any())).thenReturn(Result.ok(List.of()));
         service = new AdminAnswerExportServiceImpl(answerMapper,
                 unsubmittedAnswerMapper,
                 new AdminAnswerQuerySupport(
                         answerMapper, unsubmittedAnswerMapper, authUserClient, questionClient,
                         answerDataScopeService, mock(ScopedSummaryCache.class),
                         new SyncTaskExecutor()),
-                profileAnswerCountService, questionClient,
+                profileAnswerCountService, questionClient, schoolIdClient,
                 new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer(),
                 new SyncTaskExecutor(), new SyncTaskExecutor());
         UserContext.set(LoginUser.builder().role(Roles.ADMIN)
@@ -107,6 +121,7 @@ class AdminAnswerExportServiceImplTest {
                 .thenReturn(List.of(row.toAnswer()), List.of());
         when(answerMapper.selectExportUsersByIds(any())).thenReturn(List.of(row.toUser()));
         when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "小学学生问卷")));
+        when(schoolIdClient.schoolIds(List.of(10L))).thenReturn(Result.ok(List.of(new UserSchoolIdVO(10L, "00123"))));
 
         AnswerExportRequestDTO query = new AnswerExportRequestDTO();
         query.setQuestionnaireId(1);
@@ -118,8 +133,64 @@ class AdminAnswerExportServiceImplTest {
         try (XSSFWorkbook workbook = new XSSFWorkbook(
                 new ByteArrayInputStream(entries.values().iterator().next()))) {
             var sheet = workbook.getSheetAt(0);
-            assertEquals("student", sheet.getRow(1).getCell(0).getStringCellValue());
-            assertEquals("小学学生问卷", sheet.getRow(1).getCell(5).getStringCellValue());
+            assertEquals("student", sheet.getRow(2).getCell(0).getStringCellValue());
+            assertEquals("00123", sheet.getRow(2).getCell(3).getStringCellValue());
+            assertEquals("小学学生问卷", sheet.getRow(2).getCell(6).getStringCellValue());
+        }
+    }
+
+    @Test
+    void exportedWorkbookCombinesInputsAndExpandsMatrixWithinSections() throws Exception {
+        QuestionDTO input = new QuestionDTO();
+        input.setId(1); input.setQNo("1"); input.setTitle("总数{{a}}人，其中{{b}}人");
+        input.setQType(7); input.setSection("第一部分");
+        QuestionInputFieldDTO a = new QuestionInputFieldDTO(); a.setKey("a"); a.setLabel("总数");
+        QuestionInputFieldDTO b = new QuestionInputFieldDTO(); b.setKey("b"); b.setLabel("其中");
+        QuestionInputConfigDTO config = new QuestionInputConfigDTO(); config.setFields(List.of(a, b));
+        input.setInputCfg(config);
+        QuestionDTO single = new QuestionDTO();
+        single.setId(2); single.setQNo("2"); single.setTitle("选择");
+        single.setQType(1); single.setSection("第一部分");
+        QuestionOptionDTO yes = new QuestionOptionDTO(); yes.setKey("A"); yes.setLabel("是");
+        single.setOptions(List.of(yes));
+        QuestionDTO matrix = new QuestionDTO();
+        matrix.setId(3); matrix.setQNo("3"); matrix.setTitle("情况");
+        matrix.setQType(5); matrix.setSection("第二部分");
+        QuestionMatrixItemDTO first = new QuestionMatrixItemDTO(); first.setKey("r1"); first.setLabel("第一行");
+        QuestionMatrixItemDTO second = new QuestionMatrixItemDTO(); second.setKey("r2"); second.setLabel("第二行");
+        QuestionMatrixItemDTO column = new QuestionMatrixItemDTO(); column.setKey("x"); column.setLabel("经常");
+        QuestionMatrixDTO matrixConfig = new QuestionMatrixDTO();
+        matrixConfig.setRows(List.of(first, second)); matrixConfig.setCols(List.of(column));
+        matrix.setMatrixCfg(matrixConfig);
+        QuestionnairePaperDTO paper = paper(1, "问卷");
+        paper.setQuestions(List.of(input, single, matrix));
+
+        SubmittedExportRow row = submittedRow(1L, 10L, 1, "principal", "校长");
+        row.setAnswers("""
+                [{"questionId":1,"value":{"a":0,"b":5}},
+                 {"questionId":2,"value":"A"},{"questionId":3,"value":{"r1":"x"}}]
+                """);
+        when(answerMapper.countLatestByQuestionnaire(nullable(Long.class), anyInt(), any())).thenReturn(1L);
+        when(answerMapper.selectExportAnswersAfter(nullable(Long.class), any(), nullable(LocalDateTime.class),
+                nullable(LocalDateTime.class), nullable(Long.class), anyInt()))
+                .thenReturn(List.of(row.toAnswer()), List.of());
+        when(answerMapper.selectExportUsersByIds(any())).thenReturn(List.of(row.toUser()));
+        when(questionClient.paper(1)).thenReturn(Result.ok(paper));
+        when(schoolIdClient.schoolIds(List.of(10L))).thenReturn(Result.ok(List.of(new UserSchoolIdVO(10L, "00123"))));
+        AnswerExportRequestDTO query = new AnswerExportRequestDTO(); query.setQuestionnaireId(1);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        service.exportSubmittedPackage(query, output, (processed, total) -> { });
+
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(
+                unzip(output.toByteArray()).values().iterator().next()))) {
+            var sheet = workbook.getSheetAt(0);
+            assertEquals("I1:J1", sheet.getMergedRegion(0).formatAsString());
+            assertEquals("K1:L1", sheet.getMergedRegion(1).formatAsString());
+            assertEquals("00123", sheet.getRow(2).getCell(3).getStringCellValue());
+            assertEquals("0；5", sheet.getRow(2).getCell(8).getStringCellValue());
+            assertEquals("是", sheet.getRow(2).getCell(9).getStringCellValue());
+            assertEquals("经常", sheet.getRow(2).getCell(10).getStringCellValue());
+            assertEquals("未作答", sheet.getRow(2).getCell(11).getStringCellValue());
         }
     }
 
@@ -145,7 +216,7 @@ class AdminAnswerExportServiceImplTest {
         Map<String, byte[]> entries = unzip(output.toByteArray());
         try (XSSFWorkbook workbook = new XSSFWorkbook(
                 new ByteArrayInputStream(entries.values().iterator().next()))) {
-            assertEquals(2, workbook.getSheetAt(0).getLastRowNum());
+            assertEquals(3, workbook.getSheetAt(0).getLastRowNum());
         }
         verify(answerMapper, never()).selectExportAnswersAfter(
                 nullable(Long.class), any(), any(), any(), any(), anyInt());
@@ -153,11 +224,11 @@ class AdminAnswerExportServiceImplTest {
 
     @Test
     void exportsMoreRowsThanStreamingWindowWithoutHeaderLookupFailure() throws Exception {
-        List<SubmittedExportRow> rows = IntStream.rangeClosed(1, 150)
+        List<SubmittedExportRow> rows = IntStream.rangeClosed(1, 1_100)
                 .mapToObj(index -> submittedRow(
                         index, 10_000L + index, 1, "student" + index, "姓名" + index))
                 .toList();
-        when(answerMapper.countLatestByQuestionnaire(nullable(Long.class), anyInt(), any())).thenReturn(150L);
+        when(answerMapper.countLatestByQuestionnaire(nullable(Long.class), anyInt(), any())).thenReturn(1_100L);
         when(answerMapper.selectExportAnswersAfter(
                 nullable(Long.class), any(),
                 nullable(LocalDateTime.class), nullable(LocalDateTime.class),
@@ -175,8 +246,55 @@ class AdminAnswerExportServiceImplTest {
         Map<String, byte[]> entries = unzip(output.toByteArray());
         try (XSSFWorkbook workbook = new XSSFWorkbook(
                 new ByteArrayInputStream(entries.values().iterator().next()))) {
-            assertEquals(150, workbook.getSheetAt(0).getLastRowNum());
+            assertEquals(1_101, workbook.getSheetAt(0).getLastRowNum());
         }
+    }
+
+    @Test
+    void propagatesAndClearsActorAcrossAsynchronousExportThreads() throws Exception {
+        LoginUser actor = UserContext.require();
+        SubmittedExportRow row = submittedRow(1L, 10L, 1, "student", "学生");
+        when(answerMapper.countLatestByQuestionnaire(nullable(Long.class), anyInt(), any())).thenReturn(1L);
+        when(answerMapper.selectExportAnswersAfter(nullable(Long.class), any(), nullable(LocalDateTime.class),
+                nullable(LocalDateTime.class), nullable(Long.class), anyInt()))
+                .thenReturn(List.of(row.toAnswer()), List.of());
+        when(answerMapper.selectExportUsersByIds(any())).thenReturn(List.of(row.toUser()));
+        when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "问卷")));
+        when(schoolIdClient.schoolIds(List.of(10L))).thenAnswer(invocation -> {
+            assertSame(actor, UserContext.get());
+            return Result.ok(List.of(new UserSchoolIdVO(10L, "00123")));
+        });
+        try (var workbooks = Executors.newSingleThreadExecutor(); var users = Executors.newSingleThreadExecutor()) {
+            service = new AdminAnswerExportServiceImpl(answerMapper, unsubmittedAnswerMapper,
+                    new AdminAnswerQuerySupport(answerMapper, unsubmittedAnswerMapper, authUserClient, questionClient,
+                            answerDataScopeService, mock(ScopedSummaryCache.class), new SyncTaskExecutor()),
+                    profileAnswerCountService, questionClient, schoolIdClient,
+                    new AnswerExportRowRenderer(new ObjectMapper()), new AnswerXlsxRenderer(),
+                    workbooks::execute, users::execute);
+            AnswerExportRequestDTO query = new AnswerExportRequestDTO();
+            query.setQuestionnaireId(1);
+            service.exportSubmittedPackage(query, new ByteArrayOutputStream(), (processed, total) -> { });
+
+            assertSame(actor, UserContext.get());
+            assertNull(workbooks.submit(UserContext::get).get());
+            assertNull(users.submit(UserContext::get).get());
+        }
+    }
+
+    @Test
+    void failsExportWhenSchoolIdServiceIsUnavailable() {
+        SubmittedExportRow row = submittedRow(1L, 10L, 1, "student", "学生");
+        when(answerMapper.countLatestByQuestionnaire(nullable(Long.class), anyInt(), any())).thenReturn(1L);
+        when(answerMapper.selectExportAnswersAfter(nullable(Long.class), any(), nullable(LocalDateTime.class),
+                nullable(LocalDateTime.class), nullable(Long.class), anyInt())).thenReturn(List.of(row.toAnswer()));
+        when(answerMapper.selectExportUsersByIds(any())).thenReturn(List.of(row.toUser()));
+        when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "问卷")));
+        when(schoolIdClient.schoolIds(any())).thenReturn(Result.fail(com.guizhou.survey.common.api.ResultCode.SERVICE_UNAVAILABLE));
+        AnswerExportRequestDTO query = new AnswerExportRequestDTO();
+        query.setQuestionnaireId(1);
+
+        assertThrows(java.io.IOException.class,
+                () -> service.exportSubmittedPackage(query, new ByteArrayOutputStream(), (processed, total) -> { }));
     }
 
     @Test
@@ -197,6 +315,7 @@ class AdminAnswerExportServiceImplTest {
                 nullable(Long.class), anyInt()))
                 .thenReturn(List.of(row), List.of());
         when(questionClient.paper(1)).thenReturn(Result.ok(paper(1, "小学学生问卷")));
+        when(schoolIdClient.schoolIds(List.of(10L))).thenReturn(Result.ok(List.of(new UserSchoolIdVO(10L, "00567"))));
 
         AnswerExportRequestDTO query = new AnswerExportRequestDTO();
         query.setQuestionnaireId(1);
@@ -206,9 +325,10 @@ class AdminAnswerExportServiceImplTest {
         Map<String, byte[]> entries = unzip(output.toByteArray());
         try (XSSFWorkbook workbook = new XSSFWorkbook(
                 new ByteArrayInputStream(entries.values().iterator().next()))) {
-            assertEquals("student10", workbook.getSheetAt(0).getRow(1).getCell(0).getStringCellValue());
+            assertEquals("student10", workbook.getSheetAt(0).getRow(2).getCell(0).getStringCellValue());
+            assertEquals("00567", workbook.getSheetAt(0).getRow(2).getCell(3).getStringCellValue());
             assertEquals("六盘水市钟山区第80中学",
-                    workbook.getSheetAt(0).getRow(1).getCell(2).getStringCellValue());
+                    workbook.getSheetAt(0).getRow(2).getCell(2).getStringCellValue());
         }
     }
 

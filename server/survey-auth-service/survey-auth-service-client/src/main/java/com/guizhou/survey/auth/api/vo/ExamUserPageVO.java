@@ -65,6 +65,9 @@ public class ExamUserPageVO {
         @Schema(description = "学校名称")
         private String schoolName;
 
+        @Schema(description = "原始学校编码")
+        private String schoolId;
+
         @Schema(description = "市/州")
         private String city;
 

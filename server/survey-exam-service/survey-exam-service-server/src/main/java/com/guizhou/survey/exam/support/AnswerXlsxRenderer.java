@@ -22,12 +22,14 @@ import java.util.regex.Pattern;
 /** 已答卷 Excel 渲染：每个问卷一张 Sheet，使用流式工作簿控制大导出内存。 */
 @Component
 public final class AnswerXlsxRenderer {
-    private static final int FIXED_COLUMN_COUNT = 7;
-    private static final int[] FIXED_WIDTHS = {18, 12, 28, 18, 14, 24, 20};
+    private static final int FIXED_COLUMN_COUNT = 8;
+    private static final int[] FIXED_WIDTHS = {18, 12, 28, 18, 18, 14, 24, 20};
+    private static final int MAX_COLUMN_COUNT = 16_384;
     private static final int MAX_SHEET_NAME_LENGTH = 31;
     private static final int ROW_ACCESS_WINDOW = 1_024;
     private static final int DEFAULT_COLUMN_WIDTH = 22;
     private static final Pattern INVISIBLE_CHARACTERS = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{Z}]+");
+    private static final Pattern INVALID_XML_CHARACTERS = Pattern.compile("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]");
 
     public SXSSFWorkbook newWorkbook() {
         /*
@@ -46,7 +48,7 @@ public final class AnswerXlsxRenderer {
         CellStyle headerStyle = headerStyle(workbook);
         List<String> headers = submittedHeaders(layout);
         int[] widths = submittedColumnWidths(layout);
-        return createSheet(workbook, sheetName, headers, widths, headerStyle);
+        return createSheet(workbook, sheetName, headers, widths, headerStyle, layout.sections());
     }
 
     public int[] submittedColumnWidths(SubmittedLayout layout) {
@@ -62,7 +64,7 @@ public final class AnswerXlsxRenderer {
 
     private List<String> submittedHeaders(SubmittedLayout layout) {
         List<String> headers = new java.util.ArrayList<>(List.of(
-                "账号", "姓名", "学校", "市/州", "区县", "问卷", "提交时间"));
+                "账号", "姓名", "学校", "学校ID", "市/州", "区县", "问卷", "提交时间"));
         headers.addAll(layout.questionHeaders());
         return headers;
     }
@@ -70,13 +72,38 @@ public final class AnswerXlsxRenderer {
     public Sheet createSheet(SXSSFWorkbook workbook, String rawName, List<String> headers,
                              int[] widths, Set<String> usedNames) {
         return createSheet(workbook, uniqueSheetName(rawName, usedNames),
-                headers, widths, headerStyle(workbook));
+                headers, widths, headerStyle(workbook), null);
     }
 
     private Sheet createSheet(SXSSFWorkbook workbook, String sheetName, List<String> headers,
-                              int[] widths, CellStyle headerStyle) {
+                              int[] widths, CellStyle headerStyle, List<String> sections) {
+        if (headers.size() > MAX_COLUMN_COUNT) {
+            throw new IllegalArgumentException("问卷题目列超过Excel列数上限");
+        }
         Sheet sheet = workbook.createSheet(sheetName);
-        Row header = sheet.createRow(0);
+        int headerRowIndex = sections == null ? 0 : 1;
+        if (sections != null) {
+            Row sectionRow = sheet.createRow(0);
+            sectionRow.setHeightInPoints(24);
+            for (int start = 0; start < sections.size();) {
+                String section = sections.get(start);
+                int end = start + 1;
+                while (end < sections.size() && section.equals(sections.get(end))) {
+                    end++;
+                }
+                if (!section.isBlank()) {
+                    Cell cell = sectionRow.createCell(FIXED_COLUMN_COUNT + start);
+                    cell.setCellValue(normalizeCellText(section));
+                    cell.setCellStyle(headerStyle);
+                    if (end - start > 1) {
+                        sheet.addMergedRegion(new CellRangeAddress(
+                                0, 0, FIXED_COLUMN_COUNT + start, FIXED_COLUMN_COUNT + end - 1));
+                    }
+                }
+                start = end;
+            }
+        }
+        Row header = sheet.createRow(headerRowIndex);
         for (int index = 0; index < headers.size(); index++) {
             Cell cell = header.createCell(index);
             cell.setCellValue(normalizeCellText(headers.get(index)));
@@ -92,12 +119,20 @@ public final class AnswerXlsxRenderer {
          */
         sheet.setDefaultColumnWidth(DEFAULT_COLUMN_WIDTH);
         header.setHeightInPoints(24);
-        sheet.createFreezePane(0, 1);
+        sheet.createFreezePane(0, headerRowIndex + 1);
         sheet.setDefaultRowHeightInPoints(22);
         return sheet;
     }
 
     public void writeRow(Sheet sheet, int rowIndex, List<Object> values) {
+        writeRow(sheet, rowIndex, values, null);
+    }
+
+    public void writeSubmittedRow(Sheet sheet, int rowIndex, List<Object> values, SubmittedLayout layout) {
+        writeRow(sheet, rowIndex, values, layout);
+    }
+
+    private void writeRow(Sheet sheet, int rowIndex, List<Object> values, SubmittedLayout layout) {
         Row row = sheet.createRow(rowIndex);
         for (int index = 0; index < values.size(); index++) {
             Cell cell = row.createCell(index);
@@ -105,7 +140,11 @@ public final class AnswerXlsxRenderer {
             if (value instanceof Number number) {
                 cell.setCellValue(number.doubleValue());
             } else {
-                cell.setCellValue(normalizeCellText(value == null ? "" : String.valueOf(value)));
+                String text = value == null ? "" : String.valueOf(value);
+                boolean preserveText = layout != null && (index == 3 || index >= FIXED_COLUMN_COUNT
+                        && "multi-input".equals(layout.partKeys().get(index - FIXED_COLUMN_COUNT)));
+                cell.setCellValue(preserveText ? INVALID_XML_CHARACTERS.matcher(text).replaceAll("")
+                        : normalizeCellText(text));
             }
         }
     }
@@ -117,9 +156,13 @@ public final class AnswerXlsxRenderer {
      * {@code sheet.getRow(0)} 回读表头。列数必须由调用方显式传入。
      */
     public void finish(Sheet sheet, int rowIndex, int columnCount) {
-        int lastRow = Math.max(0, rowIndex - 1);
+        finish(sheet, rowIndex, columnCount, 0);
+    }
+
+    private void finish(Sheet sheet, int rowIndex, int columnCount, int headerRow) {
+        int lastRow = Math.max(headerRow, rowIndex - 1);
         int lastColumn = Math.max(0, columnCount - 1);
-        sheet.setAutoFilter(new CellRangeAddress(0, lastRow, 0, lastColumn));
+        sheet.setAutoFilter(new CellRangeAddress(headerRow, lastRow, 0, lastColumn));
     }
 
     /**
@@ -134,6 +177,14 @@ public final class AnswerXlsxRenderer {
             sheet.setColumnWidth(index, widths[index] * 256);
         }
         finish(sheet, rowIndex, widths.length);
+    }
+
+    /** 已答卷的第一行是分部，筛选应从第二行的题目列名开始。 */
+    public void finishSubmitted(Sheet sheet, int rowIndex, int[] widths) {
+        for (int index = 0; index < widths.length; index++) {
+            sheet.setColumnWidth(index, widths[index] * 256);
+        }
+        finish(sheet, rowIndex, widths.length, 1);
     }
 
     public String uniqueSheetName(String rawName, Set<String> usedNames) {

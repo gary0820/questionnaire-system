@@ -352,6 +352,7 @@ CREATE TABLE exam_user (
   password      VARCHAR(255) DEFAULT NULL COMMENT '明文密码',
   real_name     VARCHAR(64) DEFAULT NULL COMMENT '姓名（仅登录后显示，登录时不校验）',
   school_name   VARCHAR(120) DEFAULT NULL COMMENT '学校名称（报表按学校下钻用）',
+  school_id     VARCHAR(64) DEFAULT NULL COMMENT '原始名单学校编码，按字符串保留',
   city          VARCHAR(64) DEFAULT NULL COMMENT '市/州（报表维度）',
   county        VARCHAR(64) DEFAULT NULL COMMENT '区县（报表维度）',
   grade         VARCHAR(32) DEFAULT NULL COMMENT '年级，如 五年级；学段由角色决定，不再靠它推断',

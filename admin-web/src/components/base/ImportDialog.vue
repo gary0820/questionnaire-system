@@ -70,6 +70,7 @@
         v-if="result.errorFileUrl"
         type="primary"
         :href="result.errorFileUrl"
+        :download="result.errorFileName || undefined"
         :underline="false"
         class="result__download"
       >

@@ -9,6 +9,7 @@ import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.ExamUserImportResultVO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
+import com.guizhou.survey.auth.api.dto.SchoolIdImportRowRequestDTO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
 import com.guizhou.survey.auth.api.vo.ExamProfileVO;
 import com.guizhou.survey.auth.api.vo.ExamRoleQuestionnaireVO;
@@ -16,6 +17,7 @@ import com.guizhou.survey.auth.api.vo.ExamUserPageVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
+import com.guizhou.survey.auth.api.vo.UserSchoolIdVO;
 import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.AuthHeaders;
@@ -230,6 +232,19 @@ public class ExamUserController {
             @RequestBody List<ExamUserImportRowDTO> rows,
             @RequestParam(value = "skipExisting", required = false, defaultValue = "false") boolean skipExisting) {
         return Result.ok(examUserService.importUsers(rows, skipExisting));
+    }
+
+    @Operation(summary = "按账号补录学校ID")
+    @PostMapping("/api/user/school-id/import")
+    @RequirePermission(PermissionCodes.ROSTER_IMPORT)
+    public Result<ExamUserImportResultVO> importSchoolIds(@RequestBody List<SchoolIdImportRowRequestDTO> rows) {
+        return Result.ok(examUserService.importSchoolIds(rows));
+    }
+
+    @Hidden
+    @PostMapping("/inner/user/school-ids")
+    public Result<List<UserSchoolIdVO>> schoolIds(@RequestBody List<Long> userIds) {
+        return Result.ok(examUserService.schoolIds(userIds));
     }
 
     /**

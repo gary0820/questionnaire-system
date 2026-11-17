@@ -89,6 +89,11 @@ export function importRows (rows, options = {}) {
   })
 }
 
+/** 按账号只补录原始学校编码。 */
+export function importSchoolIds (rows) {
+  return request.post('/user/school-id/import', rows, { timeout: 120000 })
+}
+
 /**
  * 提交登录快照异步同步任务。
  *

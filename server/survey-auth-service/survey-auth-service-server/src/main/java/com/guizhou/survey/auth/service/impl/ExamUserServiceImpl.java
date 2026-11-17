@@ -9,6 +9,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
+import com.guizhou.survey.auth.api.dto.SchoolIdImportRowRequestDTO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
@@ -21,6 +22,7 @@ import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
+import com.guizhou.survey.auth.api.vo.UserSchoolIdVO;
 import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
 import com.guizhou.survey.auth.entity.ExamUser;
@@ -751,6 +753,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         user.setPassword(StringUtils.hasText(dto.getPassword()) ? dto.getPassword() : DEFAULT_PASSWORD);
         user.setRealName(dto.getRealName());
         user.setSchoolName(dto.getSchoolName());
+        user.setSchoolId(trimToNull(dto.getSchoolId()));
         user.setCity(dto.getCity());
         user.setCounty(dto.getCounty());
         user.setGrade(dto.getGrade());
@@ -789,10 +792,16 @@ public class ExamUserServiceImpl implements ExamUserService {
         // 这里空白转 null 后照样写进去，才能真正清空。
         // ⛔ 不 set username（改账号等于换人）、⛔ 不 set password（密码走独立重置接口）、
         //    不 set status（状态走 updateStatus，一个入口只干一件事）
+        boolean schoolChanged = !Objects.equals(trimToNull(existing.getSchoolName()), trimToNull(dto.getSchoolName()))
+                || !Objects.equals(trimToNull(existing.getCity()), trimToNull(dto.getCity()))
+                || !Objects.equals(trimToNull(existing.getCounty()), trimToNull(dto.getCounty()));
+        boolean updateSchoolId = dto.isSchoolIdPresent() || schoolChanged;
+        String schoolId = dto.isSchoolIdPresent() ? trimToNull(dto.getSchoolId()) : null;
         int updated = examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
                 .eq(ExamUser::getId, id)
                 .set(ExamUser::getRealName, trimToNull(dto.getRealName()))
                 .set(ExamUser::getSchoolName, trimToNull(dto.getSchoolName()))
+                .set(updateSchoolId, ExamUser::getSchoolId, schoolId)
                 .set(ExamUser::getCity, trimToNull(dto.getCity()))
                 .set(ExamUser::getCounty, trimToNull(dto.getCounty()))
                 .set(ExamUser::getGrade, trimToNull(dto.getGrade()))
@@ -809,6 +818,9 @@ public class ExamUserServiceImpl implements ExamUserService {
         Integer previousRoleId = existing.getRoleId();
         existing.setRealName(trimToNull(dto.getRealName()));
         existing.setSchoolName(trimToNull(dto.getSchoolName()));
+        if (updateSchoolId) {
+            existing.setSchoolId(schoolId);
+        }
         existing.setCity(trimToNull(dto.getCity()));
         existing.setCounty(trimToNull(dto.getCounty()));
         existing.setGrade(trimToNull(dto.getGrade()));
@@ -1011,6 +1023,7 @@ public class ExamUserServiceImpl implements ExamUserService {
                 user.setPassword(StringUtils.hasText(row.getPassword()) ? row.getPassword() : DEFAULT_PASSWORD);
                 user.setRealName(trimToNull(row.getRealName()));
                 user.setSchoolName(trimToNull(row.getSchoolName()));
+                user.setSchoolId(trimToNull(row.getSchoolId()));
                 user.setCity(trimToNull(row.getCity()));
                 user.setCounty(trimToNull(row.getCounty()));
                 user.setGrade(trimToNull(row.getGrade()));
@@ -1035,6 +1048,7 @@ public class ExamUserServiceImpl implements ExamUserService {
                 update.setStatus(exists.getStatus());
                 update.setRealName(trimToNull(row.getRealName()));
                 update.setSchoolName(trimToNull(row.getSchoolName()));
+                update.setSchoolId(trimToNull(row.getSchoolId()));
                 update.setCity(trimToNull(row.getCity()));
                 update.setCounty(trimToNull(row.getCounty()));
                 update.setGrade(trimToNull(row.getGrade()));
@@ -1064,6 +1078,154 @@ public class ExamUserServiceImpl implements ExamUserService {
         log.info("[名单导入] 本批 {} 行 → 新增 {}、覆盖 {}、跳过 {}、失败 {}",
                 rows.size(), inserted, updated, result.getSkipped(), result.getFailed());
         return result;
+    }
+
+    @Override
+    public ExamUserImportResultVO importSchoolIds(List<SchoolIdImportRowRequestDTO> rows) {
+        PermissionChecker.require(PermissionCodes.ROSTER_IMPORT);
+        ExamUserImportResultVO result = new ExamUserImportResultVO();
+        if (rows == null || rows.isEmpty()) {
+            return result;
+        }
+        if (rows.size() > MAX_IMPORT_BATCH) {
+            throw new BizException(ResultCode.BIZ_ERROR, "单批最多 " + MAX_IMPORT_BATCH + " 行，请分批提交");
+        }
+        List<SchoolScopeVO> scopes = currentSchoolScopes();
+        Set<SchoolIdentity> allowedSchools = schoolIdentities(scopes);
+        Map<String, SchoolIdImportRowRequestDTO> pending = new LinkedHashMap<>();
+        for (SchoolIdImportRowRequestDTO row : rows) {
+            if (row == null) {
+                result.addError(null, null, "补录行不能为空");
+                continue;
+            }
+            Set<ConstraintViolation<SchoolIdImportRowRequestDTO>> violations = validator.validate(row);
+            if (!violations.isEmpty()) {
+                result.addError(row.getLineNo(), row.getUsername(), violations.iterator().next().getMessage());
+                continue;
+            }
+            String username = row.getUsername().trim();
+            SchoolIdImportRowRequestDTO previous = pending.putIfAbsent(username, row);
+            if (previous != null) {
+                if (previous.getSchoolId().trim().equals(row.getSchoolId().trim())) {
+                    result.setSkipped(result.getSkipped() + 1);
+                } else {
+                    result.addError(row.getLineNo(), username, "账号重复且学校ID不一致");
+                }
+            }
+        }
+        if (pending.isEmpty()) {
+            return result;
+        }
+        Map<String, ExamUser> users = new HashMap<>(pending.size());
+        List<String> usernames = new ArrayList<>(pending.keySet());
+        for (int from = 0; from < usernames.size(); from += BRIEF_BATCH_SIZE) {
+            List<String> batch = usernames.subList(from, Math.min(from + BRIEF_BATCH_SIZE, usernames.size()));
+            examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
+                            .select(ExamUser::getId, ExamUser::getUsername, ExamUser::getSchoolId,
+                                    ExamUser::getSchoolName, ExamUser::getCity, ExamUser::getCounty)
+                            .in(ExamUser::getUsername, batch))
+                    .forEach(user -> users.put(user.getUsername(), user));
+        }
+        Map<SchoolIdUpdateGroup, List<SchoolIdUpdate>> groups = new LinkedHashMap<>();
+        for (Map.Entry<String, SchoolIdImportRowRequestDTO> entry : pending.entrySet()) {
+            ExamUser user = users.get(entry.getKey());
+            SchoolIdImportRowRequestDTO row = entry.getValue();
+            if (user == null || allowedSchools != null && !allowedSchools.contains(
+                    new SchoolIdentity(user.getCity(), user.getCounty(), user.getSchoolName()))) {
+                result.addError(row.getLineNo(), entry.getKey(), "账号不存在或不在授权范围内");
+                continue;
+            }
+            String schoolId = row.getSchoolId().trim();
+            if (schoolId.equals(user.getSchoolId())) {
+                result.setSkipped(result.getSkipped() + 1);
+                continue;
+            }
+            SchoolIdUpdateGroup group = new SchoolIdUpdateGroup(
+                    schoolId, user.getCity(), user.getCounty(), user.getSchoolName());
+            groups.computeIfAbsent(group, ignored -> new ArrayList<>()).add(new SchoolIdUpdate(row, user));
+        }
+        // 按目标编码及原学校分组，更新时再次匹配学校信息，避免并发转校后写错编码。
+        for (Map.Entry<SchoolIdUpdateGroup, List<SchoolIdUpdate>> entry : groups.entrySet()) {
+            SchoolIdUpdateGroup group = entry.getKey();
+            List<SchoolIdUpdate> updates = entry.getValue();
+            for (int from = 0; from < updates.size(); from += BRIEF_BATCH_SIZE) {
+                List<SchoolIdUpdate> batch = updates.subList(from, Math.min(from + BRIEF_BATCH_SIZE, updates.size()));
+                LambdaUpdateWrapper<ExamUser> query = new LambdaUpdateWrapper<ExamUser>()
+                        .in(ExamUser::getId, batch.stream().map(item -> item.user().getId()).toList())
+                        .set(ExamUser::getSchoolId, group.schoolId());
+                if (group.city() == null) { query.isNull(ExamUser::getCity); }
+                else { query.apply("CAST(city AS BINARY) = CAST({0} AS BINARY)", group.city()); }
+                if (group.county() == null) { query.isNull(ExamUser::getCounty); }
+                else { query.apply("CAST(county AS BINARY) = CAST({0} AS BINARY)", group.county()); }
+                if (group.schoolName() == null) { query.isNull(ExamUser::getSchoolName); }
+                else { query.apply("CAST(school_name AS BINARY) = CAST({0} AS BINARY)", group.schoolName()); }
+                try {
+                    int changed = examUserMapper.update(null, query);
+                    if (changed == batch.size()) {
+                        result.setUpdated(result.getUpdated() + changed);
+                    } else {
+                        for (SchoolIdUpdate item : batch) {
+                            ExamUser current = examUserMapper.selectById(item.user().getId());
+                            if (current != null && group.schoolId().equals(current.getSchoolId())
+                                    && Objects.equals(group.city(), current.getCity())
+                                    && Objects.equals(group.county(), current.getCounty())
+                                    && Objects.equals(group.schoolName(), current.getSchoolName())) {
+                                result.setUpdated(result.getUpdated() + 1);
+                            } else {
+                                result.addError(item.row().getLineNo(), item.row().getUsername(), "学校信息已变更，请重试");
+                            }
+                        }
+                    }
+                } catch (RuntimeException exception) {
+                    log.warn("[学校ID补录] 批量更新失败，数量={}", batch.size(), exception);
+                    batch.forEach(item -> result.addError(item.row().getLineNo(), item.row().getUsername(),
+                            "写入失败，请检查数据后重试"));
+                }
+            }
+        }
+        return result;
+    }
+
+    private record SchoolIdUpdateGroup(String schoolId, String city, String county, String schoolName) { }
+    private record SchoolIdUpdate(SchoolIdImportRowRequestDTO row, ExamUser user) { }
+    private record SchoolIdentity(String city, String county, String schoolName) { }
+
+    /** 批量处理时按学校三元组定位范围，避免每个答卷者线性扫描学校列表。 */
+    private Set<SchoolIdentity> schoolIdentities(List<SchoolScopeVO> scopes) {
+        return scopes == null ? null : scopes.stream()
+                .map(scope -> new SchoolIdentity(scope.getCity(), scope.getCounty(), scope.getSchool()))
+                .collect(Collectors.toSet());
+    }
+
+    @Override
+    public List<UserSchoolIdVO> schoolIds(List<Long> userIds) {
+        LoginUser actor = UserContext.require();
+        if (!Roles.ADMIN.equals(actor.getRole()) || !PermissionChecker.has(actor, PermissionCodes.ANSWER_EXPORT)) {
+            throw new BizException(ResultCode.FORBIDDEN, "没有权限导出答卷数据");
+        }
+        if (userIds == null || userIds.isEmpty()) {
+            return List.of();
+        }
+        if (userIds.size() > BRIEF_BATCH_SIZE) {
+            throw new BizException(ResultCode.BIZ_ERROR, "单批最多查询1000个用户");
+        }
+        List<Long> ids = userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<SchoolScopeVO> scopes = currentSchoolScopes();
+        Set<SchoolIdentity> allowedSchools = schoolIdentities(scopes);
+        List<ExamUser> users = examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
+                .select(ExamUser::getId, ExamUser::getSchoolId, ExamUser::getSchoolName,
+                        ExamUser::getCity, ExamUser::getCounty)
+                .in(ExamUser::getId, ids));
+        for (ExamUser user : users) {
+            if (allowedSchools != null && !allowedSchools.contains(
+                    new SchoolIdentity(user.getCity(), user.getCounty(), user.getSchoolName()))) {
+                throw new BizException(ResultCode.FORBIDDEN, "无权操作非授权学校的名单");
+            }
+        }
+        return users.stream().map(user -> new UserSchoolIdVO(user.getId(), user.getSchoolId())).toList();
     }
 
     /**
@@ -1120,7 +1282,24 @@ public class ExamUserServiceImpl implements ExamUserService {
         int updated = 0;
         for (ExamUser update : toUpdate) {
             try {
-                examUserMapper.updateById(update);
+                ExamUser current = examUserMapper.selectById(update.getId());
+                if (current == null) {
+                    result.addError(null, update.getUsername(), "账号不存在，请重新导入");
+                    continue;
+                }
+                boolean schoolChanged = update.getSchoolName() != null
+                        && !Objects.equals(update.getSchoolName(), current.getSchoolName())
+                        || update.getCity() != null && !Objects.equals(update.getCity(), current.getCity())
+                        || update.getCounty() != null && !Objects.equals(update.getCounty(), current.getCounty());
+                examUserMapper.update(null, new LambdaUpdateWrapper<ExamUser>()
+                        .eq(ExamUser::getId, update.getId())
+                        .set(update.getRealName() != null, ExamUser::getRealName, update.getRealName())
+                        .set(update.getSchoolName() != null, ExamUser::getSchoolName, update.getSchoolName())
+                        .set(update.getCity() != null, ExamUser::getCity, update.getCity())
+                        .set(update.getCounty() != null, ExamUser::getCounty, update.getCounty())
+                        .set(update.getGrade() != null, ExamUser::getGrade, update.getGrade())
+                        .set(update.getSchoolId() != null || schoolChanged, ExamUser::getSchoolId, update.getSchoolId())
+                        .set(ExamUser::getRoleId, update.getRoleId()));
                 updated++;
                 touchedIds.add(update.getId());
             } catch (Exception e) {

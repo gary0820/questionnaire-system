@@ -19,7 +19,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,7 +48,8 @@ public class AnswerExportRowRenderer {
     public record SubmittedLayout(List<Integer> questionIds,
                                   Map<Integer, QuestionDTO> questionById,
                                   List<String> questionHeaders,
-                                  List<String> partKeys) {
+                                  List<String> partKeys,
+                                  List<String> sections) {
     }
 
     public SubmittedLayout buildSubmittedLayout(List<QuestionnairePaperDTO> papers) {
@@ -62,9 +62,12 @@ public class AnswerExportRowRenderer {
                 if (question.getId() != null) {
                     Integer type = question.getQType();
                     if (Integer.valueOf(MULTI_INPUT).equals(type) && question.getInputCfg() != null) {
-                        for (QuestionInputFieldDTO field : question.getInputCfg().getFields()) {
-                            columns.add(new QuestionColumn(paper, question,
-                                    "field:" + field.getKey(), field.getLabel()));
+                        columns.add(new QuestionColumn(paper, question, "multi-input", ""));
+                    } else if (Integer.valueOf(MATRIX).equals(type) && question.getMatrixCfg() != null
+                            && question.getMatrixCfg().getRows() != null
+                            && !question.getMatrixCfg().getRows().isEmpty()) {
+                        for (QuestionMatrixItemDTO row : question.getMatrixCfg().getRows()) {
+                            columns.add(new QuestionColumn(paper, question, "matrix:" + row.getKey(), row.getLabel()));
                         }
                     } else if (Integer.valueOf(MULTIPLE_INPUT).equals(type) && question.getInputCfg() != null) {
                         for (QuestionOptionDTO option : question.getOptions()) {
@@ -101,12 +104,18 @@ public class AnswerExportRowRenderer {
                         : columnHeader(column))
                 .toList();
         return new SubmittedLayout(List.copyOf(questionIds), Map.copyOf(questionById), headers,
-                columns.stream().map(QuestionColumn::partKey).toList());
+                columns.stream().map(QuestionColumn::partKey).toList(),
+                columns.stream().map(column -> Objects.toString(column.question().getSection(), "")).toList());
     }
 
     /** 已答卷 Excel 行值，固定列在前、题目列在后。 */
     public List<Object> submittedRowValues(Answer answer, UserBriefVO user,
                                            QuestionnairePaperDTO paper, SubmittedLayout layout) {
+        return submittedRowValues(answer, user, paper, layout, null);
+    }
+
+    public List<Object> submittedRowValues(Answer answer, UserBriefVO user,
+                                           QuestionnairePaperDTO paper, SubmittedLayout layout, String schoolId) {
         List<AnswerDetailVO.AnswerItem> answers = parseAnswers(answer.getAnswers());
         Map<Integer, Object> valueByQuestion = new HashMap<>();
         answers.forEach(item -> valueByQuestion.put(item.getQuestionId(), item.getValue()));
@@ -118,7 +127,7 @@ public class AnswerExportRowRenderer {
                 ? Set.of()
                 : paper.getQuestions().stream().map(QuestionDTO::getId).collect(Collectors.toSet());
         return buildSubmittedRowValues(
-                answer, user, paper, layout, valueByQuestion, applicableQuestionIds);
+                answer, user, paper, layout, valueByQuestion, applicableQuestionIds, schoolId);
     }
 
     /**
@@ -148,6 +157,10 @@ public class AnswerExportRowRenderer {
         }
 
         public List<Object> resolve(Answer answer, UserBriefVO user) {
+            return resolve(answer, user, null);
+        }
+
+        public List<Object> resolve(Answer answer, UserBriefVO user, String schoolId) {
             String cacheKey = answer.getAnswers() == null ? "" : answer.getAnswers();
             List<Object> answerColumns = answerColumnCache.get(cacheKey);
             if (answerColumns == null) {
@@ -158,10 +171,11 @@ public class AnswerExportRowRenderer {
                 answerColumnCache.put(cacheKey, answerColumns);
             }
 
-            List<Object> row = new ArrayList<>(7 + answerColumns.size());
+            List<Object> row = new ArrayList<>(8 + answerColumns.size());
             row.add(user == null ? null : user.getUsername());
             row.add(user == null ? null : user.getRealName());
             row.add(user == null ? null : user.getSchoolName());
+            row.add(schoolId);
             row.add(user == null ? null : user.getCity());
             row.add(user == null ? null : user.getCounty());
             row.add(paper == null ? null : paper.getName());
@@ -193,11 +207,13 @@ public class AnswerExportRowRenderer {
             QuestionnairePaperDTO paper,
             SubmittedLayout layout,
             Map<Integer, Object> valueByQuestion,
-            Set<Integer> applicableQuestionIds) {
-        List<Object> row = new ArrayList<>(7 + layout.questionIds().size());
+            Set<Integer> applicableQuestionIds,
+            String schoolId) {
+        List<Object> row = new ArrayList<>(8 + layout.questionIds().size());
         row.add(user == null ? null : user.getUsername());
         row.add(user == null ? null : user.getRealName());
         row.add(user == null ? null : user.getSchoolName());
+        row.add(schoolId);
         row.add(user == null ? null : user.getCity());
         row.add(user == null ? null : user.getCounty());
         row.add(paper == null ? null : paper.getName());
@@ -231,10 +247,25 @@ public class AnswerExportRowRenderer {
             return "未作答";
         }
         Integer type = question.getQType();
+        if (type != null && type == MATRIX && partKey.startsWith("matrix:")
+                && rawValue instanceof Map<?, ?> values) {
+            Object selected = values.get(partKey.substring("matrix:".length()));
+            if (selected == null || selected instanceof String text && text.isBlank()) {
+                return "未作答";
+            }
+            String key = String.valueOf(selected);
+            List<QuestionMatrixItemDTO> cols = question.getMatrixCfg().getCols();
+            return cols == null ? key : cols.stream().filter(col -> key.equals(col.getKey()))
+                    .map(QuestionMatrixItemDTO::getLabel).findFirst().orElse(key);
+        }
         if (rawValue instanceof Map<?, ?> values && type != null && type >= MULTI_INPUT && type <= SINGLE_NUMBER) {
-            if (partKey.startsWith("field:")) {
-                Object item = values.get(partKey.substring("field:".length()));
-                return item == null ? "" : item instanceof Number ? item : scalar(item);
+            if ("multi-input".equals(partKey)) {
+                return question.getInputCfg().getFields().stream().map(field -> {
+                    Object item = values.get(field.getKey());
+                    String value = item == null ? "" : scalar(item);
+                    return value.contains("；") || value.contains("\"")
+                            ? "\"" + value.replace("\"", "\"\"") + "\"" : value;
+                }).collect(Collectors.joining("；"));
             }
             if (partKey.startsWith("selected:")) {
                 String key = partKey.substring("selected:".length());

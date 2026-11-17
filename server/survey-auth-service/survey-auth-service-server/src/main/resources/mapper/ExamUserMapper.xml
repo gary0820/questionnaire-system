@@ -13,7 +13,7 @@
     <sql id="ImportUserValues">
         <foreach collection="users" item="user" separator=",">
             (#{user.id}, #{user.username}, #{user.password}, #{user.realName},
-             #{user.schoolName}, #{user.city}, #{user.county}, #{user.grade},
+             #{user.schoolName}, #{user.schoolId}, #{user.city}, #{user.county}, #{user.grade},
              #{user.roleId}, #{user.status})
         </foreach>
     </sql>
@@ -21,7 +21,7 @@
     <!-- 断点续传的 skipExisting 分支只插新账号，不触发覆盖。 -->
     <insert id="batchInsert">
         INSERT INTO exam_user
-            (id, username, password, real_name, school_name, city, county, grade, role_id, status)
+            (id, username, password, real_name, school_name, school_id, city, county, grade, role_id, status)
         VALUES
         <include refid="ImportUserValues"/>
     </insert>
@@ -34,10 +34,16 @@
     -->
     <insert id="batchUpsert">
         INSERT INTO exam_user
-            (id, username, password, real_name, school_name, city, county, grade, role_id, status)
+            (id, username, password, real_name, school_name, school_id, city, county, grade, role_id, status)
         VALUES
         <include refid="ImportUserValues"/>
         ON DUPLICATE KEY UPDATE
+            school_id = CASE
+                WHEN VALUES(school_id) IS NOT NULL THEN VALUES(school_id)
+                WHEN NOT (CAST(COALESCE(VALUES(school_name), school_name) AS BINARY) &lt;=&gt; CAST(school_name AS BINARY))
+                  OR NOT (CAST(COALESCE(VALUES(city), city) AS BINARY) &lt;=&gt; CAST(city AS BINARY))
+                  OR NOT (CAST(COALESCE(VALUES(county), county) AS BINARY) &lt;=&gt; CAST(county AS BINARY)) THEN NULL
+                ELSE school_id END,
             real_name = COALESCE(VALUES(real_name), real_name),
             school_name = COALESCE(VALUES(school_name), school_name),
             city = COALESCE(VALUES(city), city),
@@ -57,6 +63,7 @@
         <result column="username" property="username"/>
         <result column="real_name" property="realName"/>
         <result column="school_name" property="schoolName"/>
+        <result column="school_id" property="schoolId"/>
         <result column="city" property="city"/>
         <result column="county" property="county"/>
         <result column="grade" property="grade"/>
@@ -227,6 +234,7 @@
                u.username,
                u.real_name,
                u.school_name,
+               u.school_id,
                u.city,
                u.county,
                u.grade,

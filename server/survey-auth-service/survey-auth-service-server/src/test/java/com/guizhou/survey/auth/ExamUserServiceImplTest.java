@@ -8,6 +8,7 @@ import com.guizhou.survey.auth.api.dto.ExamUserIdQueryDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserImportRowDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserPageDTO;
 import com.guizhou.survey.auth.api.dto.ExamUserSaveDTO;
+import com.guizhou.survey.auth.api.dto.SchoolIdImportRowRequestDTO;
 import com.guizhou.survey.auth.api.vo.CityCountyCountVO;
 import com.guizhou.survey.auth.api.vo.CityUserCountVO;
 import com.guizhou.survey.auth.api.vo.ExamLoginVO;
@@ -550,6 +551,112 @@ class ExamUserServiceImplTest {
         assertEquals(1, result.getFailed());
         assertTrue(result.getErrors().get(0).getReason().contains("不属于授权学校"));
         verify(examUserMapper, never()).updateById(any(ExamUser.class));
+    }
+
+    @Test
+    void schoolIdBackfillUpdatesOnlyMatchingAccountsAndReportsConflicts() {
+        SchoolIdImportRowRequestDTO first = new SchoolIdImportRowRequestDTO();
+        first.setLineNo(2); first.setUsername("principal"); first.setSchoolId("00123");
+        SchoolIdImportRowRequestDTO conflict = new SchoolIdImportRowRequestDTO();
+        conflict.setLineNo(3); conflict.setUsername("principal"); conflict.setSchoolId("00999");
+        SchoolIdImportRowRequestDTO missing = new SchoolIdImportRowRequestDTO();
+        missing.setLineNo(4); missing.setUsername("missing"); missing.setSchoolId("00123");
+        when(validator.validate(any(SchoolIdImportRowRequestDTO.class))).thenReturn(Set.of());
+        ExamUser existing = new ExamUser();
+        existing.setId(9L); existing.setUsername("principal");
+        existing.setCity("贵阳市"); existing.setCounty("云岩区"); existing.setSchoolName("测试小学");
+        when(examUserMapper.selectList(any())).thenReturn(List.of(existing));
+        when(examUserMapper.update(isNull(), any())).thenReturn(1);
+
+        var result = service.importSchoolIds(List.of(first, conflict, missing));
+
+        assertEquals(1, result.getUpdated());
+        assertEquals(2, result.getFailed());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ExamUser>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class);
+        verify(examUserMapper).update(isNull(), captor.capture());
+        assertTrue(captor.getValue().getSqlSet().contains("school_id"));
+        assertTrue(captor.getValue().getParamNameValuePairs().containsValue("00123"));
+        assertTrue(captor.getValue().getSqlSegment().contains("CAST(city AS BINARY)"));
+        assertTrue(!captor.getValue().getSqlSet().contains("password"));
+    }
+
+    @Test
+    void schoolIdBackfillRejectsAccountsOutsideSchoolScope() {
+        loginAsSchoolAdmin(com.guizhou.survey.common.auth.PermissionCodes.ROSTER_IMPORT);
+        when(orgScopeService.schoolsForScope()).thenReturn(List.of(schoolScope()));
+        SchoolIdImportRowRequestDTO row = new SchoolIdImportRowRequestDTO();
+        row.setLineNo(2); row.setUsername("other"); row.setSchoolId("00123");
+        when(validator.validate(row)).thenReturn(Set.of());
+        ExamUser user = new ExamUser();
+        user.setId(10L); user.setUsername("other"); user.setCity("贵阳市");
+        user.setCounty("南明区"); user.setSchoolName("其他小学");
+        when(examUserMapper.selectList(any())).thenReturn(List.of(user));
+
+        assertEquals(1, service.importSchoolIds(List.of(row)).getFailed());
+        verify(examUserMapper, never()).update(any(), any());
+    }
+
+    @Test
+    void schoolIdJsonPresenceDistinguishesOldClientsFromExplicitClear() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        ExamUserSaveDTO omitted = mapper.readValue("{}", ExamUserSaveDTO.class);
+        ExamUserSaveDTO cleared = mapper.readValue("{\"schoolId\":null}", ExamUserSaveDTO.class);
+        assertTrue(!omitted.isSchoolIdPresent());
+        assertTrue(cleared.isSchoolIdPresent());
+    }
+
+    @Test
+    void changingSchoolWithoutNewCodeClearsThePreviousCode() {
+        ExamUser existing = examUser(7L, "学生");
+        existing.setRoleId(2); existing.setSchoolId("00123");
+        when(examUserMapper.selectById(7L)).thenReturn(existing);
+        when(examRoleMapper.selectById(2)).thenReturn(role(2, "teacher_primary"));
+        when(examUserMapper.update(isNull(), any())).thenReturn(1);
+        ExamUserSaveDTO dto = studentDto(null);
+        dto.setSchoolName("另一所学校");
+
+        service.update(7L, dto);
+
+        assertNull(existing.getSchoolId());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ExamUser>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class);
+        verify(examUserMapper).update(isNull(), captor.capture());
+        assertTrue(captor.getValue().getSqlSet().contains("school_id"));
+    }
+
+    @Test
+    void oldEditRequestWithoutSchoolIdPreservesCodeWhenSchoolIsUnchanged() {
+        ExamUser existing = examUser(7L, "学生");
+        existing.setRoleId(2); existing.setSchoolId("00123");
+        when(examUserMapper.selectById(7L)).thenReturn(existing);
+        when(examRoleMapper.selectById(2)).thenReturn(role(2, "teacher_primary"));
+        when(examUserMapper.update(isNull(), any())).thenReturn(1);
+
+        service.update(7L, studentDto(null));
+
+        assertEquals("00123", existing.getSchoolId());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ExamUser>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class);
+        verify(examUserMapper).update(isNull(), captor.capture());
+        assertTrue(!captor.getValue().getSqlSet().contains("school_id"));
+    }
+
+    @Test
+    void schoolIdReadRequiresExportPermissionAndEnforcesSchoolScope() {
+        loginAsSchoolAdmin(com.guizhou.survey.common.auth.PermissionCodes.ANSWER_EXPORT);
+        when(orgScopeService.schoolsForScope()).thenReturn(List.of(schoolScope()));
+        ExamUser user = new ExamUser();
+        user.setId(9L); user.setCity("贵阳市"); user.setCounty("南明区");
+        user.setSchoolName("其他小学"); user.setSchoolId("00123");
+        when(examUserMapper.selectList(any())).thenReturn(List.of(user));
+        assertThrows(BizException.class, () -> service.schoolIds(List.of(9L)));
+
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN).superAdmin(true).permissions(List.of()).build());
+        assertThrows(BizException.class, () -> service.schoolIds(List.of(9L)));
     }
 
     @Test

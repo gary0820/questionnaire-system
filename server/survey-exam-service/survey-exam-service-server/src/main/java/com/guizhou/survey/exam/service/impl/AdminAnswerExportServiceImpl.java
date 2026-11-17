@@ -3,6 +3,8 @@ package com.guizhou.survey.exam.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
+import com.guizhou.survey.auth.api.vo.UserSchoolIdVO;
+import com.guizhou.survey.auth.api.client.AuthSchoolIdClient;
 import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.common.auth.LoginUser;
@@ -79,6 +81,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
     private final AdminAnswerQuerySupport querySupport;
     private final ProfileAnswerCountService profileAnswerCountService;
     private final QuestionClient questionClient;
+    private final AuthSchoolIdClient schoolIdClient;
     private final AnswerExportRowRenderer rowRenderer;
     private final AnswerXlsxRenderer xlsxRenderer;
     private final TaskExecutor answerWorkbookExecutor;
@@ -90,6 +93,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             AdminAnswerQuerySupport querySupport,
             ProfileAnswerCountService profileAnswerCountService,
             QuestionClient questionClient,
+            AuthSchoolIdClient schoolIdClient,
             AnswerExportRowRenderer rowRenderer,
             AnswerXlsxRenderer xlsxRenderer,
             @Qualifier("answerWorkbookExecutor") TaskExecutor answerWorkbookExecutor,
@@ -99,6 +103,7 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
         this.querySupport = querySupport;
         this.profileAnswerCountService = profileAnswerCountService;
         this.questionClient = questionClient;
+        this.schoolIdClient = schoolIdClient;
         this.rowRenderer = rowRenderer;
         this.xlsxRenderer = xlsxRenderer;
         this.answerWorkbookExecutor = answerWorkbookExecutor;
@@ -232,19 +237,21 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                 if (answers.isEmpty()) {
                     break;
                 }
+                Map<Long, String> schoolIds = loadSubmittedSchoolIds(answers);
                 for (Answer answer : answers) {
                     if (state.sheet == null || state.dataRows >= MAX_DATA_ROWS_PER_SHEET) {
                         if (state.sheet != null) {
-                            xlsxRenderer.finish(state.sheet, state.rowIndex, state.columnWidths);
+                            xlsxRenderer.finishSubmitted(state.sheet, state.rowIndex, state.columnWidths);
                         }
                         state.sheet = xlsxRenderer.createSheet(
                                 workbook, paper.getName(), layout, usedSheetNames);
                         state.columnWidths = columnWidths;
-                        state.rowIndex = 1;
+                        state.rowIndex = 2;
                         state.dataRows = 0;
                     }
-                    xlsxRenderer.writeRow(state.sheet, state.rowIndex++,
-                            rowValueResolver.resolve(answer, users.get(answer.getUserId())));
+                    xlsxRenderer.writeSubmittedRow(state.sheet, state.rowIndex++,
+                            rowValueResolver.resolve(answer, users.get(answer.getUserId()),
+                                    schoolIds.get(answer.getUserId())), layout);
                     state.dataRows++;
                     processed.incrementAndGet();
                 }
@@ -260,9 +267,9 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                 state.sheet = xlsxRenderer.createSheet(
                         workbook, paper.getName(), layout, usedSheetNames);
                 state.columnWidths = columnWidths;
-                state.rowIndex = 1;
+                state.rowIndex = 2;
             }
-            xlsxRenderer.finish(state.sheet, state.rowIndex, state.columnWidths);
+            xlsxRenderer.finishSubmitted(state.sheet, state.rowIndex, state.columnWidths);
             workbook.write(nonClosing(outputStream));
             progress.update(processed.get(), total);
         } finally {
@@ -304,6 +311,35 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             }
         }
         return users;
+    }
+
+    /** 分批向名单所属服务读取学校编码，并在并行查询中传递导出管理员身份。 */
+    private Map<Long, String> loadSubmittedSchoolIds(List<Answer> answers) {
+        List<Long> userIds = answers.stream().map(Answer::getUserId).filter(Objects::nonNull).distinct().toList();
+        LoginUser actor = UserContext.require();
+        List<CompletableFuture<List<UserSchoolIdVO>>> futures = new ArrayList<>();
+        for (int from = 0; from < userIds.size(); from += EXPORT_USER_QUERY_BATCH_SIZE) {
+            List<Long> batch = userIds.subList(from, Math.min(from + EXPORT_USER_QUERY_BATCH_SIZE, userIds.size()));
+            futures.add(CompletableFuture.supplyAsync(() -> {
+                LoginUser previous = UserContext.get();
+                try {
+                    UserContext.set(actor);
+                    return schoolIdClient.schoolIds(batch).orThrow();
+                } finally {
+                    if (previous == null) { UserContext.clear(); }
+                    else { UserContext.set(previous); }
+                }
+            }, submittedExportUserExecutor));
+        }
+        Map<Long, String> schoolIds = new HashMap<>(userIds.size());
+        for (CompletableFuture<List<UserSchoolIdVO>> future : futures) {
+            for (UserSchoolIdVO item : future.join()) {
+                if (item.getSchoolId() != null) {
+                    schoolIds.put(item.getUserId(), item.getSchoolId());
+                }
+            }
+        }
+        return schoolIds;
     }
 
     private void writeUnsubmittedWorkbook(
@@ -497,11 +533,14 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
             ExportProgress progress) throws IOException {
         Path temporaryDirectory = Files.createTempDirectory("survey-export-workbooks-");
         try {
+            LoginUser actor = UserContext.require();
             List<CompletableFuture<GeneratedWorkbook>> futures = new ArrayList<>(specs.size());
             for (int index = 0; index < specs.size(); index++) {
                 WorkbookSpec spec = specs.get(index);
                 int fileIndex = index;
                 futures.add(CompletableFuture.supplyAsync(() -> {
+                    LoginUser previous = UserContext.get();
+                    UserContext.set(actor);
                     // 临时文件名只使用 ASCII；SAE 容器文件系统编码不保证是 UTF-8。
                     Path path = temporaryDirectory.resolve(fileIndex + ".xlsx");
                     CRC32 crc = new CRC32();
@@ -510,6 +549,9 @@ public class AdminAnswerExportServiceImpl implements AdminAnswerExportService {
                         spec.writer().write(output);
                     } catch (Exception e) {
                         throw new CompletionException(e);
+                    } finally {
+                        if (previous == null) { UserContext.clear(); }
+                        else { UserContext.set(previous); }
                     }
                     return new GeneratedWorkbook(spec.entryName(), path, crc.getValue());
                 }, answerWorkbookExecutor));

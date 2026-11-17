@@ -10,7 +10,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 答卷者（exam_user，12 列）—— 能登录答卷端答题的人：学生 / 教师 / 校长 / 学校账号。
+ * 答卷者（exam_user）—— 能登录答卷端答题的人：学生 / 教师 / 校长 / 学校账号。
  *
  * <p>⚠️ 不是后台管理员，后台管理员见 {@link SysUser}。
  *
@@ -39,6 +39,9 @@ public class ExamUser {
 
     /** 学校名称，报表按学校下钻用；自由文本，导入时要做同名归并 */
     private String schoolName;
+
+    /** 原始名单中的学校编码，按字符串保留前导零。 */
+    private String schoolId;
 
     /** 市/州，统计维度（不是权限范围 —— 2026-10-19 已取消按辖区限权） */
     private String city;

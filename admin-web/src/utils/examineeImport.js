@@ -5,8 +5,8 @@
  * 老浏览器兼容性差），而 CSV 用 TextDecoder 就能流式读 —— 27 万行也不会把主线程卡死。
  * 代价是用户要把 Excel「另存为 → CSV UTF-8」，这个代价旧系统已经接受了。
  *
- * <p>列（6~8 列，后两列可省略）：
- * <pre>账号, 密码, 姓名, 角色码, 学校, 年级, [市], [区]</pre>
+ * <p>列（6~9 列，后三列可省略）：
+ * <pre>账号, 密码, 姓名, 角色码, 学校, 年级, [市], [区], [学校ID]</pre>
  *
  * <p>为什么角色填「码」不填 id：{@code exam_role.id} 是自增，重建库就会变；
  * {@code code}（{@code student_primary}）是业务码，稳定、可读。后端按 code 换 id。
@@ -73,9 +73,9 @@ export function parseExamineeImportLine (rawLine, lineNo) {
   const line = rawLine.trim()
   if (!line) return null
   const parts = splitCsvLine(line)
-  // 前六列固定，市/区可省略；不静默补齐缺列或丢弃多余列。
-  if (parts.length < 6 || parts.length > 8) {
-    throw new Error('应填写 6 至 8 列（账号、密码、姓名、角色码、学校、年级，市/区可省略）')
+  // 前六列固定，市/区/学校ID可省略；不静默丢弃多余列。
+  if (parts.length < 6 || parts.length > 9) {
+    throw new Error('应填写 6 至 9 列（账号、密码、姓名、角色码、学校、年级，市/区/学校ID可省略）')
   }
   // 表头行直接跳过（按第一列中文名判断，用户自己写的表头也能认）
   if (parts[0] === '账号') return null
@@ -94,8 +94,24 @@ export function parseExamineeImportLine (rawLine, lineNo) {
     grade: parts[5],
     city: parts[6] || '',
     // 注意字段名是 county（库里叫 county），CSV 里写「区」
-    county: parts[7] || ''
+    county: parts[7] || '',
+    schoolId: parts[8] || ''
   }
+}
+
+/** 解析账号与原始学校编码对应文件，编码始终保留为字符串。 */
+export function parseSchoolIdImportLine (rawLine, lineNo) {
+  const line = rawLine.trim()
+  if (!line) return null
+  const parts = splitCsvLine(line)
+  if (parts.length !== 2) throw new Error('应填写两列：账号、学校ID')
+  if ((parts[0] === '账号' || parts[0] === 'username')
+      && (parts[1] === '学校ID' || parts[1] === 'schoolId')) return null
+  if (!parts[0]) throw new Error('账号不能为空')
+  if (!parts[1]) throw new Error('学校ID不能为空')
+  if (parts[0].length > 255) throw new Error('账号最长255字符')
+  if (parts[1].length > 64) throw new Error('学校ID最长64字符')
+  return { lineNo, username: parts[0], schoolId: parts[1] }
 }
 
 /** 全批校验通过才返回数据；报错只包含行号和格式原因，不回显密码。 */

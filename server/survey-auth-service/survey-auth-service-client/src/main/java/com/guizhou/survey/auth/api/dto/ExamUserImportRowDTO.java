@@ -8,8 +8,8 @@ import lombok.Data;
 /**
  * 名单导入的一行（前端把 Excel/CSV 解析成行数组，按批 POST 上来）。
  *
- * <p>列顺序（模板同此顺序）：账号、密码、姓名、角色码、学校、年级、[市]、[区]。
- * 后两列可省略 —— 前端按 6~8 列宽松解析，这里全都有值才进来。
+ * <p>列顺序：账号、密码、姓名、角色码、学校、年级、[市]、[区]、[学校ID]。
+ * 后三列可省略；学校ID按字符串保留。
  *
  * <p>⚠️ 校验刻意<b>不走 Bean Validation 的整批 fail-fast</b>：
  * 一行不合法不能让整批 400 —— 需求是"其余照进、失败行逐条回显"。
@@ -49,6 +49,10 @@ public class ExamUserImportRowDTO {
     @Schema(description = "学校名称", example = "毕节市七星关区第一小学")
     @Size(max = 120, message = "学校名称最长 120 字符")
     private String schoolName;
+
+    @Schema(description = "原始学校编码，按字符串保留前导零")
+    @Size(max = 64, message = "学校ID最长64字符")
+    private String schoolId;
 
     @Schema(description = "年级，如 四年级；学段由角色决定，这里只是展示/统计维度", example = "四年级")
     @Size(max = 32, message = "年级最长 32 字符")

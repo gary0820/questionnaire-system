@@ -47,7 +47,7 @@ class AnswerExportRowRendererTest {
         assertTrue(layout.questionHeaders().contains("A1 你的性别是？"));
         assertTrue(values.contains("男"));
         assertTrue(values.contains("美术；音乐"));
-        assertTrue(values.contains("我感到快乐：经常"));
+        assertTrue(values.contains("经常"));
         assertTrue(values.contains("希望能有更多的课外活动"));
         assertFalse(values.contains("8453268127938050048"));
     }
@@ -91,10 +91,10 @@ class AnswerExportRowRendererTest {
 
         assertEquals("first", firstRow.getFirst());
         assertEquals("second", secondRow.getFirst());
-        assertEquals("男", firstRow.get(7));
-        assertEquals("男", secondRow.get(7));
-        assertEquals("美术；音乐", firstRow.get(8));
-        assertEquals("美术；音乐", secondRow.get(8));
+        assertEquals("男", firstRow.get(8));
+        assertEquals("男", secondRow.get(8));
+        assertEquals("美术；音乐", firstRow.get(9));
+        assertEquals("美术；音乐", secondRow.get(9));
     }
 
     @Test
@@ -105,7 +105,7 @@ class AnswerExportRowRendererTest {
     }
 
     @Test
-    void exportsSeparateInputAndSelectionColumnsWithNumericZero() {
+    void mergesMultiInputAndKeepsOtherSelectionColumnsWithNumericZero() {
         QuestionDTO multi = question(13, "13", "教师人数", 7);
         multi.setInputCfg(config(field("a", "骨干"), field("b", "高级")));
         QuestionDTO choice = question(14, "14", "课题数量", 8, option("A", "国家级"), option("B", "省级"));
@@ -122,9 +122,38 @@ class AnswerExportRowRendererTest {
                 """, 1L);
         AnswerExportRowRenderer.SubmittedLayout layout = renderer.buildSubmittedLayout(List.of(paper));
         List<Object> values = renderer.submittedRowValues(answer, null, paper, layout);
-        assertEquals(7, layout.questionHeaders().size());
-        assertEquals(List.of(0, 3, "是", 2, "否", "否", 0), values.subList(7, values.size()));
-        assertTrue(layout.questionHeaders().getFirst().contains("骨干"));
+        assertEquals(6, layout.questionHeaders().size());
+        assertEquals(List.of("0；3", "是", 2, "否", "否", 0), values.subList(8, values.size()));
+        assertEquals("13 教师人数", layout.questionHeaders().getFirst());
+    }
+
+    @Test
+    void keepsBlankPositionsAndQuotesDelimitersInMultiInput() {
+        QuestionDTO multi = question(13, "13", "内容", 7);
+        multi.setInputCfg(config(field("a", "甲"), field("b", "乙"), field("c", "丙"), field("d", "丁")));
+        QuestionnairePaperDTO paper = new QuestionnairePaperDTO();
+        paper.setQuestions(List.of(multi));
+        Answer answer = answerWithJson("""
+                [{"questionId":13,"value":{"a":"甲；乙","b":0,"d":"\\\"x\\\""}}]
+                """, 1L);
+        var layout = renderer.buildSubmittedLayout(List.of(paper));
+        assertEquals("\"甲；乙\"；0；；\"\"\"x\"\"\"",
+                renderer.submittedRowValues(answer, null, paper, layout).get(8));
+    }
+
+    @Test
+    void expandsMatrixRowsAndKeepsSectionsAligned() {
+        QuestionDTO matrix = matrixQuestion();
+        matrix.setSection("第二部分");
+        matrix.getMatrixCfg().setRows(List.of(item("R1", "快乐"), item("R2", "烦恼"), item("R3", "疲劳")));
+        QuestionnairePaperDTO paper = new QuestionnairePaperDTO();
+        paper.setQuestions(List.of(matrix));
+        Answer answer = answerWithJson("[{\"questionId\":3,\"value\":{\"R1\":\"2\",\"R2\":\"unknown\"}}]", 1L);
+        var layout = renderer.buildSubmittedLayout(List.of(paper));
+        assertEquals(List.of("第二部分", "第二部分", "第二部分"), layout.sections());
+        assertTrue(layout.questionHeaders().get(1).endsWith(" / 烦恼"));
+        assertEquals(List.of("经常", "unknown", "未作答"),
+                renderer.submittedRowValues(answer, null, paper, layout).subList(8, 11));
     }
 
     private QuestionInputConfigDTO config(QuestionInputFieldDTO... fields) {

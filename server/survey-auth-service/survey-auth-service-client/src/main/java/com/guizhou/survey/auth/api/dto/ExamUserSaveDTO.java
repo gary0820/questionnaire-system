@@ -1,5 +1,7 @@
 package com.guizhou.survey.auth.api.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -29,6 +31,19 @@ public class ExamUserSaveDTO {
     @Schema(description = "学校名称", example = "贵阳市第一中学")
     @Size(max = 120, message = "学校名称最长 120 字符")
     private String schoolName;
+
+    @Schema(description = "原始学校编码，按字符串保留前导零")
+    @Size(max = 64, message = "学校ID最长64字符")
+    private String schoolId;
+
+    @JsonIgnore
+    private boolean schoolIdPresent;
+
+    @JsonSetter("schoolId")
+    public void setSchoolId(String schoolId) {
+        this.schoolId = schoolId;
+        this.schoolIdPresent = true;
+    }
 
     @Schema(description = "市/州", example = "贵阳市")
     private String city;

@@ -36,6 +36,12 @@
       />
     </el-form-item>
 
+    <el-form-item label="学校ID">
+      <el-input :value="value.schoolId" maxlength="64" placeholder="原始名单中的学校编码"
+        @input="patch('schoolId', $event)" />
+      <div class="u-form__hint">请按原名单填写，保留前导零。</div>
+    </el-form-item>
+
     <el-form-item label="市 / 区县">
       <!-- ⚠️ 必须一次收 {city, county}，不能分两个事件各自 patch：
            patch() 是基于 this.value 重建整个对象，同一 tick 内连调两次时
@@ -161,6 +167,7 @@ export default {
   methods: {
     patch (field, val) {
       const next = Object.assign({}, this.value, { [field]: val })
+      if (field === 'schoolName' && val !== this.value.schoolName) next.schoolId = ''
       // 换角色时清掉不属于新学段的年级 —— "初中学生 + 二年级"就是没这一步造成的。
       // 后端还会再挡一次（改包/直接调接口也过不去）
       if (field === 'roleId') {
@@ -181,7 +188,8 @@ export default {
      * AreaCascader 的 change 事件已经把 {city, county} 备好了，直接整体合并。
      */
     patchArea ({ city, county }) {
-      this.$emit('input', Object.assign({}, this.value, { city, county }))
+      const schoolId = city !== this.value.city || county !== this.value.county ? '' : this.value.schoolId
+      this.$emit('input', Object.assign({}, this.value, { city, county, schoolId }))
     }
   }
 }
