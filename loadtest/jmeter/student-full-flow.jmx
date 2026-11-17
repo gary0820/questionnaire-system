@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="学生完整流程（默认不交卷）" enabled="true">
+      <stringProp name="TestPlan.comments">每线程一个独立账号；默认 1 人、1 次，交卷需设置 submit_enabled=true。</stringProp>
+      <boolProp name="TestPlan.functional_mode">false</boolProp>
+      <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="用户变量" enabled="true">
+        <collectionProp name="Arguments.arguments"/>
+      </elementProp>
+      <stringProp name="TestPlan.user_define_classpath"></stringProp>
+    </TestPlan>
+    <hashTree>
+      <ConfigTestElement guiclass="HttpDefaultsGui" testclass="ConfigTestElement" testname="HTTP 默认值" enabled="true">
+        <stringProp name="HTTPSampler.domain">${__P(host,exam.dbzy.net)}</stringProp>
+        <stringProp name="HTTPSampler.port">${__P(port,443)}</stringProp>
+        <stringProp name="HTTPSampler.protocol">${__P(protocol,https)}</stringProp>
+        <stringProp name="HTTPSampler.connect_timeout">${__P(connect_timeout_ms,30000)}</stringProp>
+        <stringProp name="HTTPSampler.response_timeout">${__P(response_timeout_ms,30000)}</stringProp>
+        <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+        <elementProp name="HTTPsampler.Arguments" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="参数">
+          <collectionProp name="Arguments.arguments"/>
+        </elementProp>
+      </ConfigTestElement>
+      <hashTree/>
+      <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="JSON 请求头" enabled="true">
+        <collectionProp name="HeaderManager.headers">
+          <elementProp name="" elementType="Header"><stringProp name="Header.name">Accept</stringProp><stringProp name="Header.value">application/json</stringProp></elementProp>
+          <elementProp name="" elementType="Header"><stringProp name="Header.name">Content-Type</stringProp><stringProp name="Header.value">application/json;charset=UTF-8</stringProp></elementProp>
+        </collectionProp>
+      </HeaderManager>
+      <hashTree/>
+      <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="学生账号：每线程一行，不循环" enabled="true">
+        <stringProp name="filename">${__P(student_accounts,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/generated/student-accounts.csv)}</stringProp>
+        <stringProp name="fileEncoding">UTF-8</stringProp>
+        <stringProp name="delimiter">,</stringProp>
+        <boolProp name="quotedData">true</boolProp>
+        <boolProp name="recycle">false</boolProp>
+        <boolProp name="stopThread">true</boolProp>
+        <stringProp name="shareMode">shareMode.all</stringProp>
+        <boolProp name="ignoreFirstLine">true</boolProp>
+        <stringProp name="variableNames">username,password,questionnaireId</stringProp>
+      </CSVDataSet>
+      <hashTree/>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="学生线程组：一人一次完整流程" enabled="true">
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="每个学生只执行一次" enabled="true">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <stringProp name="LoopController.loops">1</stringProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">${__P(threads,1)}</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">${__P(ramp_up,1)}</stringProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+        <boolProp name="ThreadGroup.scheduler">false</boolProp>
+      </ThreadGroup>
+      <hashTree>
+        <JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="准备学生输入" enabled="true">
+          <stringProp name="scriptLanguage">groovy</stringProp><stringProp name="parameters"></stringProp>
+          <stringProp name="filename">${__P(groovy_dir,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/jmeter/groovy)}/student-init.groovy</stringProp>
+          <stringProp name="cacheKey">true</stringProp><stringProp name="script"></stringProp>
+        </JSR223Sampler>
+        <hashTree/>
+          <IfController guiclass="IfControllerPanel" testclass="IfController" testname="上一步失败则停止学生线程" enabled="true"><stringProp name="IfController.condition">${__groovy(vars.get('JMeterThread.last_sample_ok') == 'false')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp></IfController>
+          <hashTree><TestAction guiclass="TestActionGui" testclass="TestAction" testname="停止当前学生" enabled="true"><intProp name="ActionProcessor.action">0</intProp><intProp name="ActionProcessor.target">0</intProp></TestAction><hashTree/></hashTree>
+        <LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="学生登录：仅 429 退避重试" enabled="true">
+          <boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">${__P(login_attempts,10)}</stringProp>
+        </LoopController>
+        <hashTree>
+          <IfController guiclass="IfControllerPanel" testclass="IfController" testname="需要登录或限流重试" enabled="true">
+            <stringProp name="IfController.condition">${__groovy(vars.get('login_retry') == 'true')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp>
+          </IfController>
+          <hashTree>
+            <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="POST /exam/login" enabled="true">
+              <stringProp name="HTTPSampler.path">${__P(api_prefix,/survey-api)}/exam/login</stringProp><stringProp name="HTTPSampler.method">POST</stringProp>
+              <boolProp name="HTTPSampler.follow_redirects">false</boolProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp><boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+              <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"><elementProp name="" elementType="HTTPArgument"><boolProp name="HTTPArgument.always_encode">false</boolProp><stringProp name="Argument.value">${studentLoginBody}</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp></collectionProp></elementProp>
+            </HTTPSamplerProxy>
+            <hashTree>
+              <JSR223Timer guiclass="TestBeanGUI" testclass="JSR223Timer" testname="登录重试退避" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="parameters">login</stringProp><stringProp name="filename">${__P(groovy_dir,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/jmeter/groovy)}/student-retry-timer.groovy</stringProp><stringProp name="cacheKey">true</stringProp><stringProp name="script"></stringProp></JSR223Timer><hashTree/>
+              <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="登录校验并提取 token" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="parameters"></stringProp><stringProp name="filename">${__P(groovy_dir,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/jmeter/groovy)}/student-login-assert.groovy</stringProp><stringProp name="cacheKey">true</stringProp><stringProp name="script"></stringProp></JSR223Assertion><hashTree/>
+            </hashTree>
+          </hashTree>
+        </hashTree>
+        <IfController guiclass="IfControllerPanel" testclass="IfController" testname="登录成功才继续" enabled="true">
+          <stringProp name="IfController.condition">${__groovy(vars.get('login_ok') == 'true')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp>
+        </IfController>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="学生令牌" enabled="true"><collectionProp name="HeaderManager.headers"><elementProp name="" elementType="Header"><stringProp name="Header.name">Authorization</stringProp><stringProp name="Header.value">Bearer ${token}</stringProp></elementProp></collectionProp></HeaderManager><hashTree/>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="GET /exam/my-questionnaires" enabled="true"><stringProp name="HTTPSampler.path">${__P(api_prefix,/survey-api)}/exam/my-questionnaires</stringProp><stringProp name="HTTPSampler.method">GET</stringProp><boolProp name="HTTPSampler.follow_redirects">false</boolProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp></HTTPSamplerProxy>
+          <hashTree><JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="校验可答问卷" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="filename">${__P(groovy_dir,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/jmeter/groovy)}/student-assert.groovy</stringProp><stringProp name="cacheKey">true</stringProp></JSR223Assertion><hashTree/></hashTree>
+          <IfController guiclass="IfControllerPanel" testclass="IfController" testname="上一步失败则停止学生线程" enabled="true"><stringProp name="IfController.condition">${__groovy(vars.get('JMeterThread.last_sample_ok') == 'false')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp></IfController>
+          <hashTree><TestAction guiclass="TestActionGui" testclass="TestAction" testname="停止当前学生" enabled="true"><intProp name="ActionProcessor.action">0</intProp><intProp name="ActionProcessor.target">0</intProp></TestAction><hashTree/></hashTree>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="POST /exam/questionnaire" enabled="true"><stringProp name="HTTPSampler.path">${__P(api_prefix,/survey-api)}/exam/questionnaire/${questionnaireId}</stringProp><stringProp name="HTTPSampler.method">POST</stringProp><boolProp name="HTTPSampler.follow_redirects">false</boolProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp></HTTPSamplerProxy>
+          <hashTree><JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="校验选卷结果" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="filename">${__P(groovy_dir,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/jmeter/groovy)}/student-assert.groovy</stringProp><stringProp name="cacheKey">true</stringProp></JSR223Assertion><hashTree/></hashTree>
+          <IfController guiclass="IfControllerPanel" testclass="IfController" testname="上一步失败则停止学生线程" enabled="true"><stringProp name="IfController.condition">${__groovy(vars.get('JMeterThread.last_sample_ok') == 'false')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp></IfController>
+          <hashTree><TestAction guiclass="TestActionGui" testclass="TestAction" testname="停止当前学生" enabled="true"><intProp name="ActionProcessor.action">0</intProp><intProp name="ActionProcessor.target">0</intProp></TestAction><hashTree/></hashTree>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="GET /exam/me" enabled="true"><stringProp name="HTTPSampler.path">${__P(api_prefix,/survey-api)}/exam/me</stringProp><stringProp name="HTTPSampler.method">GET</stringProp><boolProp name="HTTPSampler.follow_redirects">false</boolProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp></HTTPSamplerProxy>
+          <hashTree><JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="校验当前学生和选卷" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="filename">${__P(groovy_dir,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/jmeter/groovy)}/student-assert.groovy</stringProp><stringProp name="cacheKey">true</stringProp></JSR223Assertion><hashTree/></hashTree>
+          <IfController guiclass="IfControllerPanel" testclass="IfController" testname="上一步失败则停止学生线程" enabled="true"><stringProp name="IfController.condition">${__groovy(vars.get('JMeterThread.last_sample_ok') == 'false')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp></IfController>
+          <hashTree><TestAction guiclass="TestActionGui" testclass="TestAction" testname="停止当前学生" enabled="true"><intProp name="ActionProcessor.action">0</intProp><intProp name="ActionProcessor.target">0</intProp></TestAction><hashTree/></hashTree>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="GET /question/paper" enabled="true"><stringProp name="HTTPSampler.path">${__P(api_prefix,/survey-api)}/question/paper?questionnaireId=${questionnaireId}</stringProp><stringProp name="HTTPSampler.method">GET</stringProp><boolProp name="HTTPSampler.follow_redirects">false</boolProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp></HTTPSamplerProxy>
+          <hashTree><JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="校验问卷内容" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="filename">${__P(groovy_dir,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/jmeter/groovy)}/student-assert.groovy</stringProp><stringProp name="cacheKey">true</stringProp></JSR223Assertion><hashTree/></hashTree>
+          <IfController guiclass="IfControllerPanel" testclass="IfController" testname="上一步失败则停止学生线程" enabled="true"><stringProp name="IfController.condition">${__groovy(vars.get('JMeterThread.last_sample_ok') == 'false')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp></IfController>
+          <hashTree><TestAction guiclass="TestActionGui" testclass="TestAction" testname="停止当前学生" enabled="true"><intProp name="ActionProcessor.action">0</intProp><intProp name="ActionProcessor.target">0</intProp></TestAction><hashTree/></hashTree>
+          <IfController guiclass="IfControllerPanel" testclass="IfController" testname="显式开启后才交卷" enabled="true"><stringProp name="IfController.condition">${__groovy(vars.get('submit_enabled') == 'true')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp></IfController>
+          <hashTree>
+            <LoopController guiclass="LoopControlPanel" testclass="LoopController" testname="交卷有限重试，复用同一 submissionId" enabled="true"><boolProp name="LoopController.continue_forever">false</boolProp><stringProp name="LoopController.loops">${__P(submit_attempts,1)}</stringProp></LoopController>
+            <hashTree>
+              <IfController guiclass="IfControllerPanel" testclass="IfController" testname="需要交卷或重试" enabled="true"><stringProp name="IfController.condition">${__groovy(vars.get('submit_retry') == 'true')}</stringProp><boolProp name="IfController.evaluateAll">false</boolProp><boolProp name="IfController.useExpression">true</boolProp></IfController>
+              <hashTree>
+                <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="POST /exam/answer/submit" enabled="true">
+                  <stringProp name="HTTPSampler.path">${__P(api_prefix,/survey-api)}/exam/answer/submit</stringProp><stringProp name="HTTPSampler.method">POST</stringProp><boolProp name="HTTPSampler.follow_redirects">false</boolProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp><boolProp name="HTTPSampler.postBodyRaw">true</boolProp>
+                  <elementProp name="HTTPsampler.Arguments" elementType="Arguments"><collectionProp name="Arguments.arguments"><elementProp name="" elementType="HTTPArgument"><boolProp name="HTTPArgument.always_encode">false</boolProp><stringProp name="Argument.value">${studentSubmitBody}</stringProp><stringProp name="Argument.metadata">=</stringProp></elementProp></collectionProp></elementProp>
+                </HTTPSamplerProxy>
+                <hashTree>
+                  <JSR223Timer guiclass="TestBeanGUI" testclass="JSR223Timer" testname="模拟作答时间" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="filename">${__P(groovy_dir,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/jmeter/groovy)}/student-think-timer.groovy</stringProp><stringProp name="cacheKey">true</stringProp></JSR223Timer><hashTree/>
+                  <JSR223Timer guiclass="TestBeanGUI" testclass="JSR223Timer" testname="交卷重试退避" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="parameters">submit</stringProp><stringProp name="filename">${__P(groovy_dir,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/jmeter/groovy)}/student-retry-timer.groovy</stringProp><stringProp name="cacheKey">true</stringProp></JSR223Timer><hashTree/>
+                  <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="校验交卷受理结果" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="filename">${__P(groovy_dir,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/jmeter/groovy)}/student-submit-assert.groovy</stringProp><stringProp name="cacheKey">true</stringProp></JSR223Assertion><hashTree/>
+                </hashTree>
+              </hashTree>
+            </hashTree>
+          </hashTree>
+          <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="POST /exam/logout" enabled="true"><stringProp name="HTTPSampler.path">${__P(api_prefix,/survey-api)}/exam/logout</stringProp><stringProp name="HTTPSampler.method">POST</stringProp><boolProp name="HTTPSampler.follow_redirects">false</boolProp><boolProp name="HTTPSampler.use_keepalive">true</boolProp></HTTPSamplerProxy>
+          <hashTree><JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="校验登出" enabled="true"><stringProp name="scriptLanguage">groovy</stringProp><stringProp name="filename">${__P(groovy_dir,C:/Users/lvxianheng/IdeaProjects/questionnaire-system/loadtest/jmeter/groovy)}/student-assert.groovy</stringProp><stringProp name="cacheKey">true</stringProp></JSR223Assertion><hashTree/></hashTree>
+        </hashTree>
+      </hashTree>
+      <ResultCollector guiclass="StatVisualizer" testclass="ResultCollector" testname="聚合报告" enabled="true"><boolProp name="ResultCollector.error_logging">false</boolProp><stringProp name="filename"></stringProp></ResultCollector>
+      <hashTree/>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>

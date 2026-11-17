@@ -9,7 +9,7 @@
 import { appendFile, chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const TOKEN_HEADER = [
   'username', 'token', 'questionnaireId', 'userId', 'orgId',
@@ -17,13 +17,14 @@ export const TOKEN_HEADER = [
 ]
 export const FAILURE_HEADER = ['username', 'stage', 'reason', 'at']
 const RETRY_DELAYS_MS = [2000, 5000, 10000]
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 const DEFAULTS = {
-  baseUrl: 'http://127.0.0.1:8190/api',
-  accounts: 'loadtest/generated/admin-accounts.csv',
-  output: 'loadtest/generated/admin-tokens.csv',
-  qps: 25,
-  concurrency: 30,
+  baseUrl: 'https://exam.dbzy.net/survey-api',
+  accounts: path.join(PROJECT_ROOT, 'loadtest/generated/admin-accounts.csv'),
+  output: path.join(PROJECT_ROOT, 'loadtest/generated/admin-tokens.csv'),
+  qps: 1,
+  concurrency: 1,
   timeoutMs: 30000,
   resume: false
 }
