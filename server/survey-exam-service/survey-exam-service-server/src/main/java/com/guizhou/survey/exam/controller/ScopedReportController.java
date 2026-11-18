@@ -56,17 +56,8 @@ public class ScopedReportController {
                 "day".equals(bucket) ? "yyyy-MM-dd" : "yyyy-MM-dd HH:00");
         if (start == null && end == null) {
             List<SchoolScopeVO> scopes = auth.scopes().orThrow();
-            List<ScopedSummaryCache.SchoolSnapshot> cached = new ArrayList<>(scopes.size());
-            boolean complete = true;
-            for (SchoolScopeVO scope : scopes) {
-                ScopedSummaryCache.SchoolSnapshot snapshot = summaryCache.get(questionnaireId, scope);
-                if (snapshot == null) {
-                    complete = false;
-                    break;
-                }
-                cached.add(snapshot);
-            }
-            if (complete) {
+            List<ScopedSummaryCache.SchoolSnapshot> cached = summaryCache.getAll(questionnaireId, scopes);
+            if (cached != null) {
                 return Result.ok(fromSnapshots(scopes, cached, bucket));
             }
         }

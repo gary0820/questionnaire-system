@@ -239,38 +239,12 @@ export default {
 
   created () {
     this.loadQuestionnaires()
-    // 开考当天这个页面会常驻在大屏上，靠静默轮询把新提交带出来；
-    // 切到后台标签页时 refreshQuietly 自己会跳过，不空转。
-    this.autoRefreshTimer = window.setInterval(() => this.refreshQuietly(), 60000)
   },
 
   methods: {
     async refresh () {
       if (this.questionnairesLoading || this.loading) return
       await this.loadQuestionnaires()
-    },
-
-    /**
-     * 静默刷新：只换数据，不动 loading / dashboardLoaded。
-     *
-     * 不直接调 load()：它会置 loading 并把整块内容换成「正在统计当前问卷」，
-     * 每 60 秒闪一次没法看。失败也不清屏 —— 用户没主动操作，
-     * 不该因为一次网络抖动把屏上已有的数字全抹掉。
-     */
-    async refreshQuietly () {
-      if (document.hidden || this.loading || !this.dashboardLoaded || !this.questionnaireId) return
-      const questionnaireId = this.questionnaireId
-      const sequence = ++this.dashboardRequestSequence
-      try {
-        const dashboard = await getReportDashboard(questionnaireId, { bucket: this.bucket })
-        if (sequence !== this.dashboardRequestSequence || questionnaireId !== this.questionnaireId) return
-        this.overview = dashboard.overview || { total: 0, submitted: 0, rate: 0, repeat: 0 }
-        this.regions = this.withRowKey(dashboard.regions || [])
-        this.clampRegionPage()
-        this.trend = dashboard.trend || []
-      } catch (e) {
-        // 静默失败，保留屏上数据，等下一轮
-      }
     },
 
     async exportSummary () {
@@ -376,10 +350,6 @@ export default {
   },
 
   beforeDestroy () {
-    if (this.autoRefreshTimer) {
-      window.clearInterval(this.autoRefreshTimer)
-      this.autoRefreshTimer = null
-    }
     this.questionnaireRequestSequence += 1
     this.dashboardRequestSequence += 1
   }

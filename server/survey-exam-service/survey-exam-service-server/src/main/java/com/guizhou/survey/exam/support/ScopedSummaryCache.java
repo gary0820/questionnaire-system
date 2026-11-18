@@ -72,6 +72,57 @@ public class ScopedSummaryCache {
         private Map<String, Integer> dayTrend;
     }
 
+    /**
+     * 首页一次读取全部授权学校快照：版本校验后只发一次 HMGET，避免逐校 Redis 往返。
+     *
+     * <p>版本有效但某个学校字段缺失，代表该校当前应填人数为 0；返回空快照，
+     * 调用方无需再回源执行名单聚合。
+     *
+     * @return null 表示快照尚未构建或 Redis 不可用，调用方可以走原有回源路径
+     */
+    public List<SchoolSnapshot> getAll(Integer questionnaireId, List<SchoolScopeVO> scopes) {
+        if (questionnaireId == null || scopes == null || scopes.isEmpty()) {
+            return List.of();
+        }
+        String expectedVersion = currentVersion(questionnaireId);
+        List<SchoolSnapshot> hit = readAll(questionnaireId, expectedVersion, scopes);
+        if (hit != null) {
+            return hit;
+        }
+
+        String lockKey = keyPrefix(questionnaireId) + "build-lock";
+        String taskId = UUID.randomUUID().toString().replace("-", "");
+        Boolean acquired;
+        try {
+            acquired = redis.opsForValue().setIfAbsent(lockKey, taskId, BUILD_LOCK_TTL);
+        } catch (Exception e) {
+            log.warn("[学校汇总快照] 获取批量构建锁失败 questionnaireId={}", questionnaireId, e);
+            return null;
+        }
+        if (!Boolean.TRUE.equals(acquired)) {
+            return waitForAllBuild(questionnaireId, scopes);
+        }
+
+        try {
+            String latestVersion = currentVersion(questionnaireId);
+            if (!latestVersion.equals(expectedVersion)) {
+                hit = readAll(questionnaireId, latestVersion, scopes);
+                if (hit != null) {
+                    return hit;
+                }
+                expectedVersion = latestVersion;
+            }
+            if (build(questionnaireId, expectedVersion)) {
+                return readAll(questionnaireId, expectedVersion, scopes);
+            }
+        } catch (Exception e) {
+            log.warn("[学校汇总快照] 批量构建失败 questionnaireId={}", questionnaireId, e);
+        } finally {
+            releaseLock(lockKey, taskId);
+        }
+        return readAll(questionnaireId, currentVersion(questionnaireId), scopes);
+    }
+
     /** 仅供首页默认查询（无时间筛选）使用；有筛选时调用方走原实时聚合。 */
     public SchoolSnapshot get(Integer questionnaireId, SchoolScopeVO scope) {
         if (questionnaireId == null || scope == null) {
@@ -146,6 +197,54 @@ public class ScopedSummaryCache {
                 return null;
             }
             SchoolSnapshot hit = read(questionnaireId, currentVersion(questionnaireId), scope);
+            if (hit != null) {
+                return hit;
+            }
+        }
+        return null;
+    }
+
+    private List<SchoolSnapshot> readAll(Integer questionnaireId, String version,
+                                         List<SchoolScopeVO> scopes) {
+        try {
+            String currentKey = currentKey(questionnaireId);
+            Object currentVersion = redis.opsForHash().get(currentKey, VERSION_FIELD);
+            if (!version.equals(String.valueOf(currentVersion))) {
+                return null;
+            }
+            List<Object> fields = scopes.stream().map(scope -> (Object) identity(scope)).toList();
+            List<Object> values = redis.opsForHash().multiGet(currentKey, fields);
+            if (values == null || values.size() != scopes.size()) {
+                return null;
+            }
+            List<SchoolSnapshot> snapshots = new ArrayList<>(scopes.size());
+            for (int index = 0; index < scopes.size(); index++) {
+                SchoolScopeVO scope = scopes.get(index);
+                Object json = values.get(index);
+                snapshots.add(json == null
+                        ? new SchoolSnapshot(scope.getCity(), scope.getCounty(), scope.getSchool(),
+                                0, 0, 0, null, null, Map.of(), Map.of())
+                        : objectMapper.readValue(String.valueOf(json), SchoolSnapshot.class));
+            }
+            return snapshots;
+        } catch (Exception e) {
+            log.warn("[学校汇总快照] 批量读取失败 questionnaireId={}", questionnaireId, e);
+            return null;
+        }
+    }
+
+    private List<SchoolSnapshot> waitForAllBuild(Integer questionnaireId,
+                                                 List<SchoolScopeVO> scopes) {
+        long deadline = System.currentTimeMillis() + WAIT_MILLIS;
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(POLL_MILLIS + ThreadLocalRandom.current().nextLong(100L));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            }
+            List<SchoolSnapshot> hit = readAll(
+                    questionnaireId, currentVersion(questionnaireId), scopes);
             if (hit != null) {
                 return hit;
             }

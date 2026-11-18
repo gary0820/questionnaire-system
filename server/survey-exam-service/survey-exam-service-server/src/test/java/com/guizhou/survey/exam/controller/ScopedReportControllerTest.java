@@ -45,7 +45,7 @@ class ScopedReportControllerTest {
         SchoolScopeVO school = new SchoolScopeVO(
                 100L, "六盘水市", "钟山区", "第80中学", 2L);
         when(auth.scopes()).thenReturn(Result.ok(List.of(school)));
-        when(summaryCache.get(9, school)).thenReturn(null);
+        when(summaryCache.getAll(9, List.of(school))).thenReturn(null);
         when(auth.schools(9)).thenReturn(Result.ok(List.of(school)));
         when(mapper.selectScopedUserStats(9, List.of(school))).thenReturn(List.of(
                 stat(school, 1, "2026-11-12T10:10:00", "2026-11-12T10:40:00"),
@@ -83,7 +83,7 @@ class ScopedReportControllerTest {
                 LocalDateTime.parse("2026-11-12T11:20:00"),
                 java.util.Map.of("2026-11-12 11:00", 7), java.util.Map.of("2026-11-12", 7));
         when(auth.scopes()).thenReturn(Result.ok(List.of(school)));
-        when(summaryCache.get(9, school)).thenReturn(snapshot);
+        when(summaryCache.getAll(9, List.of(school))).thenReturn(List.of(snapshot));
         UserContext.set(LoginUser.builder()
                 .role(Roles.ADMIN)
                 .permissions(List.of(PermissionCodes.REPORT_VIEW))
@@ -111,7 +111,7 @@ class ScopedReportControllerTest {
         SchoolScopeVO noRoster = new SchoolScopeVO(3L, "甲市", "甲县", "未配置学校", 0L, SchoolScopeVO.NO_ROSTER);
         List<SchoolScopeVO> schools = List.of(target, notTarget, noRoster);
         when(auth.scopes()).thenReturn(Result.ok(schools));
-        when(summaryCache.get(9, target)).thenReturn(null);
+        when(summaryCache.getAll(9, schools)).thenReturn(null);
         when(auth.schools(9)).thenReturn(Result.ok(schools));
         when(mapper.selectScopedUserStats(9, schools)).thenReturn(List.of());
         UserContext.set(LoginUser.builder()

@@ -56,3 +56,10 @@ test('辖区明细不展示无应填学校核对开关', () => {
   assert.doesNotMatch(home, /includeEmptyExpected/)
   assert.match(home, /empty-text="该问卷还没有应填学校"/)
 })
+
+test('首页不再定时自动刷新，只保留手动刷新', () => {
+  const home = source('views/home/OverviewPanel.vue')
+
+  assert.doesNotMatch(home, /setInterval|autoRefreshTimer|refreshQuietly/)
+  assert.match(home, /@click="refresh"/)
+})
