@@ -22,6 +22,8 @@
         <section-card :title="currentRole.name || '—'">
           <template #extra>
             <el-button v-permission="'survey:role:edit'" type="text" size="mini" @click="openEdit">编辑角色</el-button>
+            <el-button v-permission="'survey:role:remove'" type="text" size="mini"
+              class="role-manage__delete" @click="removeRole">删除角色</el-button>
           </template>
 
           <!-- 角色自身字段 -->
@@ -128,6 +130,7 @@ import {
   listRoles,
   createRole,
   updateRole,
+  deleteRole,
   getRoleQuestionnaires,
   saveRoleQuestionnaires,
   listRoleUserCounts
@@ -308,6 +311,26 @@ export default {
       this.formOpen = true
     },
 
+    async removeRole () {
+      if (!this.currentRole.id) return
+      const userCount = this.userCountOf(this.currentRole.id)
+      if (userCount > 0) {
+        this.$message.warning(`该角色下还有 ${userCount} 名答卷者，请先调整或删除名单`)
+        return
+      }
+      try {
+        await this.$confirm(
+          `删除角色“${this.currentRole.name}”后，其问卷分配也会一并删除，且不可恢复。确认继续？`,
+          '删除角色', { type: 'warning', confirmButtonText: '删除' })
+      } catch (e) {
+        return
+      }
+      await deleteRole(this.currentRole.id)
+      this.currentId = null
+      await Promise.all([this.loadRoles(), this.loadUserCounts()])
+      this.$message.success('角色已删除')
+    },
+
     async save () {
       this.saving = true
       try {
@@ -346,6 +369,10 @@ export default {
 </script>
 
 <style scoped>
+.role-manage__delete {
+  color: #f56c6c;
+}
+
 .role-manage__body {
   display: flex;
   gap: 16px;

@@ -53,4 +53,14 @@ public interface ExamRoleService {
      * @param dto 角色信息；sortNo / status 传 null 表示不改
      */
     void update(Integer id, ExamRoleSaveDTO dto);
+
+    /**
+     * 删除没有名单在用的角色，并一并删除它的问卷分配。
+     *
+     * <p>角色下只要还有答卷者就拒绝删除，避免 {@code exam_user.role_id} 指向不存在的角色；
+     * 删除不可恢复。
+     *
+     * @param id 角色 id
+     */
+    void delete(Integer id);
 }

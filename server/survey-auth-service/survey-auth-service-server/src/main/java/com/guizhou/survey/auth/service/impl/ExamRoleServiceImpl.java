@@ -4,7 +4,11 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.guizhou.survey.auth.api.dto.ExamRoleSaveDTO;
 import com.guizhou.survey.auth.api.vo.ExamRoleVO;
 import com.guizhou.survey.auth.entity.ExamRole;
+import com.guizhou.survey.auth.entity.ExamRoleQuestionnaire;
+import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
+import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
+import com.guizhou.survey.auth.mapper.ExamUserMapper;
 import com.guizhou.survey.auth.support.AdminOnly;
 import com.guizhou.survey.common.auth.PermissionChecker;
 import com.guizhou.survey.common.auth.PermissionCodes;
@@ -29,6 +33,8 @@ import java.util.List;
 public class ExamRoleServiceImpl implements ExamRoleService {
 
     private final ExamRoleMapper examRoleMapper;
+    private final ExamRoleQuestionnaireMapper examRoleQuestionnaireMapper;
+    private final ExamUserMapper examUserMapper;
     private final LoginSnapshotCache loginSnapshotCache;
     private final ExamQuestionnaireSelectionCache questionnaireSelectionCache;
 
@@ -117,5 +123,26 @@ public class ExamRoleServiceImpl implements ExamRoleService {
         } else {
             loginSnapshotCache.clear();
         }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(Integer id) {
+        PermissionChecker.require(PermissionCodes.ANSWER_ROLE_REMOVE);
+        ExamRole exist = examRoleMapper.selectForUpdate(id);
+        if (exist == null) {
+            throw new BizException(ResultCode.BIZ_ERROR, "角色不存在，请刷新页面重试");
+        }
+        Long userCount = examUserMapper.selectCount(new LambdaQueryWrapper<ExamUser>()
+                .eq(ExamUser::getRoleId, id));
+        if (userCount != null && userCount > 0) {
+            throw new BizException(ResultCode.BIZ_ERROR,
+                    "该角色下还有 " + userCount + " 名答卷者，请先调整或删除名单后再删除角色");
+        }
+
+        examRoleQuestionnaireMapper.delete(new LambdaQueryWrapper<ExamRoleQuestionnaire>()
+                .eq(ExamRoleQuestionnaire::getRoleId, id));
+        examRoleMapper.deleteById(id);
+        questionnaireSelectionCache.evictAfterCommit(id);
     }
 }

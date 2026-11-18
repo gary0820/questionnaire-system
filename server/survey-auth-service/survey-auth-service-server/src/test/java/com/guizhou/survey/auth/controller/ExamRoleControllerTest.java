@@ -90,6 +90,18 @@ class ExamRoleControllerTest {
         verify(users, never()).countByRole();
     }
 
+    @Test
+    void roleRemovePermissionCanDeleteRole() {
+        ExamRoleService roles = mock(ExamRoleService.class);
+        ExamUserService users = mock(ExamUserService.class);
+        ExamRoleController controller = new ExamRoleController(roles, users);
+        UserContext.set(adminWith(PermissionCodes.ANSWER_ROLE_REMOVE));
+
+        controller.delete(1);
+
+        verify(roles).delete(1);
+    }
+
     private LoginUser adminWith(String permission) {
         return LoginUser.builder()
                 .userId(1L)

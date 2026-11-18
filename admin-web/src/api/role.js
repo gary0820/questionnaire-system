@@ -46,6 +46,11 @@ export function updateRole (id, data) {
   return request.put(`/role/${id}`, data)
 }
 
+/** 删除角色及其问卷分配；角色下仍有名单时后端拒绝。 */
+export function deleteRole (id) {
+  return request.delete(`/role/${id}`)
+}
+
 /**
  * 某个角色当前挂的问卷 id 列表。
  *

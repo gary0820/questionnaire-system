@@ -22,6 +22,7 @@ public final class PermissionCodes {
     public static final String ANSWER_ROLE_VIEW = "survey:role:view";
     public static final String ANSWER_ROLE_ADD = "survey:role:add";
     public static final String ANSWER_ROLE_EDIT = "survey:role:edit";
+    public static final String ANSWER_ROLE_REMOVE = "survey:role:remove";
     public static final String ANSWER_ROLE_ASSIGN = "survey:role:assign";
     public static final String ROSTER_VIEW = "survey:roster:view";
     public static final String ROSTER_ADD = "survey:roster:add";

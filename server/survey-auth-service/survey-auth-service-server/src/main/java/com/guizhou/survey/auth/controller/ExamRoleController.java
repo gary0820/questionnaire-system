@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -113,6 +114,20 @@ public class ExamRoleController {
     public Result<Void> update(@PathVariable("id") Integer id,
                                @Valid @RequestBody ExamRoleSaveDTO dto) {
         examRoleService.update(id, dto);
+        return Result.ok();
+    }
+
+    /**
+     * 删除角色及其问卷分配。
+     *
+     * <p>角色下仍有答卷者时拒绝删除；没有名单时一并清理 {@code exam_role_questionnaire}。
+     */
+    @Operation(summary = "删除角色",
+            description = "角色下没有答卷者时删除角色及其问卷分配；仍有名单时返回业务错误")
+    @DeleteMapping("/api/role/{id}")
+    @RequirePermission(PermissionCodes.ANSWER_ROLE_REMOVE)
+    public Result<Void> delete(@PathVariable("id") Integer id) {
+        examRoleService.delete(id);
         return Result.ok();
     }
 

@@ -45,7 +45,7 @@ test('每个页面按钮都有菜单树记录', () => {
       'survey:questionnaire:remove', 'survey:questionnaire:publish', 'survey:questionnaire:sync'],
     3: ['survey:question:add', 'survey:question:edit', 'survey:question:remove'],
     4: ['survey:rule:add', 'survey:rule:edit', 'survey:rule:remove'],
-    5: ['survey:role:add', 'survey:role:edit', 'survey:role:assign'],
+    5: ['survey:role:add', 'survey:role:edit', 'survey:role:assign', 'survey:role:remove'],
     6: ['survey:roster:add', 'survey:roster:import', 'survey:roster:edit',
       'survey:roster:reset', 'survey:roster:status', 'survey:roster:sync'],
     7: ['survey:answer:export', 'survey:answer:detail', 'survey:answer:unsubmitted',

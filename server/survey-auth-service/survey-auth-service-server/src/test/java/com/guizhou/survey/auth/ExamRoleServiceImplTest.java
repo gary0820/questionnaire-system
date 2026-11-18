@@ -5,6 +5,8 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.guizhou.survey.auth.api.dto.ExamRoleSaveDTO;
 import com.guizhou.survey.auth.entity.ExamRole;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
+import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
+import com.guizhou.survey.auth.mapper.ExamUserMapper;
 import com.guizhou.survey.auth.support.LoginSnapshotCache;
 import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
 import com.guizhou.survey.auth.service.impl.ExamRoleServiceImpl;
@@ -43,6 +45,10 @@ class ExamRoleServiceImplTest {
 
     @Mock
     private ExamRoleMapper examRoleMapper;
+    @Mock
+    private ExamRoleQuestionnaireMapper examRoleQuestionnaireMapper;
+    @Mock
+    private ExamUserMapper examUserMapper;
     @Mock
     private LoginSnapshotCache loginSnapshotCache;
     @Mock
@@ -157,6 +163,36 @@ class ExamRoleServiceImplTest {
 
         assertTrue(ex.getMessage().contains("未授权"));
         verify(examRoleMapper, never()).insert(any(ExamRole.class));
+    }
+
+    @Test
+    void delete_rejectsRoleThatStillHasUsers() {
+        ExamRole role = new ExamRole();
+        role.setId(1);
+        role.setName("小学教师");
+        when(examRoleMapper.selectForUpdate(1)).thenReturn(role);
+        when(examUserMapper.selectCount(any())).thenReturn(2L);
+
+        BizException ex = assertThrows(BizException.class, () -> service.delete(1));
+
+        assertTrue(ex.getMessage().contains("还有 2 名答卷者"));
+        verify(examRoleQuestionnaireMapper, never()).delete(any());
+        verify(examRoleMapper, never()).deleteById(1);
+    }
+
+    @Test
+    void delete_removesRoleQuestionnaireAssignmentsAndRole() {
+        ExamRole role = new ExamRole();
+        role.setId(1);
+        role.setName("小学教师");
+        when(examRoleMapper.selectForUpdate(1)).thenReturn(role);
+        when(examUserMapper.selectCount(any())).thenReturn(0L);
+
+        service.delete(1);
+
+        verify(examRoleQuestionnaireMapper).delete(any());
+        verify(examRoleMapper).deleteById(1);
+        verify(questionnaireSelectionCache).evictAfterCommit(1);
     }
 
     @Test

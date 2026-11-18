@@ -240,6 +240,7 @@ VALUES
   (501, 5, '新增角色', 'F', NULL, NULL, 'survey:role:add', NULL, 10, 1, 1),
   (502, 5, '编辑角色', 'F', NULL, NULL, 'survey:role:edit', NULL, 20, 1, 1),
   (503, 5, '分配问卷', 'F', NULL, NULL, 'survey:role:assign', NULL, 30, 1, 1),
+  (504, 5, '删除角色', 'F', NULL, NULL, 'survey:role:remove', NULL, 40, 1, 1),
   (6, 30000, '名单管理', 'C', 'roster', 'RosterManage', 'survey:roster:view', 'el-icon-notebook-2', 20, 1, 1),
   (601, 6, '新增名单', 'F', NULL, NULL, 'survey:roster:add', NULL, 10, 1, 1),
   (602, 6, '导入名单', 'F', NULL, NULL, 'survey:roster:import', NULL, 20, 1, 1),
