@@ -44,6 +44,9 @@ public class RegionStatVO {
     @Schema(description = "应签人数（分母），没有应签人时为 0", example = "51000")
     private Integer total;
 
+    @Schema(description = "学校目标状态：TARGET / NOT_TARGET / NO_ROSTER；地区汇总行为空")
+    private String targetState;
+
     @Schema(description = "下属区县；空列表表示该市州没有区县明细")
     private List<RegionStatVO> children;
 
@@ -63,6 +66,11 @@ public class RegionStatVO {
     /** 学校展示完整归属，不把不同地区的同名学校渲染成无法区分的行。 */
     public static RegionStatVO forSchool(Long orgId, String city, String county, String school,
                                          Integer submitted, Integer total) {
+        return forSchool(orgId, city, county, school, submitted, total, null);
+    }
+
+    public static RegionStatVO forSchool(Long orgId, String city, String county, String school,
+                                         Integer submitted, Integer total, String targetState) {
         String label = java.util.stream.Stream.of(city, county, school)
                 .filter(value -> value != null && !value.isBlank())
                 .collect(java.util.stream.Collectors.joining(" / "));
@@ -71,6 +79,7 @@ public class RegionStatVO {
         row.setCity(city);
         row.setCounty(county);
         row.setSchool(school);
+        row.setTargetState(targetState);
         return row;
     }
 }

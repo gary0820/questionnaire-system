@@ -23,7 +23,7 @@ public class SysOrgController {
     @GetMapping("/api/org/tree")
     public Result<List<SysOrgVO>> tree() {
         PermissionChecker.requireAny(PermissionCodes.ORG_VIEW, PermissionCodes.ROLE_VIEW,
-                PermissionCodes.USER_VIEW, PermissionCodes.REPORT_VIEW);
+                PermissionCodes.USER_VIEW, PermissionCodes.REPORT_VIEW, PermissionCodes.ANSWER_VIEW);
         return Result.ok(scope.tree());
     }
 

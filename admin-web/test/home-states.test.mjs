@@ -47,3 +47,12 @@ test('首页明确按当前有效名单去重，并把趋势标为人数趋势',
   assert.match(home, /提交人数趋势/)
   assert.match(home, /每人取最新一次提交时间/)
 })
+
+test('辖区明细不展示无应填学校核对开关', () => {
+  const home = source('views/home/OverviewPanel.vue')
+
+  assert.doesNotMatch(home, /显示无应填学校/)
+  assert.doesNotMatch(home, /showEmptyExpected/)
+  assert.doesNotMatch(home, /includeEmptyExpected/)
+  assert.match(home, /empty-text="该问卷还没有应填学校"/)
+})

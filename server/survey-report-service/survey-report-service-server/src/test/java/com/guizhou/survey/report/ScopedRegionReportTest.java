@@ -77,6 +77,68 @@ class ScopedRegionReportTest {
     }
 
     @Test
+    void dashboardUsesSchoolRowsWhenScopeHasOnlyOneCounty() {
+        ScopedSummaryVO summary = new ScopedSummaryVO();
+        summary.setTotal(50L);
+        summary.setSubmitted(22L);
+        summary.setRepeat(3L);
+        summary.setSchools(List.of(
+                new ScopedSummaryVO.SchoolProgress(11L, "甲市", "甲县", "学校A", 20L, 10L),
+                new ScopedSummaryVO.SchoolProgress(12L, "甲市", "甲县", "学校B", 30L, 12L)));
+        summary.setTrend(List.of());
+        when(scoped.summary(1, null, null, "hour")).thenReturn(Result.ok(summary));
+
+        var rows = service.dashboard(1, null, null, "hour").getRegions();
+
+        assertEquals(2, rows.size());
+        assertEquals("甲市 / 甲县 / 学校A", rows.get(0).getArea());
+        assertEquals("甲市 / 甲县 / 学校B", rows.get(1).getArea());
+        assertEquals(50, rows.stream().mapToInt(RegionStatVO::getTotal).sum());
+    }
+
+    @Test
+    void zeroExpectedSchoolsAreHiddenByDefaultAndReturnedWithStateOnDemand() {
+        ScopedSummaryVO summary = new ScopedSummaryVO();
+        summary.setTotal(30L);
+        summary.setSubmitted(10L);
+        summary.setRepeat(0L);
+        summary.setSchools(List.of(
+                new ScopedSummaryVO.SchoolProgress(1L, "甲市", "甲县", "目标中学", 30L, 10L, "TARGET"),
+                new ScopedSummaryVO.SchoolProgress(2L, "甲市", "甲县", "非目标小学", 0L, 0L, "NOT_TARGET"),
+                new ScopedSummaryVO.SchoolProgress(3L, "甲市", "甲县", "未配名单学校", 0L, 0L, "NO_ROSTER")));
+        summary.setTrend(List.of());
+        when(scoped.summary(1, null, null, "hour")).thenReturn(Result.ok(summary));
+
+        assertEquals(1, service.region(1, false).size());
+        var allRows = service.region(1, true);
+        assertEquals(3, allRows.size());
+        assertEquals("NOT_TARGET", allRows.get(1).getTargetState());
+        assertEquals("NO_ROSTER", allRows.get(2).getTargetState());
+        assertEquals(1, service.dashboard(1, null, null, "hour", false).getRegions().size());
+        assertEquals(3, service.dashboard(1, null, null, "hour", true).getRegions().size());
+    }
+
+    @Test
+    void exportCanExplicitlyIncludeZeroExpectedSchools() {
+        ScopedSummaryVO summary = new ScopedSummaryVO();
+        summary.setTotal(0L);
+        summary.setSubmitted(0L);
+        summary.setRepeat(0L);
+        summary.setSchools(List.of(
+                new ScopedSummaryVO.SchoolProgress(2L, "甲市", "甲县", "非目标小学", 0L, 0L, "NOT_TARGET")));
+        summary.setTrend(List.of());
+        when(scoped.summary(1, null, null, "hour")).thenReturn(Result.ok(summary));
+
+        String defaultCsv = new String(new ReportExportController(service).export(1, false).getBody(),
+                StandardCharsets.UTF_8);
+        String allCsv = new String(new ReportExportController(service).export(1, true).getBody(),
+                StandardCharsets.UTF_8);
+
+        assertFalse(defaultCsv.contains("非目标小学"));
+        assertTrue(allCsv.contains("非目标小学"));
+    }
+
+    @Test
     void orgIdIsSerializedAsStringWithoutJavascriptPrecisionLoss() throws Exception {
         sameNameSchools();
         var json = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(service.region(1)));
@@ -93,6 +155,8 @@ class ScopedRegionReportTest {
         assertEquals(50, dashboard.getOverview().getTotal());
         assertEquals(22, dashboard.getOverview().getSubmitted());
         assertEquals(2, dashboard.getRegions().size());
+        assertEquals("甲县", dashboard.getRegions().get(0).getArea());
+        assertEquals("乙县", dashboard.getRegions().get(1).getArea());
         assertEquals(dashboard.getOverview().getTotal(),
                 dashboard.getRegions().stream().mapToInt(RegionStatVO::getTotal).sum());
         assertEquals(dashboard.getOverview().getSubmitted(),
@@ -151,7 +215,7 @@ class ScopedRegionReportTest {
     @Test
     void csvContainsFullInstitutionIdentityAndExistingCounts() {
         sameNameSchools();
-        var response = new ReportExportController(service).export(1);
+        var response = new ReportExportController(service).export(1, false);
         String csv = new String(response.getBody(), StandardCharsets.UTF_8);
         assertTrue(csv.startsWith("\uFEFF机构ID,市州,区县,学校,机构,应填人数,已提交人数,完成率\r\n"));
         assertTrue(csv.contains("\"9007199254740993\",\"甲市\",\"甲县\",\"中心小学\""));
@@ -176,7 +240,7 @@ class ScopedRegionReportTest {
         assertEquals(12, overview.getSubmitted());
         assertEquals(0, new BigDecimal("100.0").compareTo(overview.getRate()));
 
-        String csv = new String(new ReportExportController(service).export(1).getBody(),
+        String csv = new String(new ReportExportController(service).export(1, false).getBody(),
                 StandardCharsets.UTF_8);
         assertTrue(csv.contains(",10,12,100.0%"));
     }
@@ -195,8 +259,8 @@ class ScopedRegionReportTest {
     void exportEscapesEachIdentityField() {
         var row = RegionStatVO.forSchool(1L, "=甲市", "乙,县", "学校\"A", 0, 2);
         var reports = mock(com.guizhou.survey.report.service.ReportStatService.class);
-        when(reports.region(1)).thenReturn(List.of(row));
-        String csv = new String(new ReportExportController(reports).export(1).getBody(), StandardCharsets.UTF_8);
+        when(reports.region(1, false)).thenReturn(List.of(row));
+        String csv = new String(new ReportExportController(reports).export(1, false).getBody(), StandardCharsets.UTF_8);
         assertTrue(csv.contains("\"'=甲市\""));
         assertTrue(csv.contains("\"乙,县\""));
         assertTrue(csv.contains("\"学校\"\"A\""));
@@ -206,7 +270,7 @@ class ScopedRegionReportTest {
     void newIdentityFieldsDoNotBypassReportPermission() {
         UserContext.set(LoginUser.builder().role(Roles.EXAMINEE).build());
         assertThrows(BizException.class, () -> service.region(1));
-        assertThrows(BizException.class, () -> new ReportExportController(service).export(1));
+        assertThrows(BizException.class, () -> new ReportExportController(service).export(1, false));
         verifyNoInteractions(scoped);
     }
 }

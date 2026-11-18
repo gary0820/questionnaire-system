@@ -57,15 +57,21 @@ public class ReportStatController {
             @RequestParam("questionnaireId") @Positive Integer questionnaireId,
             @RequestParam(value = "from", required = false) String from,
             @RequestParam(value = "to", required = false) String to,
-            @RequestParam(value = "bucket", required = false) String bucket) {
-        return Result.ok(reportStatService.dashboard(questionnaireId, from, to, bucket));
+            @RequestParam(value = "bucket", required = false) String bucket,
+            @RequestParam(value = "includeEmptyExpected", defaultValue = "false")
+            boolean includeEmptyExpected) {
+        return Result.ok(reportStatService.dashboard(
+                questionnaireId, from, to, bucket, includeEmptyExpected));
     }
 
     @GetMapping("/api/report/region")
     @Operation(summary = "各市州提交进度",
             description = "分子来自 exam，分母来自 auth 的按市州应签人数；没交的市州补 0 出现")
-    public Result<List<RegionStatVO>> region(@RequestParam("questionnaireId") @Positive Integer questionnaireId) {
-        return Result.ok(reportStatService.region(questionnaireId));
+    public Result<List<RegionStatVO>> region(
+            @RequestParam("questionnaireId") @Positive Integer questionnaireId,
+            @RequestParam(value = "includeEmptyExpected", defaultValue = "false")
+            boolean includeEmptyExpected) {
+        return Result.ok(reportStatService.region(questionnaireId, includeEmptyExpected));
     }
 
     @GetMapping("/api/report/trend")

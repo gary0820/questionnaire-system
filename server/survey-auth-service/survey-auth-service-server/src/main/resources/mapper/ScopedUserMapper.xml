@@ -42,12 +42,13 @@
       u.city AS city,
       u.county AS county,
       u.school_name AS school,
-      COUNT(*) AS count
-    FROM survey_auth.exam_role_questionnaire AS m
-    JOIN survey_auth.exam_user AS u FORCE INDEX(idx_user_role_status_org_id)
-      ON u.role_id = m.role_id
-     AND u.status = 1
-    WHERE m.questionnaire_id = #{questionnaireId}
+      SUM(CASE WHEN m.role_id IS NOT NULL THEN 1 ELSE 0 END) AS count,
+      COUNT(*) AS active_count
+    FROM survey_auth.exam_user AS u FORCE INDEX(idx_user_city_county_school)
+    LEFT JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
+    WHERE u.status = 1
       AND (
       <foreach collection="scopes" item="scope" separator=" OR ">
         (u.city = #{scope.city}

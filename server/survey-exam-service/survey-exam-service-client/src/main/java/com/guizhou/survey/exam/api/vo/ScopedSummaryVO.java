@@ -19,7 +19,6 @@ public class ScopedSummaryVO {
 
     @Data
     @NoArgsConstructor
-    @AllArgsConstructor
     public static class SchoolProgress {
         private Long orgId;
         private String city;
@@ -27,5 +26,23 @@ public class ScopedSummaryVO {
         private String school;
         private Long total;
         private Long submitted;
+        /** TARGET / NOT_TARGET / NO_ROSTER，地区汇总行为空。 */
+        private String targetState;
+
+        public SchoolProgress(Long orgId, String city, String county, String school,
+                              Long total, Long submitted) {
+            this(orgId, city, county, school, total, submitted, null);
+        }
+
+        public SchoolProgress(Long orgId, String city, String county, String school,
+                              Long total, Long submitted, String targetState) {
+            this.orgId = orgId;
+            this.city = city;
+            this.county = county;
+            this.school = school;
+            this.total = total;
+            this.submitted = submitted;
+            this.targetState = targetState;
+        }
     }
 }

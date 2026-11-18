@@ -26,6 +26,7 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -88,15 +89,16 @@ public class ReportStatServiceImpl implements ReportStatService {
     }
 
     @Override
-    public List<RegionStatVO> region(Integer questionnaireId) {
+    public List<RegionStatVO> region(Integer questionnaireId, boolean includeEmptyExpected) {
         AdminPermissions.require(AdminPermissions.REPORT_VIEW);
         if (isScoped()) {
             return scopedRegions(
-                    scopedReportClient.summary(questionnaireId, null, null, "hour").orThrow());
+                    scopedReportClient.summary(questionnaireId, null, null, "hour").orThrow(),
+                    includeEmptyExpected);
         }
         List<CityCountyCountVO> countyExpected = authUserClient.countByCounty(questionnaireId).orThrow();
         List<CityCountySubmittedDTO> countySubmitted = answerDataProvider.countByCounty(questionnaireId);
-        return buildRegions(countyExpected, countySubmitted);
+        return filterEmptyExpected(buildRegions(countyExpected, countySubmitted), includeEmptyExpected);
     }
 
     @Override
@@ -113,14 +115,15 @@ public class ReportStatServiceImpl implements ReportStatService {
     }
 
     @Override
-    public DashboardVO dashboard(Integer questionnaireId, String from, String to, String bucket) {
+    public DashboardVO dashboard(Integer questionnaireId, String from, String to, String bucket,
+                                 boolean includeEmptyExpected) {
         AdminPermissions.require(AdminPermissions.REPORT_VIEW);
         String unit = (bucket == null || bucket.isBlank()) ? "hour" : bucket;
         if (isScoped()) {
             var scoped = scopedReportClient.summary(questionnaireId, from, to, unit).orThrow();
             return new DashboardVO(
                     scopedOverview(scoped),
-                    scopedRegions(scoped),
+                    aggregateScopedRegions(scoped, includeEmptyExpected),
                     scopedTrend(scoped));
         }
         LoginUser actor = UserContext.require();
@@ -143,7 +146,7 @@ public class ReportStatServiceImpl implements ReportStatService {
         List<CityCountySubmittedDTO> submitted = await(submittedFuture);
         return new DashboardVO(
                 unscopedOverview(participants, expected),
-                buildRegions(expected, submitted),
+                filterEmptyExpected(buildRegions(expected, submitted), includeEmptyExpected),
                 await(trendFuture));
     }
 
@@ -236,12 +239,70 @@ public class ReportStatServiceImpl implements ReportStatService {
         return result;
     }
 
-    private List<RegionStatVO> scopedRegions(ScopedSummaryVO scoped) {
+    private List<RegionStatVO> scopedRegions(ScopedSummaryVO scoped, boolean includeEmptyExpected) {
         return scoped.getSchools().stream()
+                .filter(row -> includeEmptyExpected || (row.getTotal() != null && row.getTotal() > 0))
                 .map(row -> RegionStatVO.forSchool(row.getOrgId(), row.getCity(), row.getCounty(),
                         row.getSchool(), Math.toIntExact(row.getSubmitted()),
-                        Math.toIntExact(row.getTotal())))
+                        Math.toIntExact(row.getTotal()), row.getTargetState()))
                 .toList();
+    }
+
+    /**
+     * 首页只返回当前管理员层级的一行汇总：
+     * 跨多个市州时按市州、单市多区县时按区县、单区县时按学校。
+     * 学校级完整明细仍由 region() 提供给导出，不进入首页大响应。
+     */
+    private List<RegionStatVO> aggregateScopedRegions(ScopedSummaryVO scoped,
+                                                      boolean includeEmptyExpected) {
+        List<ScopedSummaryVO.SchoolProgress> schools = scoped.getSchools().stream()
+                .filter(row -> includeEmptyExpected || (row.getTotal() != null && row.getTotal() > 0))
+                .toList();
+        Set<String> cities = new HashSet<>();
+        Set<String> counties = new HashSet<>();
+        for (ScopedSummaryVO.SchoolProgress row : schools) {
+            cities.add(areaName(row.getCity(), UNKNOWN_AREA));
+            counties.add(areaName(row.getCity(), UNKNOWN_AREA) + '\u0000'
+                    + areaName(row.getCounty(), UNKNOWN_COUNTY));
+        }
+
+        Map<String, RegionStatVO> grouped = new LinkedHashMap<>();
+        for (ScopedSummaryVO.SchoolProgress row : schools) {
+            RegionStatVO target;
+            if (cities.size() > 1) {
+                String label = areaName(row.getCity(), UNKNOWN_AREA);
+                target = grouped.computeIfAbsent("city:" + label, key -> {
+                    RegionStatVO item = new RegionStatVO(label, 0, 0);
+                    item.setCity(row.getCity());
+                    return item;
+                });
+            } else if (counties.size() > 1) {
+                String label = areaName(row.getCounty(), UNKNOWN_COUNTY);
+                String key = "county:" + areaName(row.getCity(), UNKNOWN_AREA) + '\u0000' + label;
+                target = grouped.computeIfAbsent(key, ignored -> {
+                    RegionStatVO item = new RegionStatVO(label, 0, 0);
+                    item.setCity(row.getCity());
+                    item.setCounty(row.getCounty());
+                    return item;
+                });
+            } else {
+                String key = "school:" + String.valueOf(row.getOrgId());
+                target = grouped.computeIfAbsent(key, ignored -> RegionStatVO.forSchool(
+                        row.getOrgId(), row.getCity(), row.getCounty(), row.getSchool(),
+                        0, 0, row.getTargetState()));
+            }
+            target.setTotal(target.getTotal() + Math.toIntExact(row.getTotal()));
+            target.setSubmitted(target.getSubmitted() + Math.toIntExact(row.getSubmitted()));
+        }
+        return new ArrayList<>(grouped.values());
+    }
+
+    private List<RegionStatVO> filterEmptyExpected(List<RegionStatVO> rows,
+                                                   boolean includeEmptyExpected) {
+        if (includeEmptyExpected) {
+            return rows;
+        }
+        return rows.stream().filter(row -> row.getTotal() != null && row.getTotal() > 0).toList();
     }
 
     private List<TrendPointVO> scopedTrend(ScopedSummaryVO scoped) {

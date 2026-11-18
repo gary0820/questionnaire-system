@@ -51,8 +51,8 @@
           </el-col>
 
           <el-col :xs="24" :sm="24" :md="16">
-            <chart-panel title="辖区进度" desc="灰柱应填、蓝柱已提交、柱顶完成率">
-              <region-compare-chart :rows="regions" :height="272" />
+            <chart-panel title="辖区进度" :desc="regionChartDescription">
+              <region-compare-chart :rows="regionChartRows" :height="272" />
             </chart-panel>
           </el-col>
         </el-row>
@@ -63,12 +63,15 @@
 
         <section-card title="辖区明细">
           <pro-table
-            :data="regions"
+            :data="pagedRegions"
             :total="regions.length"
-            :show-pager="false"
+            :page.sync="regionPage"
+            :page-size.sync="regionPageSize"
+            :show-pager="regions.length > regionPageSize"
             :index="false"
             row-key="_key"
-            empty-text="该问卷还没有应签名单"
+            empty-text="该问卷还没有应填学校"
+            @size-change="regionPage = 1"
           >
             <el-table-column prop="area" label="地区 / 学校" min-width="200" />
             <el-table-column prop="total" label="应填" width="110" align="right" />
@@ -169,6 +172,8 @@ export default {
 
       overview: { total: 0, submitted: 0, rate: 0, repeat: 0 },
       regions: [],
+      regionPage: 1,
+      regionPageSize: 10,
       trend: []
     }
   },
@@ -186,6 +191,24 @@ export default {
 
     trendDescription () {
       return `${this.trendView.unitLabel}聚合，每人取最新一次提交时间`
+    },
+
+    /** 图表只展示应填人数前 12 项，避免区县/学校过多时横轴不可读。 */
+    regionChartRows () {
+      return [...this.regions]
+        .sort((a, b) => (Number(b.total) || 0) - (Number(a.total) || 0))
+        .slice(0, 12)
+    },
+
+    regionChartDescription () {
+      return this.regions.length > 12
+        ? `按应填人数展示前 12 项，共 ${this.regions.length} 项；全部数据见下方分页明细`
+        : '灰柱应填、蓝柱已提交、柱顶完成率'
+    },
+
+    pagedRegions () {
+      const start = (this.regionPage - 1) * this.regionPageSize
+      return this.regions.slice(start, start + this.regionPageSize)
     },
 
     /**
@@ -243,6 +266,7 @@ export default {
         if (sequence !== this.dashboardRequestSequence || questionnaireId !== this.questionnaireId) return
         this.overview = dashboard.overview || { total: 0, submitted: 0, rate: 0, repeat: 0 }
         this.regions = this.withRowKey(dashboard.regions || [])
+        this.clampRegionPage()
         this.trend = dashboard.trend || []
       } catch (e) {
         // 静默失败，保留屏上数据，等下一轮
@@ -300,6 +324,7 @@ export default {
         if (sequence !== this.dashboardRequestSequence || questionnaireId !== this.questionnaireId) return
         this.overview = dashboard.overview || { total: 0, submitted: 0, rate: 0, repeat: 0 }
         this.regions = this.withRowKey(dashboard.regions || [])
+        this.regionPage = 1
         this.trend = dashboard.trend || []
         this.dashboardLoaded = true
       } catch (e) {
@@ -326,6 +351,11 @@ export default {
       return withReportRowKeys(rows)
     },
 
+    clampRegionPage () {
+      const pages = Math.max(1, Math.ceil(this.regions.length / this.regionPageSize))
+      if (this.regionPage > pages) this.regionPage = pages
+    },
+
     rateOf (row) {
       return completionRate(row.submitted, row.total)
     },
@@ -340,6 +370,7 @@ export default {
 
     /** 明细表的完成率文案，口径同顶部指标卡：非零但不足 0.1% 写 <0.1% */
     rateTextOf (row) {
+      if ((row.total || 0) <= 0) return '—'
       return completionRateText(row.submitted, row.total)
     }
   },
@@ -419,6 +450,7 @@ export default {
   color: #f56c6c;
   font-weight: 600;
 }
+
 
 @media (max-width: 1100px) {
   .dashboard__stats {

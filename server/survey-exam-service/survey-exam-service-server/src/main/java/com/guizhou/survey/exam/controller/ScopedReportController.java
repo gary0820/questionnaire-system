@@ -104,7 +104,7 @@ public class ScopedReportController {
             total += school.getExpected();
             submitted += schoolSubmitted;
             rows.add(new ScopedSummaryVO.SchoolProgress(school.getOrgId(), school.getCity(), school.getCounty(), school.getSchool(),
-                    school.getExpected(), schoolSubmitted));
+                    school.getExpected(), schoolSubmitted, school.getTargetState()));
         }
         List<AnswerTrendVO> points = trend.entrySet().stream()
                 .map(item -> new AnswerTrendVO(item.getKey(), item.getValue())).toList();
@@ -145,7 +145,7 @@ public class ScopedReportController {
             rows.add(new ScopedSummaryVO.SchoolProgress(
                     orgIds.get(scopeKey(snapshot.getCity(), snapshot.getCounty(), snapshot.getSchool())),
                     snapshot.getCity(), snapshot.getCounty(), snapshot.getSchool(),
-                    snapshot.getTotal(), snapshot.getSubmitted()));
+                    snapshot.getTotal(), snapshot.getSubmitted(), SchoolScopeVO.TARGET));
         }
         List<AnswerTrendVO> points = trend.entrySet().stream()
                 .map(item -> new AnswerTrendVO(item.getKey(), item.getValue())).toList();

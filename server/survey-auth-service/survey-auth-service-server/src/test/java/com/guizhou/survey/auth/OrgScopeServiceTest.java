@@ -64,6 +64,33 @@ class OrgScopeServiceTest {
         assertEquals("甲市", result.get(0).getCity());
     }
 
+    @Test void cityRoleTreeOnlyContainsOwnCityAndDescendants() {
+        SysUser cityUser = new SysUser();
+        cityUser.setId(10L); cityUser.setRole("admin"); cityUser.setRoleId(1L);
+        cityUser.setStatus(1); cityUser.setOrgId(2L);
+        when(users.selectById(10L)).thenReturn(cityUser);
+        UserContext.get().setOrgId(2L);
+
+        var result = service.tree();
+
+        assertEquals(List.of("甲市", "甲县", "学校A"),
+                result.stream().map(com.guizhou.survey.auth.api.vo.SysOrgVO::getName).toList());
+        assertTrue(result.stream().noneMatch(item -> "乙市".equals(item.getName())));
+    }
+
+    @Test void countyRoleTreeOnlyContainsOwnCountyAndSchools() {
+        SysUser countyUser = new SysUser();
+        countyUser.setId(10L); countyUser.setRole("admin"); countyUser.setRoleId(1L);
+        countyUser.setStatus(1); countyUser.setOrgId(3L);
+        when(users.selectById(10L)).thenReturn(countyUser);
+        UserContext.get().setOrgId(3L);
+
+        var result = service.tree();
+
+        assertEquals(List.of("甲县", "学校A"),
+                result.stream().map(com.guizhou.survey.auth.api.vo.SysOrgVO::getName).toList());
+    }
+
     @Test void rosterScopeDoesNotRequireReportPermission() {
         UserContext.get().setPermissions(List.of());
         var result = service.schoolsForScope();

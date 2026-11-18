@@ -99,6 +99,34 @@ class ScopedReportControllerTest {
         verify(mapper, never()).selectScopedUserStats(anyInt(), any());
     }
 
+    @Test
+    void summaryCarriesZeroExpectedTargetStateForDetailToggle() {
+        AuthOrgClient auth = mock(AuthOrgClient.class);
+        AnswerReportMapper mapper = mock(AnswerReportMapper.class);
+        ScopedSummaryCache summaryCache = mock(ScopedSummaryCache.class);
+        ScopedReportController controller = new ScopedReportController(
+                auth, mapper, summaryCache, new QueryConcurrencyGuard(1, 1, 1000));
+        SchoolScopeVO target = new SchoolScopeVO(1L, "甲市", "甲县", "目标学校", 10L, SchoolScopeVO.TARGET);
+        SchoolScopeVO notTarget = new SchoolScopeVO(2L, "甲市", "甲县", "非目标学校", 0L, SchoolScopeVO.NOT_TARGET);
+        SchoolScopeVO noRoster = new SchoolScopeVO(3L, "甲市", "甲县", "未配置学校", 0L, SchoolScopeVO.NO_ROSTER);
+        List<SchoolScopeVO> schools = List.of(target, notTarget, noRoster);
+        when(auth.scopes()).thenReturn(Result.ok(schools));
+        when(summaryCache.get(9, target)).thenReturn(null);
+        when(auth.schools(9)).thenReturn(Result.ok(schools));
+        when(mapper.selectScopedUserStats(9, schools)).thenReturn(List.of());
+        UserContext.set(LoginUser.builder()
+                .role(Roles.ADMIN)
+                .permissions(List.of(PermissionCodes.REPORT_VIEW))
+                .build());
+
+        ScopedSummaryVO summary = controller.summary(9, null, null, "hour").getData();
+
+        assertEquals(3, summary.getSchools().size());
+        assertEquals(SchoolScopeVO.TARGET, summary.getSchools().get(0).getTargetState());
+        assertEquals(SchoolScopeVO.NOT_TARGET, summary.getSchools().get(1).getTargetState());
+        assertEquals(SchoolScopeVO.NO_ROSTER, summary.getSchools().get(2).getTargetState());
+    }
+
     private ScopedUserAnswerStat stat(SchoolScopeVO school,
             long submitCount, String firstTime, String lastTime) {
         ScopedUserAnswerStat stat = new ScopedUserAnswerStat();

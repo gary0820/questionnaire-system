@@ -73,6 +73,18 @@ class SysOrgControllerTest {
     }
 
     @Test
+    void answerViewCanLoadScopedOrgTree() {
+        UserContext.set(LoginUser.builder()
+                .role(Roles.ADMIN)
+                .dataScope(DataScope.ORG_AND_DESCENDANTS.getCode())
+                .permissions(List.of(PermissionCodes.ANSWER_VIEW))
+                .build());
+        when(scope.tree()).thenReturn(List.of());
+
+        assertEquals(List.of(), controller.tree().getData());
+    }
+
+    @Test
     void unrelatedPermissionCannotLoadQuestionnaires() {
         UserContext.set(LoginUser.builder()
                 .role(Roles.ADMIN)

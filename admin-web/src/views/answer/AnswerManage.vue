@@ -13,10 +13,10 @@
       <el-form-item label="姓名">
         <el-input v-model="query.realName" size="small" placeholder="模糊匹配" style="width: 140px" clearable />
       </el-form-item>
-      <el-form-item v-if="!isSchoolAdmin" label="学校">
+      <el-form-item v-if="!schoolScoped" label="学校">
         <el-input v-model="query.schoolName" size="small" placeholder="学校名称" style="width: 180px" clearable />
       </el-form-item>
-      <el-form-item v-if="!isSchoolAdmin" label="地区">
+      <el-form-item v-if="showAreaFilter" label="地区">
         <area-cascader
           :city.sync="query.city"
           :county.sync="query.county"
@@ -86,7 +86,8 @@
     </pro-table>
       </el-tab-pane>
       <el-tab-pane v-if="canViewUnsubmitted" label="未答卷人数" name="unsubmitted" lazy>
-        <unsubmitted-panel :questionnaires="questionnaires" :school-scoped="isSchoolAdmin" />
+        <unsubmitted-panel :questionnaires="questionnaires" :school-scoped="schoolScoped"
+          :area-scoped="areaScoped" :areas="areas" />
       </el-tab-pane>
     </el-tabs>
 
@@ -155,7 +156,8 @@ import {
 } from '@/api/answer'
 import { getScopedQuestionnaires } from '@/api/report'
 import { hasPermission, isSchoolAdmin } from '@/utils/permissions.mjs'
-import { AREA_OPTIONS } from '@/utils/areas'
+import { listScopedOrgs } from '@/api/org'
+import { buildScopedAreaOptions, resolveScopedOrgLevel } from '@/utils/scopedAreas.mjs'
 import { triggerUrlDownload } from '@/utils/download'
 import { displayErrorMessage, safeUserMessage } from '@shared/errorMessages.mjs'
 import {
@@ -199,7 +201,9 @@ export default {
 
       questionnaires: [],
 
-      areas: AREA_OPTIONS,
+      orgs: [],
+      scopeOrgType: '',
+      areas: [],
 
       detailVisible: false,
       detailLoading: false,
@@ -224,6 +228,18 @@ export default {
 
     isSchoolAdmin () {
       return isSchoolAdmin(this.$store.state.user)
+    },
+
+    schoolScoped () {
+      return this.scopeOrgType === 'school' || (!this.scopeOrgType && this.isSchoolAdmin)
+    },
+
+    areaScoped () {
+      return this.scopeOrgType === 'county' || this.scopeOrgType === 'school'
+    },
+
+    showAreaFilter () {
+      return this.areas.length > 0
     },
 
     canViewUnsubmitted () {
@@ -260,13 +276,27 @@ export default {
       }
     },
 
+    async loadScopedAreas () {
+      try {
+        const orgs = await listScopedOrgs()
+        this.orgs = Array.isArray(orgs) ? orgs : []
+        this.scopeOrgType = resolveScopedOrgLevel(this.orgs)
+        this.areas = buildScopedAreaOptions(this.orgs)
+      } catch (error) {
+        console.error('加载授权机构范围失败', error)
+        this.orgs = []
+        this.scopeOrgType = this.isSchoolAdmin ? 'school' : ''
+        this.areas = []
+      }
+    },
+
     filterParams () {
       const params = {}
       if (this.appliedRealName) params.realName = this.appliedRealName
-      if (!this.isSchoolAdmin && this.appliedSchoolName) params.schoolName = this.appliedSchoolName
+      if (!this.schoolScoped && this.appliedSchoolName) params.schoolName = this.appliedSchoolName
       if (this.appliedQuestionnaireId !== null) params.questionnaireId = this.appliedQuestionnaireId
-      if (!this.isSchoolAdmin && this.appliedCity) params.city = this.appliedCity
-      if (!this.isSchoolAdmin && this.appliedCounty) params.county = this.appliedCounty
+      if (!this.areaScoped && this.appliedCity) params.city = this.appliedCity
+      if (!this.areaScoped && this.appliedCounty) params.county = this.appliedCounty
       return params
     },
 
@@ -303,10 +333,10 @@ export default {
     search () {
       this.page = 1
       this.appliedRealName = this.query.realName.trim()
-      this.appliedSchoolName = this.isSchoolAdmin ? '' : this.query.schoolName.trim()
+      this.appliedSchoolName = this.schoolScoped ? '' : this.query.schoolName.trim()
       this.appliedQuestionnaireId = this.query.questionnaireId || null
-      this.appliedCity = this.isSchoolAdmin ? '' : this.query.city
-      this.appliedCounty = this.isSchoolAdmin ? '' : this.query.county
+      this.appliedCity = this.areaScoped ? '' : this.query.city
+      this.appliedCounty = this.areaScoped ? '' : this.query.county
       this.loadPage()
     },
 
@@ -488,6 +518,7 @@ export default {
   mounted () {
     if (!this.canViewUnsubmitted) this.activeTab = 'submitted'
     this.loadQuestionnaires()
+    this.loadScopedAreas()
     this.loadPage()
     this.restoreExportTask()
   },

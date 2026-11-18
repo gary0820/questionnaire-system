@@ -18,12 +18,23 @@ public interface ReportStatService {
     /** 四项指标：已交（exam）+ 应签（auth），完成率在这里算。 */
     OverviewVO overview(Integer questionnaireId);
 
-    /** 各市州进度：分子（exam）+ 分母（auth），按市州并集补齐。 */
-    List<RegionStatVO> region(Integer questionnaireId);
+    /** 各市州进度：分子（exam）+ 分母（auth），默认不返回无应填对象的学校。 */
+    default List<RegionStatVO> region(Integer questionnaireId) {
+        return region(questionnaireId, false);
+    }
+
+    /** 各地区进度；includeEmptyExpected=true 时保留无应填对象并带目标状态。 */
+    List<RegionStatVO> region(Integer questionnaireId, boolean includeEmptyExpected);
 
     /** 提交人数趋势：每人取最新一次提交，直接透传只改字段名。 */
     List<TrendPointVO> trend(Integer questionnaireId, String from, String to, String bucket);
 
-    /** 首页一次取齐指标、地区和提交人数趋势，避免重复执行同一份范围聚合。 */
-    DashboardVO dashboard(Integer questionnaireId, String from, String to, String bucket);
+    /** 首页一次取齐指标、地区和提交人数趋势，默认不返回无应填对象的学校。 */
+    default DashboardVO dashboard(Integer questionnaireId, String from, String to, String bucket) {
+        return dashboard(questionnaireId, from, to, bucket, false);
+    }
+
+    /** 首页一次取齐指标、地区和趋势；可保留无应填对象用于数据核对。 */
+    DashboardVO dashboard(Integer questionnaireId, String from, String to, String bucket,
+                          boolean includeEmptyExpected);
 }

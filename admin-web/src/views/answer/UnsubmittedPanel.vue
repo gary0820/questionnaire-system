@@ -6,11 +6,13 @@
           <el-option v-for="item in questionnaires" :key="item.id" :label="item.name" :value="item.id" />
         </el-select>
       </el-form-item>
-      <el-form-item v-if="!schoolScoped" label="地区">
+      <el-form-item v-if="showAreaFilter" label="地区">
         <area-cascader
           :city.sync="query.city"
           :county.sync="query.county"
           :options="areas"
+          :disabled="!areas.length"
+          :placeholder="areas.length ? '请选择市 / 区县' : '地区选项暂不可用'"
           style="width: 220px"
         />
       </el-form-item>
@@ -96,7 +98,6 @@ import {
   getAnswerExportTask,
   answerExportDownloadUrl
 } from '@/api/answer'
-import { AREA_OPTIONS } from '@/utils/areas'
 import { triggerUrlDownload } from '@/utils/download'
 import { displayErrorMessage, safeUserMessage } from '@shared/errorMessages.mjs'
 import {
@@ -115,7 +116,9 @@ export default {
 
   props: {
     questionnaires: { type: Array, default: () => [] },
-    schoolScoped: { type: Boolean, default: false }
+    schoolScoped: { type: Boolean, default: false },
+    areaScoped: { type: Boolean, default: false },
+    areas: { type: Array, default: () => [] }
   },
 
   data () {
@@ -136,12 +139,15 @@ export default {
       hasNext: false,
       rows: [],
       query: { questionnaireId: null, city: '', county: '', realName: '', schoolName: '' },
-      applied: null,
-      areas: AREA_OPTIONS
+      applied: null
     }
   },
 
   computed: {
+    showAreaFilter () {
+      return !this.areaScoped && !this.schoolScoped && this.areas.length > 0
+    },
+
     totalText () {
       if (this.countLoading) return '正在统计未答卷总数…'
       if (this.countFailed) return '统计未答卷总数失败'
@@ -172,8 +178,8 @@ export default {
       if (this.applied && this.applied.questionnaireIds.length) {
         params.questionnaireIds = this.applied.questionnaireIds
       }
-      if (!this.schoolScoped && this.applied.city) params.city = this.applied.city
-      if (!this.schoolScoped && this.applied.county) params.county = this.applied.county
+      if (!this.areaScoped && !this.schoolScoped && this.applied.city) params.city = this.applied.city
+      if (!this.areaScoped && !this.schoolScoped && this.applied.county) params.county = this.applied.county
       if (this.applied.realName) params.realName = this.applied.realName
       if (!this.schoolScoped && this.applied.schoolName) params.schoolName = this.applied.schoolName
       return params
@@ -401,8 +407,8 @@ export default {
       this.totalKnown = false
       this.applied = {
         questionnaireIds: this.query.questionnaireId ? [this.query.questionnaireId] : [],
-        city: this.schoolScoped ? '' : this.query.city,
-        county: this.schoolScoped ? '' : this.query.county,
+        city: this.areaScoped || this.schoolScoped ? '' : this.query.city,
+        county: this.areaScoped || this.schoolScoped ? '' : this.query.county,
         realName: this.query.realName.trim(),
         schoolName: this.schoolScoped ? '' : this.query.schoolName.trim()
       }

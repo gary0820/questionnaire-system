@@ -55,8 +55,10 @@ class ScopedUserMapperXmlTest {
                 .getBoundSql(params).getSql().replaceAll("\\s+", " ");
 
         assertThat(countSql).contains(
-                "FORCE INDEX(idx_user_role_status_org_id)",
+                "FORCE INDEX(idx_user_city_county_school)",
+                "LEFT JOIN survey_auth.exam_role_questionnaire",
                 "m.questionnaire_id = ?",
+                "COUNT(*) AS active_count",
                 "GROUP BY u.city, u.county, u.school_name");
         assertThat(idsSql).contains("FORCE INDEX(idx_user_city_county_school)");
     }
