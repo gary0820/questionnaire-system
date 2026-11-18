@@ -147,6 +147,17 @@ class ScopedRegionReportTest {
     }
 
     @Test
+    void forceRefreshRequestsLatestSnapshotBeforeReadingDashboard() {
+        sameNameSchools();
+        when(scoped.forceRefresh(1)).thenReturn(Result.ok());
+
+        service.dashboard(1, null, null, "hour", false, true);
+
+        verify(scoped).forceRefresh(1);
+        verify(scoped, times(1)).summary(1, null, null, "hour");
+    }
+
+    @Test
     void dashboardFetchesScopedSummaryOnlyOnce() {
         sameNameSchools();
 

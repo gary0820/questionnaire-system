@@ -59,9 +59,10 @@ public class ReportStatController {
             @RequestParam(value = "to", required = false) String to,
             @RequestParam(value = "bucket", required = false) String bucket,
             @RequestParam(value = "includeEmptyExpected", defaultValue = "false")
-            boolean includeEmptyExpected) {
+            boolean includeEmptyExpected,
+            @RequestParam(value = "forceRefresh", defaultValue = "false") boolean forceRefresh) {
         return Result.ok(reportStatService.dashboard(
-                questionnaireId, from, to, bucket, includeEmptyExpected));
+                questionnaireId, from, to, bucket, includeEmptyExpected, forceRefresh));
     }
 
     @GetMapping("/api/report/region")

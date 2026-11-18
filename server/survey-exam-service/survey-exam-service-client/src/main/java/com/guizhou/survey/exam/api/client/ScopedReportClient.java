@@ -14,4 +14,8 @@ public interface ScopedReportClient {
             @RequestParam(value = "from", required = false) String from,
             @RequestParam(value = "to", required = false) String to,
             @RequestParam("bucket") String bucket);
+
+    /** 提升手动刷新版本，下一次汇总读取会重建最新快照。 */
+    @PostMapping("/inner/answers/scoped-summary/refresh")
+    Result<Void> forceRefresh(@RequestParam("questionnaireId") Integer questionnaireId);
 }

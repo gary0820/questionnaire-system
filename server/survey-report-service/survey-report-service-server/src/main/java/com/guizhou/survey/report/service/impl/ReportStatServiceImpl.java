@@ -116,10 +116,13 @@ public class ReportStatServiceImpl implements ReportStatService {
 
     @Override
     public DashboardVO dashboard(Integer questionnaireId, String from, String to, String bucket,
-                                 boolean includeEmptyExpected) {
+                                 boolean includeEmptyExpected, boolean forceRefresh) {
         AdminPermissions.require(AdminPermissions.REPORT_VIEW);
         String unit = (bucket == null || bucket.isBlank()) ? "hour" : bucket;
         if (isScoped()) {
+            if (forceRefresh) {
+                scopedReportClient.forceRefresh(questionnaireId).orThrow();
+            }
             var scoped = scopedReportClient.summary(questionnaireId, from, to, unit).orThrow();
             return new DashboardVO(
                     scopedOverview(scoped),

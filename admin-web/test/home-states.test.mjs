@@ -34,7 +34,7 @@ test('首页只请求范围问卷和报表总览，不拉取答卷分页', () =>
 test('首页刷新会重建问卷范围，并用请求序号防止旧响应覆盖', () => {
   const home = source('views/home/OverviewPanel.vue')
 
-  assert.match(home, /async refresh \(\)[\s\S]*loadQuestionnaires\(\)/)
+  assert.match(home, /async refresh \(\)[\s\S]*loadQuestionnaires\(true\)/)
   assert.match(home, /questionnaireRequestSequence/)
   assert.match(home, /dashboardRequestSequence/)
   assert.match(home, /beforeDestroy \(\)[\s\S]*dashboardRequestSequence \+= 1/)
@@ -62,4 +62,6 @@ test('首页不再定时自动刷新，只保留手动刷新', () => {
 
   assert.doesNotMatch(home, /setInterval|autoRefreshTimer|refreshQuietly/)
   assert.match(home, /@click="refresh"/)
+  assert.match(home, /forceRefresh/)
+  assert.match(home, /重新生成最新辖区统计/)
 })

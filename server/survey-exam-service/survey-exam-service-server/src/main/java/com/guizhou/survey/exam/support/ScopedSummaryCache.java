@@ -43,6 +43,7 @@ public class ScopedSummaryCache {
     private static final int WRITE_CHUNK_SIZE = 500;
     private static final Duration BUILD_LOCK_TTL = Duration.ofMinutes(2);
     private static final Duration ANSWER_VERSION_DEBOUNCE = Duration.ofMinutes(1);
+    private static final Duration MANUAL_REFRESH_COOLDOWN = Duration.ofSeconds(3);
     /** 仅作为 Redis 版本更新丢失时的自愈兜底；登录同步快照本身仍无 TTL。 */
     private static final Duration SUMMARY_TTL = Duration.ofMinutes(10);
     private static final long WAIT_MILLIS = 8000L;
@@ -165,6 +166,26 @@ public class ScopedSummaryCache {
             releaseLock(lockKey, taskId);
         }
         return read(questionnaireId, currentVersion(questionnaireId), scope);
+    }
+
+    /**
+     * 管理员手动刷新时提升一次刷新版本，强制下一次读取重建快照。
+     *
+     * <p>3 秒冷却把连续点击和高并发请求合并成一次重建，避免切回“每次刷新都全量查库”。
+     */
+    public void forceRefresh(Integer questionnaireId) {
+        if (questionnaireId == null) {
+            return;
+        }
+        String cooldownKey = "survey:exam:scoped-summary:manual-refresh-cooldown:" + questionnaireId;
+        try {
+            Boolean acquired = redis.opsForValue().setIfAbsent(cooldownKey, "1", MANUAL_REFRESH_COOLDOWN);
+            if (Boolean.TRUE.equals(acquired)) {
+                redis.opsForValue().increment(RedisKeys.scopedSummaryManualRefreshVersion(questionnaireId));
+            }
+        } catch (Exception e) {
+            log.warn("[学校汇总快照] 手动刷新版本更新失败 questionnaireId={}", questionnaireId, e);
+        }
     }
 
     /**
@@ -346,7 +367,8 @@ public class ScopedSummaryCache {
 
     private String currentVersion(Integer questionnaireId) {
         return version(RedisKeys.SCOPED_SUMMARY_GLOBAL_VERSION) + ":"
-                + version(RedisKeys.scopedSummaryAnswerVersion(questionnaireId));
+                + version(RedisKeys.scopedSummaryAnswerVersion(questionnaireId)) + ":"
+                + version(RedisKeys.scopedSummaryManualRefreshVersion(questionnaireId));
     }
 
     private String version(String key) {

@@ -102,6 +102,14 @@ public class ScopedReportController {
         return Result.ok(new ScopedSummaryVO(total, submitted, repeat, first, last, rows, points));
     }
 
+    @PostMapping("/inner/answers/scoped-summary/refresh")
+    @RequirePermission(PermissionCodes.REPORT_VIEW)
+    public Result<Void> forceRefresh(@RequestParam("questionnaireId") @Positive Integer questionnaireId) {
+        AdminPermissions.require(AdminPermissions.REPORT_VIEW);
+        summaryCache.forceRefresh(questionnaireId);
+        return Result.ok();
+    }
+
     private ScopedSummaryVO fromSnapshots(List<SchoolScopeVO> scopes,
                                           List<ScopedSummaryCache.SchoolSnapshot> snapshots,
                                           String bucket) {

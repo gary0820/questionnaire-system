@@ -14,8 +14,8 @@
           :value="item.id"
         />
       </el-select>
-      <el-button size="small" icon="el-icon-refresh" :loading="questionnairesLoading"
-        @click="refresh">刷新</el-button>
+      <el-button size="small" icon="el-icon-refresh" :loading="questionnairesLoading || loading"
+        title="重新生成最新辖区统计" @click="refresh">刷新</el-button>
       <el-button v-permission="'survey:report:export'" size="small" :disabled="!questionnaireId"
         :loading="exporting" @click="exportSummary">导出辖区汇总</el-button>
       <span v-if="overview.lastSubmitTime" class="dashboard__hint">
@@ -244,7 +244,7 @@ export default {
   methods: {
     async refresh () {
       if (this.questionnairesLoading || this.loading) return
-      await this.loadQuestionnaires()
+      await this.loadQuestionnaires(true)
     },
 
     async exportSummary () {
@@ -253,7 +253,7 @@ export default {
         await protectedDownload('/report/export?questionnaireId=' + this.questionnaireId, '辖区汇总.csv')
       } catch (error) { this.$message.error(displayErrorMessage(error, '下载失败，请稍后重试')) } finally { this.exporting = false }
     },
-    async loadQuestionnaires () {
+    async loadQuestionnaires (forceRefresh = false) {
       const sequence = ++this.questionnaireRequestSequence
       this.questionnairesLoading = true
       this.questionnairesLoaded = false
@@ -278,7 +278,7 @@ export default {
       if (this.questionnaires.length) {
         const stillVisible = this.questionnaires.some(item => item.id === this.questionnaireId)
         if (!stillVisible) this.questionnaireId = this.questionnaires[0].id
-        else await this.load()
+        else await this.load(forceRefresh)
       } else {
         this.questionnaireId = null
         this.dashboardLoaded = false
@@ -286,7 +286,7 @@ export default {
       }
     },
 
-    async load () {
+    async load (forceRefresh = false) {
       if (!this.questionnaireId) return
       const sequence = ++this.dashboardRequestSequence
       const questionnaireId = this.questionnaireId
@@ -294,7 +294,7 @@ export default {
       this.dashboardLoaded = false
       this.dashboardError = ''
       try {
-        const dashboard = await getReportDashboard(questionnaireId, { bucket: this.bucket })
+        const dashboard = await getReportDashboard(questionnaireId, { bucket: this.bucket, forceRefresh })
         if (sequence !== this.dashboardRequestSequence || questionnaireId !== this.questionnaireId) return
         this.overview = dashboard.overview || { total: 0, submitted: 0, rate: 0, repeat: 0 }
         this.regions = this.withRowKey(dashboard.regions || [])

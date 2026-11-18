@@ -33,6 +33,11 @@ public final class RedisKeys {
         return "survey:exam:scoped-summary:answer-version:" + questionnaireId;
     }
 
+    /** 管理员手动实时刷新版本：强制首页辖区汇总快照重建。 */
+    public static String scopedSummaryManualRefreshVersion(Integer questionnaireId) {
+        return "survey:exam:scoped-summary:manual-refresh-version:" + questionnaireId;
+    }
+
     /** 答卷角色可答已发布问卷列表：auth 回填，auth/question 两侧共同失效。 */
     public static final String ROLE_QUESTIONNAIRE_PREFIX = "survey:auth:role-questionnaires:";
 

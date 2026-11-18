@@ -49,8 +49,9 @@ class ScopedSummaryCacheTest {
         when(redis.opsForValue()).thenReturn(values);
         when(values.get(RedisKeys.SCOPED_SUMMARY_GLOBAL_VERSION)).thenReturn("1");
         when(values.get(RedisKeys.scopedSummaryAnswerVersion(9))).thenReturn("2");
+        when(values.get(RedisKeys.scopedSummaryManualRefreshVersion(9))).thenReturn("3");
         when(redis.opsForHash()).thenReturn(hashes);
-        when(hashes.get(currentKey, "__version")).thenReturn("1:2");
+        when(hashes.get(currentKey, "__version")).thenReturn("1:2:3");
         when(hashes.multiGet(currentKey, List.of(
                 (Object) targetField, (Object) emptyField)))
                 .thenReturn(java.util.Arrays.asList(
@@ -63,6 +64,18 @@ class ScopedSummaryCacheTest {
         assertEquals(0, result.get(1).getTotal());
         verify(hashes).multiGet(currentKey, List.of(
                 (Object) targetField, (Object) emptyField));
+    }
+
+    @Test
+    void forceRefreshIncrementsManualVersionOnlyOncePerCooldown() {
+        when(redis.opsForValue()).thenReturn(values);
+        String cooldownKey = "survey:exam:scoped-summary:manual-refresh-cooldown:9";
+        when(values.setIfAbsent(cooldownKey, "1", Duration.ofSeconds(3))).thenReturn(true, false);
+
+        cache.forceRefresh(9);
+        cache.forceRefresh(9);
+
+        verify(values).increment(RedisKeys.scopedSummaryManualRefreshVersion(9));
     }
 
     @Test

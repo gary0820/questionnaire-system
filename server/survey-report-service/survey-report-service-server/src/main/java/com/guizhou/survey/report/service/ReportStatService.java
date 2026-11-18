@@ -35,6 +35,12 @@ public interface ReportStatService {
     }
 
     /** 首页一次取齐指标、地区和趋势；可保留无应填对象用于数据核对。 */
+    default DashboardVO dashboard(Integer questionnaireId, String from, String to, String bucket,
+                                  boolean includeEmptyExpected) {
+        return dashboard(questionnaireId, from, to, bucket, includeEmptyExpected, false);
+    }
+
+    /** forceRefresh=true 时先触发一次受冷却保护的最新快照重建。 */
     DashboardVO dashboard(Integer questionnaireId, String from, String to, String bucket,
-                          boolean includeEmptyExpected);
+                          boolean includeEmptyExpected, boolean forceRefresh);
 }

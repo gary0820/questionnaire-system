@@ -127,6 +127,23 @@ class ScopedReportControllerTest {
         assertEquals(SchoolScopeVO.NO_ROSTER, summary.getSchools().get(2).getTargetState());
     }
 
+    @Test
+    void forceRefreshEndpointDelegatesToSnapshotCache() {
+        AuthOrgClient auth = mock(AuthOrgClient.class);
+        AnswerReportMapper mapper = mock(AnswerReportMapper.class);
+        ScopedSummaryCache summaryCache = mock(ScopedSummaryCache.class);
+        ScopedReportController controller = new ScopedReportController(
+                auth, mapper, summaryCache, new QueryConcurrencyGuard(1, 1, 1000));
+        UserContext.set(LoginUser.builder()
+                .role(Roles.ADMIN)
+                .permissions(List.of(PermissionCodes.REPORT_VIEW))
+                .build());
+
+        controller.forceRefresh(9);
+
+        verify(summaryCache).forceRefresh(9);
+    }
+
     private ScopedUserAnswerStat stat(SchoolScopeVO school,
             long submitCount, String firstTime, String lastTime) {
         ScopedUserAnswerStat stat = new ScopedUserAnswerStat();
