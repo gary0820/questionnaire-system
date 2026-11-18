@@ -7,10 +7,16 @@
         <el-button v-permission="'system:org:sync'" size="small" :loading="orgSyncing"
           @click="syncSchoolOrganizations">同步学校信息</el-button>
         <el-button v-permission="'system:user:sync'" size="small" icon="el-icon-refresh"
-          :loading="syncing" @click="syncToRedis">{{ syncButtonText }}</el-button>
+          :title="'将全部后台账号同步到 Redis'" :loading="syncing"
+          @click="syncToRedis">{{ syncButtonText }}</el-button>
         <el-button v-permission="'system:user:remove'" size="small" type="danger" plain
           :disabled="!selectedRows.length" @click="batchDelete">批量删除</el-button>
-        <el-button v-permission="'system:user:download'" size="small" @click="exportSchoolAccounts">导出学校账号</el-button>
+        <el-button v-permission="'system:user:download'" size="small"
+          @click="exportSchoolAccounts">导出学校账号</el-button>
+        <el-button v-permission="'system:user:download'" size="small"
+          @click="exportCountyAccounts">导出区县账号</el-button>
+        <el-button v-permission="'system:user:download'" size="small"
+          @click="exportCityAccounts">导出市账号</el-button>
         <el-button v-permission="'system:user:allocate'" size="small" @click="openAllocation">批量分配</el-button>
         <el-button v-permission="'system:user:history'" size="small" @click="openHistory">分配记录</el-button>
         <el-button v-permission="'system:user:add'" size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增账号</el-button>
@@ -124,7 +130,7 @@
     </el-dialog>
 
     <el-dialog title="批量分配后台账号" :visible.sync="allocationOpen" width="720px" :close-on-click-modal="false">
-      <el-alert title="先选择后台角色。已有“学校+角色”账号只跳过，不重置。凭据CSV含敏感密码，请安全保存。"
+      <el-alert title="先选择后台角色。已有“机构+角色”账号只跳过，不重置。凭据CSV含敏感密码，请安全保存。"
         type="warning" :closable="false" />
       <el-select v-model="allocationRoleId" filterable placeholder="选择后台角色" style="width: 100%; margin: 12px 0"
         @change="allocationRoleChanged">
@@ -132,9 +138,13 @@
           :label="role.roleName + '（' + dataScopeLabel(role.dataScope) + '）'" />
       </el-select>
       <el-tree ref="allocationTree" :data="orgTree" :props="{ label: 'name' }" node-key="id" show-checkbox
-        @check="allocationPreview = []" />
-      <p class="dialog-hint">批量分配统一按学校生成账号；勾选市州或区县时，会自动展开为该范围内的全部学校。</p>
-      <el-button size="small" :disabled="!allocationRoleId" @click="preview">预览所选机构</el-button>
+        :check-strictly="true" @check="allocationPreview = []" />
+      <p class="dialog-hint">{{ allocationHint }}</p>
+      <div class="allocation-org-actions">
+        <el-button size="small" :disabled="!allocationRoleId || !orgs.length"
+          @click="selectAllAllocationOrgs">全选{{ allocationOrgTypeLabel }}</el-button>
+        <el-button size="small" :disabled="!allocationRoleId" @click="preview">预览所选机构</el-button>
+      </div>
       <el-table v-if="allocationPreview.length" :data="allocationPreview" size="mini" max-height="220">
         <el-table-column prop="orgName" label="机构" />
         <el-table-column prop="roleName" label="后台角色" width="130" />
@@ -186,12 +196,14 @@ import {
   pageSysUsers, createSysUser, updateSysUser, updateSysUserStatus, resetSysUserPassword,
   batchDeleteSysUsers, listOrgs, previewAllocation, allocateAccounts, allocationHistory,
   syncSchoolOrganizations as syncSchoolOrganizationsApi, schoolAccountExportUrl,
+  cityAccountExportUrl, countyAccountExportUrl,
   startAdminLoginSnapshotSync, getAdminLoginSnapshotSyncTask
 } from '@/api/sysUser'
 import { protectedDownload } from '@/utils/protectedDownload'
 import { displayErrorMessage, safeUserMessage } from '@shared/errorMessages.mjs'
 import { listEnabledRoles } from '@/api/rbac'
 import { normalizeOrgSelection } from '@/utils/orgSelection.mjs'
+import { activeOrgIdsByType, allocationOrgTypeLabel, resolveAllocationOrgType } from '@/utils/allocationTargets.mjs'
 
 export default {
   name: 'SysUserManageView',
@@ -229,7 +241,7 @@ export default {
 
   computed: {
     syncButtonText () {
-      if (!this.syncing) return '同步到 Redis'
+      if (!this.syncing) return '同步全部账号'
       if (this.syncTask && this.syncTask.progress != null) {
         return `后台同步中 ${this.syncTask.progress}%`
       }
@@ -238,6 +250,15 @@ export default {
     selectedRole () { return this.roles.find(role => role.id === this.form.roleId) },
     formRoles () { return this.roles.filter(role => !role.superAdmin) },
     allocationRoles () { return this.roles.filter(role => role.dataScope !== 1) },
+    allocationOrgType () {
+      return resolveAllocationOrgType(this.roles.find(role => role.id === this.allocationRoleId))
+    },
+    allocationOrgTypeLabel () { return allocationOrgTypeLabel(this.allocationOrgType) },
+    allocationHint () {
+      return this.allocationOrgType === 'school'
+        ? '学校管理员按学校生成账号；勾选市州或区县只表示范围根节点，提交时会展开为范围内全部学校。'
+        : `按勾选的${this.allocationOrgTypeLabel}机构逐个生成账号，不会展开到学校。`
+    },
     orgRequired () { return this.selectedRole && this.selectedRole.dataScope !== 1 },
     orgOptions () {
       const available = this.orgs.filter(org => org.status === 1)
@@ -274,12 +295,24 @@ export default {
   watch: { orgFilter (value) { this.$refs.orgTree?.filter(value) } },
 
   methods: {
-    openAllocation () { this.allocationOpen = true; this.allocationPreview = []; this.allocationRequest = null; this.allocationRoleId = null },
+    openAllocation () {
+      this.allocationOpen = true
+      this.allocationPreview = []
+      this.allocationRequest = null
+      this.allocationRoleId = null
+      this.$nextTick(() => {
+        if (this.$refs.allocationTree) this.$refs.allocationTree.setCheckedKeys([])
+      })
+    },
     allocationRoleChanged () {
       this.allocationPreview = []
       this.$nextTick(() => {
         if (this.$refs.allocationTree) this.$refs.allocationTree.setCheckedKeys([])
       })
+    },
+    selectAllAllocationOrgs () {
+      this.$refs.allocationTree.setCheckedKeys(activeOrgIdsByType(this.orgs, this.allocationOrgType))
+      this.allocationPreview = []
     },
     async preview () {
       if (!this.allocationRoleId) { this.$message.warning('请先选择人员类型'); return }
@@ -499,7 +532,7 @@ export default {
         if (task.status === 'RUNNING') {
           this.$message.info('已有后台账号同步任务在运行，正在接入进度')
         } else {
-          this.$message.info('同步任务已转到后台执行，可继续使用其他功能')
+          this.$message.info('全部后台账号同步任务已转到后台执行，可继续使用其他功能')
         }
 
         const finalTask = await this.waitForSyncTask(task)
@@ -508,12 +541,12 @@ export default {
           ? ((finalTask.finishedAt - finalTask.startedAt) / 1000).toFixed(1)
           : null
         if (finalTask.status === 'SUCCESS') {
-          this.$message.success(`同步完成：写入 ${finalTask.cached || 0} 条，扫描 ${finalTask.scanned || 0} 行${seconds ? `，用时 ${seconds} 秒` : ''}`)
+          this.$message.success(`全部后台账号同步完成：写入 ${finalTask.cached || 0} 条，扫描 ${finalTask.scanned || 0} 行${seconds ? `，用时 ${seconds} 秒` : ''}`)
         } else {
           this.$message.warning(safeUserMessage(finalTask.message, '同步失败，请重新执行；登录会回查数据库'))
         }
       } catch (e) {
-        this.$message.warning('同步任务未完成，可稍后重新点击「同步到 Redis」；登录会回查数据库')
+        this.$message.warning('同步全部账号未完成，可稍后重试；登录会回查数据库')
       } finally {
         this.syncPolling = false
         this.syncing = false
@@ -569,10 +602,21 @@ export default {
       await this.loadData()
     },
 
-    async exportSchoolAccounts () {
+    exportSchoolAccounts () {
+      return this.exportAccounts(schoolAccountExportUrl, '学校管理员账号.xlsx')
+    },
+
+    exportCountyAccounts () {
+      return this.exportAccounts(countyAccountExportUrl, '区县管理员账号.xlsx')
+    },
+
+    exportCityAccounts () {
+      return this.exportAccounts(cityAccountExportUrl, '市管理员账号.xlsx')
+    },
+
+    async exportAccounts (url, filename) {
       try {
-        await protectedDownload(schoolAccountExportUrl,
-          '学校管理员账号.xlsx')
+        await protectedDownload(url, filename)
       } catch (error) {
         if (error instanceof Error) this.$message.error(displayErrorMessage(error, '下载失败，请稍后重试'))
       }
@@ -592,6 +636,7 @@ export default {
   padding-bottom: 16px;
 }
 .account-layout { display: flex; gap: 16px; margin-top: 16px; }
+.allocation-org-actions { display: flex; gap: 8px; }
 .org-sidebar { flex: 0 0 230px; background: white; padding: 12px; max-height: 700px; overflow: auto; }
 .account-table { flex: 1; min-width: 0; }
 .sys-user ::v-deep .page-header { flex-wrap: wrap; }

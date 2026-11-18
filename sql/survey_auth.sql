@@ -8,8 +8,9 @@
 -- 说明：DDL 故意不写 DROP —— 重复执行会因"表已存在"报错，这是有意为之，
 --       避免误删数据；数据部分幂等（WHERE NOT EXISTS 防重），DDL 不报错即可整体重跑。
 --       开发期想重来：DROP DATABASE survey_auth; 再执行本脚本。
--- ⚠️ sys_user 建立登录名、所属机构唯一索引；exam_role 只保留主键；exam_user 建立登录唯一索引及姓名、学校、
---    市/区县、角色+状态等查询覆盖索引；exam_role_questionnaire 建立角色+问卷唯一索引。
+-- ⚠️ sys_user 建立登录名、机构+角色唯一索引，以及角色+机构、机构+登录名等查询索引；
+--    exam_role 只保留主键；exam_user 建立登录唯一索引及姓名、学校、市/区县、角色+状态等查询覆盖索引；
+--    exam_role_questionnaire 建立角色+问卷唯一索引。
 --    角色码唯一性仍由应用层（导入去重、登录校验）保证。
 -- 2026-11-10：增加机构目录及兼容性账号字段；旧库请只执行
 -- migrations/20261110_auth_org_and_user_scope.sql，再执行 20261110_02_account_allocation.sql。
@@ -79,6 +80,8 @@ CREATE TABLE sys_user (
   UNIQUE KEY uk_sys_user_username (username),
   UNIQUE KEY uk_sys_user_org_role (org_id, role_id),
   KEY idx_sys_user_role_status (role_id, status, id),
+  KEY idx_sys_user_role_org_user (role_id, org_id, username),
+  KEY idx_sys_user_org_username (org_id, username),
   KEY idx_sys_user_allocation_batch (allocation_batch_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='后台用户（兼容旧接口，预留机构范围与密码管理）';
 
@@ -115,9 +118,10 @@ CREATE TABLE sys_account_allocation (
 -- 防重沿用 WHERE NOT EXISTS；保持现有管理员、密码与角色不变。
 -- ------------------------------------------------------------
 -- id 显式给 1（列已不自增，INSERT 必须带 id）
-INSERT INTO sys_user (id, username, real_name, password, role, status)
+INSERT INTO sys_user
+  (id, username, real_name, password, role, role_id, status, org_id, must_change_password)
 SELECT 1, 'admin', '系统管理员', '242200211999',
-       'admin', 1
+       'admin', 1, 1, NULL, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_user WHERE username = 'admin');
 
 -- 动态角色、菜单、按钮与数据范围
@@ -150,7 +154,7 @@ VALUES
 -- 普通管理员种子账号：10 位数字账号，密码 242200211999 明文入库。
 -- WHERE NOT EXISTS 保证重复执行初始化脚本时不会覆盖已修改的密码。
 INSERT INTO sys_user
-  (id, username, real_name, password, role, role_id, status, must_change_password)
+  (id, username, real_name, password, role, role_id, status, org_id, must_change_password)
 SELECT
   2,
   '6103634496',
@@ -159,6 +163,7 @@ SELECT
   'admin',
   998254657925762958,
   1,
+  NULL,
   0
 WHERE NOT EXISTS (SELECT 1 FROM sys_user WHERE username = '6103634496');
 

@@ -3,6 +3,7 @@ package com.guizhou.survey.auth.service;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
+import com.guizhou.survey.auth.api.vo.AreaAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
@@ -97,4 +98,10 @@ public interface SysUserService {
      * @return 学校后台账号列表
      */
     List<SchoolAccountExportRowVO> listSchoolAccountsForExport();
+
+    /** 市州机构后台账号导出数据，不包含超级管理员。 */
+    List<AreaAccountExportRowVO> listCityAccountsForExport();
+
+    /** 区县机构后台账号导出数据，不包含超级管理员。 */
+    List<AreaAccountExportRowVO> listCountyAccountsForExport();
 }

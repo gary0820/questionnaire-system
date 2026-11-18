@@ -61,7 +61,7 @@ public class AdminLoginSnapshotSyncManager {
 
         task.setStatus(LoginSyncTaskStatus.RUNNING);
         task.setStartedAt(System.currentTimeMillis());
-        task.setMessage("正在同步后台账号登录快照");
+        task.setMessage("正在同步全部后台账号登录快照");
         taskStore.update(NAMESPACE, task);
 
         long scanned = 0L;
@@ -100,7 +100,8 @@ public class AdminLoginSnapshotSyncManager {
                 }
             }
 
-            boolean complete = scanned == cached && snapshotCache.finishSync(taskId);
+            boolean allRowsScanned = task.getTotal() == null || scanned >= task.getTotal();
+            boolean complete = allRowsScanned && scanned == cached && snapshotCache.finishSync(taskId);
             task.setScanned(scanned);
             task.setCached(cached);
             task.setTrusted(complete);
@@ -108,7 +109,7 @@ public class AdminLoginSnapshotSyncManager {
             task.setFinishedAt(System.currentTimeMillis());
             if (complete) {
                 task.setStatus(LoginSyncTaskStatus.SUCCESS);
-                task.setMessage("同步完成");
+                task.setMessage("全部后台账号同步完成");
             } else {
                 task.setStatus(LoginSyncTaskStatus.FAILED);
                 task.setMessage("同步结束，但部分账号未写入 Redis；登录会回查数据库，请重新执行同步");

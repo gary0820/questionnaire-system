@@ -14,6 +14,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,6 +66,35 @@ class AdminLoginSnapshotSyncManagerTest {
         assertEquals(100, task.getProgress());
         assertTrue(task.getTrusted());
         verify(taskStore).finish("admin", task);
+    }
+
+    @Test
+    void start_syncsAllAccountsAcrossMultipleBatches() {
+        LoginSyncTaskVO task = task("admin-task-all");
+        when(taskStore.begin("admin")).thenReturn(new LoginSnapshotSyncTaskStore.StartResult(task, true));
+        when(taskStore.find("admin", "admin-task-all")).thenReturn(task);
+        when(sysUserMapper.selectCount(isNull())).thenReturn(5001L);
+
+        List<SysUser> firstBatch = new ArrayList<>(5000);
+        for (long id = 1L; id <= 5000L; id++) {
+            SysUser user = user(id);
+            user.setStatus(id % 2 == 0 ? 0 : 1);
+            user.setRoleId(id % 3 + 1);
+            firstBatch.add(user);
+        }
+        when(sysUserMapper.selectList(any())).thenReturn(firstBatch, List.of(user(5001L)));
+        when(snapshotCache.writeBatchToShadow(eq("admin-task-all"), any())).thenReturn(5000, 1);
+        when(snapshotCache.finishSync("admin-task-all")).thenReturn(true);
+
+        Runnable background = captureBackground();
+        manager.start();
+        background.run();
+
+        assertEquals(LoginSyncTaskStatus.SUCCESS, task.getStatus());
+        assertEquals(5001L, task.getScanned());
+        assertEquals(5001L, task.getCached());
+        assertEquals("全部后台账号同步完成", task.getMessage());
+        assertTrue(task.getTrusted());
     }
 
     @Test

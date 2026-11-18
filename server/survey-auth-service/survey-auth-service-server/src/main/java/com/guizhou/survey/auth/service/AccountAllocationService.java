@@ -29,7 +29,7 @@ import java.security.*;
 import java.time.LocalDateTime;
 import java.util.*;
 
-/** 按学校批量分配，可幂等重试，已有账号永不自动重置。@author survey @since 2026-11-10 */
+/** 按机构批量分配，可幂等重试，已有账号永不自动重置。@author survey @since 2026-11-10 */
 @Service
 @Slf4j
 @RequiredArgsConstructor
@@ -57,7 +57,7 @@ public class AccountAllocationService {
         if (DataScope.fromCode(role.getDataScope()) == DataScope.ALL) {
             throw new BizException(ResultCode.BIZ_ERROR, "“全部机构”角色不能按机构批量分配，请使用新增账号");
         }
-        List<Long> ids = allocationOrgIds(dto.getOrgIds());
+        List<Long> ids = allocationOrgIds(role, dto.getOrgIds());
         Map<Long, SysOrg> activeOrgs = orgCatalog.requireActiveAll(ids);
         Map<Long, SysUser> existingByOrg = existingUsersByOrg(role.getId(), ids);
         List<AccountAllocationVO.Item> rows = new ArrayList<>();
@@ -83,7 +83,7 @@ public class AccountAllocationService {
             throw new BizException(ResultCode.BIZ_ERROR, "“全部机构”角色不能按机构批量分配，请使用新增账号");
         }
         Long actor = UserContext.require().getUserId();
-        List<Long> ids = allocationOrgIds(dto.getOrgIds());
+        List<Long> ids = allocationOrgIds(role, dto.getOrgIds());
         String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                 .digest((dto.getRoleId() + ":" + ids).getBytes(StandardCharsets.UTF_8)));
         AccountAllocation existingBatch = batchMapper.selectOne(new LambdaQueryWrapper<AccountAllocation>()
@@ -124,7 +124,7 @@ public class AccountAllocationService {
             try {
                 userMapper.insert(user);
             } catch (org.springframework.dao.DuplicateKeyException exception) {
-                throw new BizException(ResultCode.BIZ_ERROR, "该学校已分配相同角色账号");
+                throw new BizException(ResultCode.BIZ_ERROR, "该机构已分配相同角色账号");
             }
             createdUsers.add(user);
             csv.append(CsvUtils.cell(item.getOrgName()))
@@ -265,8 +265,14 @@ public class AccountAllocationService {
         }).sorted().toList();
     }
 
-    private List<Long> allocationOrgIds(List<Long> requestedIds) {
+    private List<Long> allocationOrgIds(SysRole role, List<Long> requestedIds) {
         List<Long> normalized = normalizeOrgIds(requestedIds);
+        if (!RoleOrgPolicy.SCHOOL_ADMIN_ROLE_KEY.equals(role.getRoleKey())) {
+            if (normalized.isEmpty()) {
+                throw new BizException(ResultCode.BIZ_ERROR, "请至少选择一个机构");
+            }
+            return normalized;
+        }
         List<SysOrg> all = orgCatalog.listAll();
         Map<Long, SysOrg> byId = all.stream()
                 .collect(java.util.stream.Collectors.toMap(SysOrg::getId, value -> value));

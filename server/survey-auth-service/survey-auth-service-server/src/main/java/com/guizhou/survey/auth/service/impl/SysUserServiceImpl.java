@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
+import com.guizhou.survey.auth.api.vo.AreaAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
@@ -385,6 +386,59 @@ public class SysUserServiceImpl implements SysUserService {
         }
         return new SchoolAccountExportRowVO(city, county, school == null ? "" : school.getName(),
                 user.getUsername(), AdminAccountCredentialService.DEFAULT_PASSWORD);
+    }
+
+    @Override
+    public List<AreaAccountExportRowVO> listCityAccountsForExport() {
+        return listAreaAccountsForExport("city");
+    }
+
+    @Override
+    public List<AreaAccountExportRowVO> listCountyAccountsForExport() {
+        return listAreaAccountsForExport("county");
+    }
+
+    private List<AreaAccountExportRowVO> listAreaAccountsForExport(String orgType) {
+        PermissionChecker.require(PermissionCodes.USER_DOWNLOAD);
+        List<SysOrg> organizations = orgCatalog.listAll();
+        Map<Long, SysOrg> byId = organizations.stream()
+                .collect(Collectors.toMap(SysOrg::getId, org -> org));
+        List<SysUser> users = sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                .select(SysUser::getId, SysUser::getOrgId, SysUser::getRoleId,
+                        SysUser::getUsername, SysUser::getRealName)
+                .orderByAsc(SysUser::getOrgId).orderByAsc(SysUser::getUsername));
+        Map<Long, SysRole> rolesById = rbacService.findRolesByIds(users.stream()
+                .map(SysUser::getRoleId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+
+        List<AreaAccountExportRowVO> rows = new ArrayList<>();
+        for (SysUser user : users) {
+            SysOrg org = user.getOrgId() == null ? null : byId.get(user.getOrgId());
+            if (org == null || !orgType.equals(org.getType())) {
+                continue;
+            }
+            SysRole role = rolesById.get(user.getRoleId());
+            if (role == null || Integer.valueOf(1).equals(role.getSuperAdmin())) {
+                continue;
+            }
+            String city = null;
+            String county = null;
+            if ("city".equals(orgType)) {
+                city = org.getName();
+            } else {
+                county = org.getName();
+                SysOrg parent = byId.get(org.getParentId());
+                if (parent != null && "city".equals(parent.getType())) {
+                    city = parent.getName();
+                }
+            }
+            rows.add(new AreaAccountExportRowVO(city, county, org.getName(), user.getUsername(),
+                    user.getRealName(), role.getRoleName(), AdminAccountCredentialService.DEFAULT_PASSWORD));
+        }
+        log.info("[{}账号导出] 账号 {} 行，角色 {} 个，命中账号 {} 行",
+                "city".equals(orgType) ? "市" : "区县", users.size(), rolesById.size(), rows.size());
+        return rows;
     }
 
     /** 停用账号也仍占用机构；编辑时排除当前账号，不误报自身绑定。 */

@@ -102,6 +102,40 @@ class AccountAllocationServiceTest {
     }
 
     @Test
+    void previewCreatesCountyAccountAtSelectedCountyForCountyRole() {
+        SysRole role = role(11L, DataScope.ORG_AND_DESCENDANTS.getCode());
+        role.setRoleKey("county_admin");
+        role.setRoleName("区县管理员");
+        when(rbacService.requireEnabledRole(role.getId())).thenReturn(role);
+        Map<Long, SysOrg> organizations = organizationTree();
+        when(orgCatalog.listAll()).thenReturn(new ArrayList<>(organizations.values()));
+        when(orgCatalog.requireActiveAll(any())).thenReturn(organizations);
+        when(userMapper.selectList(any())).thenReturn(List.of());
+
+        var preview = service.preview(request(List.of(3L), role.getId()));
+
+        assertThat(preview).extracting(item -> item.getOrgId()).containsExactly(3L);
+        assertThat(preview).extracting(item -> item.getOrgName()).containsExactly("云岩区");
+    }
+
+    @Test
+    void previewCreatesCityAccountAtSelectedCityForCityRole() {
+        SysRole role = role(12L, DataScope.ORG_AND_DESCENDANTS.getCode());
+        role.setRoleKey("city_admin");
+        role.setRoleName("市管理员");
+        when(rbacService.requireEnabledRole(role.getId())).thenReturn(role);
+        Map<Long, SysOrg> organizations = organizationTree();
+        when(orgCatalog.listAll()).thenReturn(new ArrayList<>(organizations.values()));
+        when(orgCatalog.requireActiveAll(any())).thenReturn(organizations);
+        when(userMapper.selectList(any())).thenReturn(List.of());
+
+        var preview = service.preview(request(List.of(2L), role.getId()));
+
+        assertThat(preview).extracting(item -> item.getOrgId()).containsExactly(2L);
+        assertThat(preview).extracting(item -> item.getOrgName()).containsExactly("贵阳市");
+    }
+
+    @Test
     void previewAllowsMoreThanFiveHundredSchools() {
         SysRole role = role(10L, DataScope.ORG_ONLY.getCode());
         when(rbacService.requireEnabledRole(role.getId())).thenReturn(role);

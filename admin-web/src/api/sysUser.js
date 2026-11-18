@@ -66,3 +66,5 @@ export const previewAllocation = data => request.post('/user/admin/allocation/pr
 export const allocateAccounts = data => request.post('/user/admin/allocation', data, { timeout: 120000 })
 export const allocationHistory = () => request.get('/user/admin/allocation')
 export const schoolAccountExportUrl = '/user/admin/school-export'
+export const cityAccountExportUrl = '/user/admin/city-export'
+export const countyAccountExportUrl = '/user/admin/county-export'

@@ -5,6 +5,7 @@ import com.guizhou.survey.auth.api.dto.SysUserBatchDeleteRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPasswordRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
+import com.guizhou.survey.auth.api.vo.AreaAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
@@ -73,7 +74,7 @@ public class SysUserController {
 
     /** 提交后台账号登录快照全量同步任务，立即返回 taskId。 */
     @Operation(summary = "提交后台账号登录快照同步任务",
-            description = "异步执行：立即返回 taskId，后台分批同步，通过任务状态接口查询进度")
+            description = "异步执行：立即返回 taskId，后台分批同步 sys_user 全部账号，通过任务状态接口查询进度")
     @PostMapping("/api/user/admin/sync-login-snapshot")
     @RequirePermission(PermissionCodes.USER_SYNC)
     public Result<LoginSyncTaskVO> startLoginSnapshotSync() {
@@ -112,6 +113,22 @@ public class SysUserController {
     public void exportSchoolAccounts(HttpServletResponse response) {
         ExcelUtils.export(response, "学校管理员账号", SchoolAccountExportRowVO.class,
                 sysUserService.listSchoolAccountsForExport());
+    }
+
+    /** 导出直接绑定市州机构的后台账号。 */
+    @GetMapping("/api/user/admin/city-export")
+    @RequirePermission(PermissionCodes.USER_DOWNLOAD)
+    public void exportCityAccounts(HttpServletResponse response) {
+        ExcelUtils.export(response, "市管理员账号", AreaAccountExportRowVO.class,
+                sysUserService.listCityAccountsForExport());
+    }
+
+    /** 导出直接绑定区县机构的后台账号。 */
+    @GetMapping("/api/user/admin/county-export")
+    @RequirePermission(PermissionCodes.USER_DOWNLOAD)
+    public void exportCountyAccounts(HttpServletResponse response) {
+        ExcelUtils.export(response, "区县管理员账号", AreaAccountExportRowVO.class,
+                sysUserService.listCountyAccountsForExport());
     }
 
     /**

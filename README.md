@@ -121,7 +121,8 @@ Remove-Item Env:SURVEY_ADMIN_PASSWORD
 ⚠️ 每个脚本自带 `CREATE DATABASE` + `USE`，直接按文件跑；跨库无物理外键。
 ⚠️ **加一套新问卷必须手工往 `exam_role_questionnaire` 插一行**（改 `survey_auth.sql`），
 漏了登录页就看不到这套卷。映射按 `questionnaire_id` 插，id 以 `survey_question.sql` 的 14 套为准。
-⚠️ `sys_user`、`exam_role`、`question`、`question_rule` 默认只留主键；
+⚠️ `sys_user`建立登录名、机构+角色唯一索引，以及角色+机构、机构+登录名等查询索引；
+`exam_role`、`question`、`question_rule` 默认只留主键；
 `exam_user` 建立 `uk_username` 登录唯一索引、`idx_user_count(id)` 窄计数索引，
 以及姓名、学校、市/区县、角色+状态等查询索引；
 `exam_role_questionnaire` 建立角色+问卷唯一索引；`answer` 建立全局时间、问卷计数、
@@ -138,6 +139,8 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_exam.sql
 
 > 密码统一明文存储。历史 BCrypt 数据执行 `sql/migrations/20261113_remove_password_hashing.sql`，
 > 并在账号下次成功登录时由服务端回写为明文。
+> 已有库若缺少后台账号批量分配/导出索引，执行
+> `sql/migrations/20261118_auth_account_query_indexes.sql`。
 
 角色管理、菜单管理和角色菜单授权的完整数据快照在
 `sql/data/survey_auth_rbac_full.sql`。迁移后如需把当前完整 RBAC 数据同步到另一个库：
@@ -443,7 +446,7 @@ cd server && mvn test
 
 ### 后台账号登录快照
 
-后台账号管理页提供“同步到 Redis”，对应异步接口：
+后台账号管理页的“同步全部账号”会把 `sys_user` 全表账号（学校、区县、市州及无机构账号）分批同步到 Redis，对应异步接口：
 
 - `POST /api/user/admin/sync-login-snapshot`：提交全量同步并立即返回 `taskId`
 - `GET /api/user/admin/sync-login-snapshot/{taskId}`：轮询扫描数、写入数和最终状态
