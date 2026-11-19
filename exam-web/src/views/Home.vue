@@ -1,8 +1,8 @@
 <template>
   <exam-layout class="exam-home" :class="{ 'is-answering': !!paper }"
     :hero-icon="paper ? 'el-icon-edit-outline' : 'el-icon-user-solid'"
-    :hero-title="paper ? '问卷填答' : '确认答卷信息'"
-    :hero-sub="paper ? '请根据实际情况填写问卷' : '请核对下方信息是否与本人一致，确认无误后开始答题'">
+    :hero-title="submitted ? '答卷结果' : (paper ? '问卷填答' : '确认答卷信息')"
+    :hero-sub="submitted ? '本次填答已结束' : (paper ? '请根据实际情况填写问卷' : '请核对下方信息是否与本人一致，确认无误后开始答题')">
     <div v-if="!paper" class="exam-card">
       <div class="info-grid">
         <div class="info-cell" v-for="cell in cells" :key="cell.label">
@@ -30,18 +30,15 @@
       <el-card v-if="submitted" shadow="never" class="submit-success">
         <i class="el-icon-success submit-success__icon"></i>
         <h3>问卷提交成功</h3>
-        <p>本次答案已受理。你可以再次填写，也可以返回选择其他问卷。</p>
-        <div class="submit-success__actions">
-          <el-button type="primary" @click="retryAnswering">再次填写</el-button>
-          <el-button @click="changeQuestionnaire">返回选择问卷</el-button>
-        </div>
+        <p>感谢参与！如需填写其他问卷，请返回问卷选择页。</p>
+        <el-button type="primary" class="submit-success__return" @click="changeQuestionnaire">返回选择问卷</el-button>
       </el-card>
 
       <template v-else>
       <el-card shadow="never" class="paper-header">
         <div slot="header" class="paper-heading">{{ paper.questionnaire.name }}</div>
         <p class="paper-summary">
-          当前显示 {{ visibleQuestions.length }} 题 · {{ paper.rules.length }} 条跳转规则 · 允许多次提交
+          当前显示 {{ visibleQuestions.length }} 题 · {{ paper.rules.length }} 条跳转规则
         </p>
         <el-alert v-if="submitError" :title="submitError" type="error" :closable="false" show-icon />
       </el-card>
@@ -50,7 +47,7 @@
         <div class="paper-main">
           <question-list :questions="visibleQuestions" :answers="answers" :errors="errors" @answer="onAnswer" />
           <div v-if="visibleQuestions.length" class="paper-actions">
-            <span>提交后仍可再次填写，答卷管理会保留每次提交记录。</span>
+            <span>请核对答案，确认无误后提交。</span>
             <gradient-button class="paper-actions__submit" :loading="submitting" @click="openSubmit">提交问卷</gradient-button>
           </div>
         </div>
@@ -232,17 +229,6 @@ export default {
       }
     },
 
-    retryAnswering () {
-      this.submitted = false
-      this.answers = initAnswers(this.paper.questions)
-      this.ruleState = { states: {}, questions: this.paper.questions }
-      this.errors = {}
-      this.validationErrors = []
-      this.currentId = null
-      this.submitError = ''
-      this.recalculateRules()
-    },
-
     jumpToQuestion (id) {
       this.currentId = id
       const target = document.getElementById('q-' + id)
@@ -384,9 +370,14 @@ export default {
 }
 .submit-success {
   width: 100%;
-  max-width: 680px;
-  margin: 48px auto;
+  max-width: 520px;
+  box-sizing: border-box;
+  margin: 16px auto 32px;
+  border-radius: 12px;
   text-align: center;
+}
+.submit-success ::v-deep .el-card__body {
+  padding: 32px 24px;
 }
 .submit-success__icon {
   color: #67c23a;
@@ -397,16 +388,13 @@ export default {
   color: #303133;
 }
 .submit-success p {
+  margin: 0;
   color: #606266;
   line-height: 1.7;
 }
-.submit-success__actions {
+.submit-success__return {
   margin-top: 20px;
-  display: flex;
-  justify-content: center;
-}
-.submit-success__actions ::v-deep .el-button {
-  margin: 0 6px;
+  min-width: 160px;
 }
 .paper-content {
   display: flex;
@@ -486,11 +474,8 @@ export default {
   .submit-success {
     margin: 20px auto;
   }
-  .submit-success__actions {
-    flex-direction: column;
-  }
-  .submit-success__actions ::v-deep .el-button {
-    margin: 6px 0;
+  .submit-success ::v-deep .el-card__body {
+    padding: 24px 16px;
   }
 }
 @media (max-width: 600px) {

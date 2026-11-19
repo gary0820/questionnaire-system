@@ -62,7 +62,10 @@ function page (fetchQuestionPaper, questionnaireId = fixture.id, submitPaper = a
   const vm = new Vue(component)
   const redirects = []
   vm.$store = { state: { profile: { userId: '1001', questionnaireId } }, getters: {} }
-  vm.$router = { replace: target => redirects.push(target) }
+  vm.$router = {
+    replace: target => redirects.push(target),
+    push: target => redirects.push(target)
+  }
   return { vm, redirects }
 }
 
@@ -219,9 +222,9 @@ test('答题卡按渲染器真实锚点定位题目', () => {
   }
 })
 
-test('未触发规则时按可见题目提交，并进入成功状态', async () => {
+test('未触发规则时按可见题目提交，成功后可返回选卷', async () => {
   const submitted = []
-  const { vm } = page(async () => paper(), fixture.id, async (answers, submissionId) => {
+  const { vm, redirects } = page(async () => paper(), fixture.id, async (answers, submissionId) => {
     submitted.push({ answers, submissionId })
   })
   await vm.start()
@@ -233,7 +236,10 @@ test('未触发规则时按可见题目提交，并进入成功状态', async ()
   assert.equal(submitted[0].answers[0].questionId, Number(fixture.questions[0].id))
   assert.equal(submitted[0].submissionId, 'submission-1001-' + fixture.id)
 
-  vm.retryAnswering()
-  assert.equal(vm.submitted, false)
-  assert.equal(vm.answers[String(fixture.questions[0].id)], undefined)
+  assert.equal(vm.retryAnswering, undefined)
+  const successCard = home.template.content.match(/<el-card v-if="submitted"[\s\S]*?<\/el-card>/)[0]
+  assert.doesNotMatch(successCard, /再次填写|retryAnswering/)
+  assert.match(successCard, /@click="changeQuestionnaire">返回选择问卷/)
+  vm.changeQuestionnaire()
+  assert.deepEqual(redirects, ['/questionnaires'])
 })
