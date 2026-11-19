@@ -4,22 +4,42 @@
       title="后台账号"
     >
       <template #actions>
-        <el-button v-permission="'system:org:sync'" size="small" :loading="orgSyncing"
-          @click="syncSchoolOrganizations">同步学校信息</el-button>
-        <el-button v-permission="'system:user:sync'" size="small" icon="el-icon-refresh"
-          :title="'将全部后台账号同步到 Redis'" :loading="syncing"
-          @click="syncToRedis">{{ syncButtonText }}</el-button>
-        <el-button v-permission="'system:user:remove'" size="small" type="danger" plain
-          :disabled="!selectedRows.length" @click="batchDelete">批量删除</el-button>
-        <el-button v-permission="'system:user:download'" size="small"
-          @click="exportSchoolAccounts">导出学校账号</el-button>
-        <el-button v-permission="'system:user:download'" size="small"
-          @click="exportCountyAccounts">导出区县账号</el-button>
-        <el-button v-permission="'system:user:download'" size="small"
-          @click="exportCityAccounts">导出市账号</el-button>
-        <el-button v-permission="'system:user:allocate'" size="small" @click="openAllocation">批量分配</el-button>
-        <el-button v-permission="'system:user:history'" size="small" @click="openHistory">分配记录</el-button>
-        <el-button v-permission="'system:user:add'" size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增账号</el-button>
+        <!-- 手机端：只外露「新增账号」，其余收进「更多」下拉，避免 9 个按钮堆四行 -->
+        <template v-if="narrowScreen">
+          <el-button v-permission="'system:user:add'" type="primary" size="small" icon="el-icon-plus" @click="openCreate">新增账号</el-button>
+          <el-dropdown trigger="click" @command="handleMoreCommand">
+            <el-button size="small">更多<i class="el-icon-arrow-down el-icon--right" /></el-button>
+            <el-dropdown-menu slot="dropdown">
+              <el-dropdown-item v-permission="'system:org:sync'" command="syncOrg">同步学校信息</el-dropdown-item>
+              <el-dropdown-item v-permission="'system:user:sync'" command="syncAll">{{ syncButtonText }}</el-dropdown-item>
+              <el-dropdown-item v-permission="'system:user:remove'" command="batchDelete" :disabled="!selectedRows.length" divided>批量删除</el-dropdown-item>
+              <el-dropdown-item v-permission="'system:user:download'" command="exportSchool">导出学校账号</el-dropdown-item>
+              <el-dropdown-item v-permission="'system:user:download'" command="exportCounty">导出区县账号</el-dropdown-item>
+              <el-dropdown-item v-permission="'system:user:download'" command="exportCity">导出市账号</el-dropdown-item>
+              <el-dropdown-item v-permission="'system:user:allocate'" command="allocate" divided>批量分配</el-dropdown-item>
+              <el-dropdown-item v-permission="'system:user:history'" command="history">分配记录</el-dropdown-item>
+            </el-dropdown-menu>
+          </el-dropdown>
+        </template>
+        <!-- 电脑端：原样 9 个按钮，一个不动 -->
+        <template v-else>
+          <el-button v-permission="'system:org:sync'" size="small" :loading="orgSyncing"
+            @click="syncSchoolOrganizations">同步学校信息</el-button>
+          <el-button v-permission="'system:user:sync'" size="small" icon="el-icon-refresh"
+            :title="'将全部后台账号同步到 Redis'" :loading="syncing"
+            @click="syncToRedis">{{ syncButtonText }}</el-button>
+          <el-button v-permission="'system:user:remove'" size="small" type="danger" plain
+            :disabled="!selectedRows.length" @click="batchDelete">批量删除</el-button>
+          <el-button v-permission="'system:user:download'" size="small"
+            @click="exportSchoolAccounts">导出学校账号</el-button>
+          <el-button v-permission="'system:user:download'" size="small"
+            @click="exportCountyAccounts">导出区县账号</el-button>
+          <el-button v-permission="'system:user:download'" size="small"
+            @click="exportCityAccounts">导出市账号</el-button>
+          <el-button v-permission="'system:user:allocate'" size="small" @click="openAllocation">批量分配</el-button>
+          <el-button v-permission="'system:user:history'" size="small" @click="openHistory">分配记录</el-button>
+          <el-button v-permission="'system:user:add'" size="small" type="primary" icon="el-icon-plus" @click="openCreate">新增账号</el-button>
+        </template>
       </template>
     </page-header>
 
@@ -30,7 +50,8 @@
     <aside class="org-sidebar">
       <el-button type="text" @click="selectAllAccounts">全部后台账号</el-button>
       <el-input v-model="orgFilter" size="small" placeholder="搜索机构" clearable />
-      <el-tree ref="orgTree" :data="orgTree" node-key="id" :props="{ label: 'name' }"
+      <el-tree v-if="orgTree.length" ref="orgTree" :data="orgTree" node-key="id" :props="{ label: 'name' }"
+        :default-expanded-keys="defaultExpandedOrgKeys"
         :filter-node-method="(value, node) => !value || node.name.includes(value)"
         highlight-current
         @node-click="selectOrg" />
@@ -45,22 +66,31 @@
       :total="total"
       :page.sync="page"
       :page-size.sync="pageSize"
+      :pager-layout="narrowScreen ? 'prev, pager, next' : 'total, sizes, prev, pager, next, jumper'"
+      :pager-count="narrowScreen ? 3 : 7"
       row-key="id"
       selection
+      :index="!narrowScreen"
       :selectable="canSelectAccount"
       @selection-change="selectedRows = $event"
       @page-change="handlePageChange"
       @size-change="handlePageSizeChange"
     >
-      <el-table-column prop="username" label="登录名" min-width="150" />
-      <el-table-column prop="realName" label="姓名" width="130" />
-      <el-table-column prop="orgName" label="所属机构" min-width="170" />
+      <!-- 手机端：操作列放最左，不用横滚到表格最右就能点 -->
+      <el-table-column v-if="narrowScreen" label="操作" width="62" align="center" class-name="su-op-col" label-class-name="su-op-head">
+        <template #default="{ row }">
+          <el-button v-if="row.roleKey !== 'super_admin'" type="primary" size="mini" class="su-op-btn" @click="openActions(row)">操作</el-button>
+        </template>
+      </el-table-column>
+      <el-table-column prop="username" label="登录名" :min-width="narrowScreen ? 60 : 150" show-overflow-tooltip />
+      <el-table-column v-if="!narrowScreen" prop="realName" label="姓名" width="130" />
+      <el-table-column prop="orgName" label="所属机构" :min-width="narrowScreen ? 60 : 170" show-overflow-tooltip />
       <el-table-column v-if="!narrowScreen" label="角色" width="130">
         <template #default="{ row }">
           <el-tag :type="row.roleKey === 'super_admin' ? 'danger' : 'info'" size="small">{{ row.roleName || row.roleKey }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="90">
+      <el-table-column label="状态" :width="narrowScreen ? 58 : 90">
         <template #default="{ row }">
           <status-tag :value="row.status" :map="statusMap" />
         </template>
@@ -69,7 +99,7 @@
       <el-table-column v-if="!narrowScreen" label="密码状态" width="110">
         <template #default="{ row }">{{ row.mustChangePassword === 1 ? '待首次改密' : '已设置' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="215" align="center" fixed="right">
+      <el-table-column v-if="!narrowScreen" label="操作" width="215" align="center" fixed="right">
         <template #default="{ row }">
           <template v-if="row.roleKey !== 'super_admin'">
             <el-button v-permission="'system:user:edit'" type="text" size="mini" @click="openEdit(row)">编辑</el-button>
@@ -88,6 +118,31 @@
     </pro-table>
     </section>
     </div>
+
+    <!-- 手机端：账号操作底部菜单 -->
+    <el-drawer v-if="narrowScreen" :visible.sync="actionVisible" direction="btt" size="auto"
+      :with-header="false" append-to-body class="su-action-sheet">
+      <div class="su-action-sheet__head">
+        <div class="su-action-sheet__title">账号操作</div>
+        <div class="su-action-sheet__sub" v-if="actionRow">{{ actionRow.username }} · {{ actionRow.orgName || '—' }}</div>
+      </div>
+      <div class="su-action-sheet__body">
+        <el-button v-permission="'system:user:edit'" class="su-action-sheet__btn" type="primary" @click="doActionEdit">编辑账号</el-button>
+        <el-button v-permission="'system:user:reset'" class="su-action-sheet__btn" type="warning" @click="doActionReset">重置密码</el-button>
+        <confirm-button
+          v-permission="'system:user:status'"
+          class="su-action-sheet__btn su-action-sheet__confirm"
+          type="danger"
+          size="medium"
+          :text="actionRow && actionRow.status === 1 ? '停用账号' : '启用账号'"
+          :message="actionRow && actionRow.status === 1
+            ? '停用后该账号立即掉线且无法再登录管理端，确定停用？'
+            : '启用后该账号可以重新登录管理端。'"
+          @confirm="doActionToggle"
+        />
+        <el-button class="su-action-sheet__btn su-action-sheet__cancel" @click="actionVisible = false">取消</el-button>
+      </div>
+    </el-drawer>
 
     <form-dialog
       :visible.sync="formOpen"
@@ -232,6 +287,7 @@ export default {
       roles: [],
       allocationOpen: false, allocationPreview: [], allocating: false, allocationRequest: null, allocationRoleId: null,
       historyOpen: false, history: [],
+      actionVisible: false, actionRow: null,   // 手机端底部操作菜单
 
       statusMap: { 1: ['启用', 'success'], 0: ['停用', 'info'] },
 
@@ -279,6 +335,10 @@ export default {
       })
       return roots
     },
+    /** 手机端默认展开机构树第一级，让左侧卡片直接显示市州、不留大片空白；电脑端保持折叠习惯 */
+    defaultExpandedOrgKeys () {
+      return this.narrowScreen ? this.orgTree.map(node => node.id) : []
+    },
     rules () {
       return {
         roleId: [{ required: true, message: '请选择后台角色', trigger: 'change' }],
@@ -295,6 +355,43 @@ export default {
   watch: { orgFilter (value) { this.$refs.orgTree?.filter(value) } },
 
   methods: {
+    /** 手机端「更多」下拉：按 command 转到原有按钮方法，逻辑不重复 */
+    handleMoreCommand (command) {
+      const map = {
+        syncOrg: this.syncSchoolOrganizations,
+        syncAll: this.syncToRedis,
+        batchDelete: this.batchDelete,
+        exportSchool: this.exportSchoolAccounts,
+        exportCounty: this.exportCountyAccounts,
+        exportCity: this.exportCityAccounts,
+        allocate: this.openAllocation,
+        history: this.openHistory
+      }
+      const fn = map[command]
+      if (fn) fn()
+    },
+
+    /** 手机端底部操作菜单：先关菜单再调原方法 */
+    openActions (row) {
+      this.actionRow = row
+      this.actionVisible = true
+    },
+    doActionEdit () {
+      const row = this.actionRow
+      this.actionVisible = false
+      if (row) this.openEdit(row)
+    },
+    doActionReset () {
+      const row = this.actionRow
+      this.actionVisible = false
+      if (row) this.resetPassword(row)
+    },
+    doActionToggle () {
+      const row = this.actionRow
+      this.actionVisible = false
+      if (row) this.toggleStatus(row)
+    },
+
     openAllocation () {
       this.allocationOpen = true
       this.allocationPreview = []
@@ -648,5 +745,22 @@ export default {
 @media (max-width: 1100px) {
   .account-layout { display: block; }
   .org-sidebar { max-height: 220px; margin-bottom: 16px; }
+}
+/* 手机端底部操作菜单：整行大按钮 + 44px 触摸热区，间距用 margin 不用 gap */
+.su-action-sheet__head { padding: 18px 20px 4px; text-align: center; }
+.su-action-sheet__title { font-size: 15px; font-weight: 600; color: #303133; }
+.su-action-sheet__sub { margin-top: 6px; font-size: 12px; color: #909399; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.su-action-sheet__body { padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); }
+.su-action-sheet__btn.el-button { display: block; width: 100%; height: 44px; margin: 0 0 12px; font-size: 15px; }
+.su-action-sheet__btn.el-button:last-child { margin-bottom: 0; }
+.su-action-sheet__cancel.el-button { color: #606266; }
+/* 手机端页头：标题与「新增/更多」按钮同排，机构侧栏卡片不要太高 */
+@media (max-width: 768px) {
+  .sys-user ::v-deep .page-header__actions { gap: 8px; flex-wrap: nowrap; }
+  .org-sidebar { max-height: 200px; }
+  /* 手机端操作列：按钮左右留足内边距，"操作"两字横排完整显示不截断 */
+  .su-op-col .cell { padding-left: 1px; padding-right: 1px; }
+  .sys-user ::v-deep .su-op-head .cell { padding-left: 0; padding-right: 0; white-space: nowrap; }
+  .su-op-btn.el-button { padding-left: 8px; padding-right: 8px; white-space: nowrap; }
 }
 </style>

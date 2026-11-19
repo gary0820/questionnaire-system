@@ -55,6 +55,7 @@
         :page-sizes="pageSizes"
         :total="total"
         :layout="pagerLayout"
+        :pager-count="pagerCount"
         @current-change="onCurrentChange"
         @size-change="onPageSizeChange"
       />
@@ -94,6 +95,7 @@ export default {
     pageSizes: { type: Array, default: () => [10, 20, 50, 100] },
     showPager: { type: Boolean, default: true },
     pagerLayout: { type: String, default: 'total, sizes, prev, pager, next, jumper' },
+    pagerCount: { type: Number, default: 7 },
 
     selection: { type: Boolean, default: false },
     selectable: { type: Function, default: null },
