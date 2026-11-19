@@ -12,22 +12,28 @@
               title="已发布内容被编辑后会回到草稿，须重新发布。物理删除不可恢复，不会删除历史答案，但可能无法还原原题。" />
     <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" />
     <pro-table :data="rows" :loading="loading" :total="rows.length" :show-pager="false"
-               :page-size="rows.length || 1" row-key="id">
-        <el-table-column prop="name" label="问卷名称" min-width="220" show-overflow-tooltip />
-      <el-table-column prop="qnCount" label="题目数" width="90" align="center">
+               :page-size="rows.length || 1" :index="!narrowScreen" row-key="id">
+      <!-- 手机端：操作放第一列，避开横滚；点开底部大按钮菜单 -->
+      <el-table-column v-if="narrowScreen" label="操作" width="92" align="center">
+        <template #default="{ row }">
+          <el-button type="primary" size="mini" @click="openActions(row)">操作</el-button>
+        </template>
+      </el-table-column>
+      <el-table-column prop="name" label="问卷名称" :min-width="narrowScreen ? 90 : 220" show-overflow-tooltip />
+      <el-table-column prop="qnCount" label="题目数" :width="narrowScreen ? 60 : 90" align="center">
         <template #default="{ row }"><router-link v-permission="'survey:question:view'" :to="'/question?questionnaireId=' + row.id">{{ row.qnCount }}</router-link></template>
       </el-table-column>
-      <el-table-column label="提交次数" width="110" align="center">
+      <el-table-column v-if="!narrowScreen" label="提交次数" width="110" align="center">
         <template #default="{ row }">{{ row.allowMultiple === 1 ? '允许多次' : '仅一次' }}</template>
       </el-table-column>
       <el-table-column v-if="!narrowScreen" prop="sortNo" label="排序号" width="80" />
-      <el-table-column label="状态" width="100">
+      <el-table-column label="状态" :width="narrowScreen ? 72 : 100">
         <template #default="{ row }"><status-tag :value="row.status" :map="statusMap" /></template>
       </el-table-column>
       <el-table-column v-if="!narrowScreen" label="创建时间" width="165">
         <template #default="{ row }">{{ row.createTime ? row.createTime.replace('T', ' ') : '—' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="250" align="center">
+      <el-table-column v-if="!narrowScreen" label="操作" width="250" align="center">
         <template #default="{ row }">
           <el-button v-permission="'survey:questionnaire:edit'" type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>
           <el-button v-permission="'survey:questionnaire:publish'" type="text" size="mini" :disabled="busy" :loading="busyId === row.id && busyAction === 'publish'" @click="publish(row)">{{ row.status === 1 ? '重新发布' : '发布' }}</el-button>
@@ -38,6 +44,22 @@
         </template>
       </el-table-column>
     </pro-table>
+    <el-drawer v-if="narrowScreen" :visible.sync="actionVisible" direction="btt" size="auto"
+               :with-header="false" :wrapper-closable="true" append-to-body destroy-on-close>
+      <div class="qn-manage__sheet">
+        <div class="qn-manage__sheet-title">问卷操作</div>
+        <div v-if="actionRow" class="qn-manage__sheet-name">{{ actionRow.name }}</div>
+        <el-button class="qn-manage__sheet-btn" type="primary" icon="el-icon-edit" :disabled="busy" @click="doActionEdit">编辑问卷</el-button>
+        <el-button class="qn-manage__sheet-btn" type="warning" icon="el-icon-upload2"
+                   :disabled="busy" :loading="busyId === actionRowId && busyAction === 'publish'" @click="doActionPublish">{{ actionRow && actionRow.status === 1 ? '重新发布' : '发布问卷' }}</el-button>
+        <el-button class="qn-manage__sheet-btn" icon="el-icon-share" @click="doActionRule">查看规则</el-button>
+        <confirm-button class="qn-manage__sheet-btn" type="danger" text="删除问卷" :disabled="busy"
+                        :loading="busyId === actionRowId && busyAction === 'delete'"
+                        message="将不可恢复地物理删除问卷、所有题目和关联规则；历史答案/角色映射不删除，但可能无法回显原题。确定删除？"
+                        @confirm="doActionDelete" />
+        <el-button class="qn-manage__sheet-btn qn-manage__sheet-cancel" @click="actionVisible = false">取消</el-button>
+      </div>
+    </el-drawer>
     <form-dialog :visible.sync="formOpen" :title="isEdit ? '编辑问卷' : '新增问卷'" :model="form"
                  :loading="saving" width="600px" @submit="save">
       <questionnaire-form v-model="form" :editing="isEdit" :initial-status="originalStatus" />
@@ -64,12 +86,14 @@ export default {
       rows: [], loading: false, loadError: '', saving: false, busyId: null, busyAction: '',
       syncing: false, syncPolling: false, syncTask: null,
       formOpen: false, isEdit: false, originalStatus: 0,
+      actionVisible: false, actionRow: null,
       form: { id: null, name: '', allowMultiple: 1, sortNo: 0, status: 0 },
       statusMap: { 0: ['草稿', 'info'], 1: ['已发布', 'success'], 2: ['已归档', 'warning'] }
     }
   },
   computed: {
     busy () { return this.loading || this.saving || this.busyId !== null },
+    actionRowId () { return this.actionRow ? this.actionRow.id : null },
     syncButtonText () {
       if (!this.syncing) return '同步到 Redis'
       return this.syncTask ? `后台同步中 ${this.syncTask.progress || 0}%` : '正在提交同步任务…'
@@ -129,6 +153,11 @@ export default {
       this.form = { id: row.id, name: row.name, allowMultiple: row.allowMultiple, sortNo: row.sortNo, status: row.status }
       this.formOpen = true
     },
+    openActions (row) { this.actionRow = row; this.actionVisible = true },
+    doActionEdit () { const row = this.actionRow; this.actionVisible = false; if (row) this.openEdit(row) },
+    doActionPublish () { const row = this.actionRow; this.actionVisible = false; if (row) this.publish(row) },
+    doActionRule () { const row = this.actionRow; this.actionVisible = false; if (row) this.$router.push('/rule?questionnaireId=' + row.id) },
+    doActionDelete () { const row = this.actionRow; this.actionVisible = false; if (row) this.remove(row) },
     async save () {
       if (this.saving) return
       let payload
@@ -179,4 +208,10 @@ export default {
 <style scoped>
 .qn-manage__notice { margin-bottom: 16px; }
 .qn-manage__link { margin: 0 12px; color: #409eff; text-decoration: none; }
+/* 手机端底部操作菜单：整行大按钮 + 44px 触摸热区，间距用 margin 不用 gap */
+.qn-manage__sheet { padding: 18px 20px calc(16px + env(safe-area-inset-bottom)); }
+.qn-manage__sheet-title { font-size: 15px; font-weight: 600; color: #303133; text-align: center; }
+.qn-manage__sheet-name { margin: 6px 0 16px; font-size: 12px; color: #909399; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qn-manage__sheet-btn.el-button { display: block; width: 100%; height: 44px; margin: 0 0 12px; font-size: 15px; }
+.qn-manage__sheet-btn.el-button:last-child { margin-bottom: 0; }
 </style>
