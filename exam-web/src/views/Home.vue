@@ -39,10 +39,7 @@
 
       <template v-else>
       <el-card shadow="never" class="paper-header">
-        <div slot="header" class="paper-heading">
-          <span class="card-title">{{ paper.questionnaire.name }}</span>
-          <el-button type="text" @click="changeQuestionnaire">换一套问卷</el-button>
-        </div>
+        <div slot="header" class="paper-heading">{{ paper.questionnaire.name }}</div>
         <p class="paper-summary">
           当前显示 {{ visibleQuestions.length }} 题 · {{ paper.rules.length }} 条跳转规则 · 允许多次提交
         </p>
@@ -357,16 +354,7 @@ export default {
   margin-bottom: 16px;
 }
 .paper-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.paper-heading > span {
-  flex: 1;
-  min-width: 0;
-}
-.paper-heading ::v-deep .el-button {
-  margin-left: 16px;
+  word-wrap: break-word;
 }
 .paper-summary {
   margin: 0 0 16px;
@@ -486,16 +474,7 @@ export default {
     padding: 14px;
   }
   .paper-heading {
-    align-items: flex-start;
-  }
-  .paper-heading > span {
     line-height: 1.5;
-  }
-  .paper-heading ::v-deep .el-button {
-    flex: none;
-    margin-left: 8px;
-    padding: 0;
-    white-space: nowrap;
   }
   .paper-summary {
     margin-bottom: 12px;
@@ -532,13 +511,6 @@ export default {
   }
   .paper-header ::v-deep .el-card__body {
     padding: 12px;
-  }
-  .paper-heading {
-    flex-direction: column;
-  }
-  .paper-heading ::v-deep .el-button {
-    align-self: flex-start;
-    margin: 6px 0 0;
   }
   .paper-summary {
     font-size: 12px;
