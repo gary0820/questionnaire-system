@@ -138,8 +138,8 @@ export default {
   },
 
   mounted() {
-    // matchMedia：窄屏进入抽屉模式；同一根断点（700px）沿用原有 CSS
-    var mq = window.matchMedia('(max-width: 700px)')
+    // matchMedia：窄屏进入抽屉模式；同一根断点（768px）与列隐藏/全局兜底一致
+    var mq = window.matchMedia('(max-width: 768px)')
     this.isMobile = mq.matches
     var handler = function (e) { this.isMobile = e.matches }.bind(this)
     if (mq.addEventListener) {
@@ -300,7 +300,7 @@ export default {
   background: rgba(0, 0, 0, 0.45);
 }
 
-@media (max-width: 700px) {
+@media (max-width: 768px) {
   .aside--drawer {
     position: fixed;
     top: 0;

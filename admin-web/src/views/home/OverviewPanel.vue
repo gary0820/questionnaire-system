@@ -428,7 +428,7 @@ export default {
   }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 768px) {
   .panel-toolbar {
     align-items: stretch;
   }

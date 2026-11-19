@@ -35,6 +35,19 @@
   }
 }
 
+/* ---------- 页头：标题 + 操作区 ---------- */
+/* 多个操作按钮(flex:none)横排时，会把左侧标题挤成竖排（"题目管理"竖着显示）。
+   窄屏改成上下排列：标题独占一行，按钮一行，都不被压缩。 */
+@media (max-width: 768px) {
+  .page-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .page-header__main {
+    width: 100%;
+  }
+}
+
 /* ---------- 表格 ---------- */
 /* flex 容器里的 el-table 溢出时把父级撑爆页面；min-width:0 让它收缩走内滚 */
 @media (max-width: 768px) {
@@ -61,6 +74,14 @@
   /* iOS 上 16px 以下字号会触发聚焦自动放大，页面跟着跳动 */
   .el-input__inner {
     font-size: 16px;
+  }
+
+  /* 查询栏里写死的 px 宽度（140~220px）在窄屏不许超过容器，
+     配合父级 flex-wrap 换行即可，不必逐个页面改行内 style */
+  .el-input,
+  .el-select,
+  .el-input-number {
+    max-width: 100%;
   }
 }
 

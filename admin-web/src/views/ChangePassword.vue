@@ -61,6 +61,6 @@ export default {
 </script>
 <style scoped>
 .password-page { min-height: 100vh; display: flex; justify-content: center; align-items: center; background: #f0f2f5; }
-.password-card { width: 440px; }
+.password-card { width: 440px; max-width: 100%; box-sizing: border-box; }
 p { color: #909399; }
 </style>
