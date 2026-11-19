@@ -18,22 +18,34 @@
         <section-card :title="currentQuestionnaire.name || '加载中'">
           <template #extra><el-tag size="small" :type="currentQuestionnaire.status === 1 ? 'success' : 'info'">{{ statusLabel }}</el-tag></template>
           <pro-table :data="filteredQuestions" :loading="loading" :total="filteredQuestions.length" :show-pager="false"
-                     :page-size="filteredQuestions.length || 1" row-key="id">
+                     :page-size="filteredQuestions.length || 1" :index="!narrowScreen" row-key="id">
             <template #toolbar>
-              <el-radio-group v-model="typeFilter" size="mini">
+              <el-select v-if="narrowScreen" v-model="typeFilter" size="mini" class="q-manage__type-select" placeholder="全部题型">
+                <el-option label="全部题型" value="" />
+                <el-option v-for="item in typeOptions" :key="item.value" :label="item.label" :value="String(item.value)" />
+              </el-select>
+              <el-radio-group v-else v-model="typeFilter" size="mini" class="q-manage__type-tabs">
                 <el-radio-button label="">全部</el-radio-button>
                 <el-radio-button v-for="item in typeOptions" :key="item.value" :label="String(item.value)">{{ item.label }}</el-radio-button>
               </el-radio-group>
             </template>
-        <el-table-column prop="qNo" label="题号" width="90" />
-            <el-table-column label="题型" width="90"><template #default="{ row }">{{ typeLabel(row.qType) }}</template></el-table-column>
-            <el-table-column prop="title" label="题干" min-width="220" show-overflow-tooltip />
+            <el-table-column v-if="!narrowScreen" prop="qNo" label="题号" width="90" />
+            <!-- 手机端：把「操作」挪到第一列，不用横滚到表格最右就能触发 -->
+            <el-table-column v-if="narrowScreen" label="操作" width="92" align="center">
+              <template #default="{ row }">
+                <el-button type="primary" size="mini" @click="openActions(row)">操作</el-button>
+              </template>
+            </el-table-column>
+            <el-table-column label="题型" :width="narrowScreen ? 80 : 90"><template #default="{ row }">{{ typeLabel(row.qType) }}</template></el-table-column>
+            <el-table-column prop="title" label="题干" :min-width="narrowScreen ? 120 : 180" show-overflow-tooltip />
             <el-table-column v-if="!narrowScreen" prop="section" label="所属部分" width="150" show-overflow-tooltip />
             <el-table-column v-if="!narrowScreen" label="必答" width="65"><template #default="{ row }">{{ row.isRequired === 1 ? '是' : '否' }}</template></el-table-column>
-            <el-table-column label="操作" width="140">
+            <el-table-column v-if="!narrowScreen" label="操作" width="140">
               <template #default="{ row }">
-                <el-button v-permission="'survey:question:edit'" type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>
-                <confirm-button v-permission="'survey:question:remove'" text="删除" :disabled="busy" message="将不可恢复地物理删除该题及以它为源/目的规则；已发布问卷会回草稿。历史答案不删除，但可能无法回显原题。" @confirm="removeQuestion(row)" />
+                <div class="q-manage__ops">
+                  <el-button v-permission="'survey:question:edit'" type="text" size="mini" :disabled="busy" @click="openEdit(row)">编辑</el-button>
+                  <confirm-button v-permission="'survey:question:remove'" text="删除" :disabled="busy" message="将不可恢复地物理删除该题及以它为源/目的规则；已发布问卷会回草稿。历史答案不删除，但可能无法回显原题。" @confirm="removeQuestion(row)" />
+                </div>
               </template>
             </el-table-column>
           </pro-table>
@@ -51,6 +63,18 @@
           <el-button :disabled="saving" @click="drawerVisible = false">取消</el-button>
           <el-button type="primary" :loading="saving" @click="saveDraft">保存</el-button>
         </div>
+      </div>
+    </el-drawer>
+    <!-- 手机端：点行首「操作」后从底部弹出的大按钮菜单 -->
+    <el-drawer v-if="narrowScreen" :visible.sync="actionVisible" direction="btt" size="290px"
+               :with-header="false" :wrapper-closable="true" append-to-body destroy-on-close>
+      <div class="q-manage__action-sheet">
+        <div class="q-manage__action-title">题目操作</div>
+        <div v-if="actionRow" class="q-manage__action-q">{{ typeLabel(actionRow.qType) }} · {{ actionRow.title }}</div>
+        <el-button class="q-manage__action-btn" type="primary" size="medium" icon="el-icon-edit" :disabled="busy" @click="doActionEdit">编辑题目</el-button>
+        <confirm-button class="q-manage__action-btn" type="danger" size="medium" text="删除题目" :disabled="busy"
+                        message="将不可恢复地物理删除该题及以它为源/目的规则；已发布问卷会回草稿。历史答案不删除，但可能无法回显原题。" @confirm="doActionDelete" />
+        <el-button class="q-manage__action-btn q-manage__action-cancel" size="medium" @click="actionVisible = false">取消</el-button>
       </div>
     </el-drawer>
   </div>
@@ -76,7 +100,8 @@ export default {
     return {
       questionnaires: [], currentId: null, questions: [], typeFilter: '',
       loading: false, loadError: '', saving: false, loadVersion: 0,
-      drawerVisible: false, isEdit: false, draft: emptyQuestion(null, 1)
+      drawerVisible: false, isEdit: false, draft: emptyQuestion(null, 1),
+      actionVisible: false, actionRow: null
     }
   },
   computed: {
@@ -143,6 +168,9 @@ export default {
       this.draft = { ...JSON.parse(JSON.stringify(row)), _originalType: row.qType }
       this.drawerVisible = true
     },
+    openActions (row) { this.actionRow = row; this.actionVisible = true },
+    doActionEdit () { const row = this.actionRow; this.actionVisible = false; if (row) this.openEdit(row) },
+    doActionDelete () { const row = this.actionRow; this.actionVisible = false; if (row) this.removeQuestion(row) },
     closeDrawer (done) { if (!this.saving) done() },
     async saveDraft () {
       if (this.saving) return
@@ -182,6 +210,22 @@ export default {
 
 <style scoped>
 .q-manage__notice { margin-bottom: 16px; }
+/* 题型筛选项多达 10 个，窄屏下 radio-button 会断成三行参差；
+   改成单行横向滚动，保留全部选项又不再挤乱。 */
+.q-manage__type-tabs { display: flex; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; }
+.q-manage__type-tabs::-webkit-scrollbar { height: 0; }
+/* 手机端题型筛选收成一个下拉框，避免 10 个按钮挤成多行 */
+.q-manage__type-select { width: 100%; max-width: 200px; }
+/* 操作列两个按钮默认会在窄列里上下换行，把行撑得很高；
+   用 nowrap 强制横排，间距用 margin（项目兼容红线不用 gap）。 */
+.q-manage__ops { display: flex; align-items: center; justify-content: center; flex-wrap: nowrap; white-space: nowrap; }
+.q-manage__ops .el-button + .el-button { margin-left: 4px; }
+/* 手机端底部操作菜单：整行大按钮 + 44px 触摸热区，间距用 margin 不用 gap */
+.q-manage__action-sheet { padding: 18px 20px calc(16px + env(safe-area-inset-bottom)); }
+.q-manage__action-title { font-size: 15px; font-weight: 600; color: #303133; text-align: center; }
+.q-manage__action-q { margin: 6px 0 16px; font-size: 12px; color: #909399; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-manage__action-btn.el-button { display: block; width: 100%; height: 44px; margin: 0 0 12px; font-size: 15px; }
+.q-manage__action-btn.el-button:last-child { margin-bottom: 0; }
 .q-manage__body, .q-manage__drawer { display: flex; gap: 20px; align-items: flex-start; }
 .q-manage__aside { width: 208px; flex: none; }
 .q-manage__main { flex: 1; min-width: 0; }
@@ -194,6 +238,6 @@ export default {
 @media (max-width: 1100px) {
   .q-manage__body, .q-manage__drawer { flex-direction: column; }
   .q-manage__aside { width: 100%; }
-  .q-manage__main, .q-manage__drawer-main, .q-manage__drawer-side { width: 100%; flex: 1 1 auto; }
+  .q-manage__main, .q-manage__drawer-main, .q-manage__drawer-side { width: 100%; flex: 1 1 auto; min-width: 0; }
 }
 </style>
