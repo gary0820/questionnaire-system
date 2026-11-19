@@ -51,4 +51,12 @@ export default {
 .input-field-editor__row > .input-field-editor__unit { flex: 0 0 85px; min-width: 85px; }
 .input-field-editor__bounds { margin: 6px 0 0 42px; color: #909399; }
 .input-field-editor__bounds .el-input { width: 130px; }
+/* 手机端：填空字段一行塞 5 个控件会挤成一团，
+   让名称输入占满首行，其余控件自然换行到第二行，清晰好点。仅窄屏生效。 */
+@media (max-width: 768px) {
+  .input-field-editor__row > .el-input:not(.input-field-editor__unit) { flex: 1 1 100%; }
+  .input-field-editor__unit { flex: 1 1 70px !important; min-width: 70px !important; }
+  .input-field-editor__bounds { margin-left: 0; }
+  .input-field-editor__bounds .el-input, .input-field-editor__fixed-value { width: 100%; }
+}
 </style>

@@ -1,5 +1,5 @@
 <template>
-  <el-form label-width="96px" size="small" class="question-editor" @submit.native.prevent>
+  <el-form :label-position="narrowScreen ? 'top' : 'right'" label-width="96px" size="small" class="question-editor" @submit.native.prevent>
     <el-form-item label="题目顺序">
       <el-input-number :value="value.orderNo" :min="1" :precision="0" @change="patch('orderNo', $event)" />
       <span class="question-editor__hint">同卷须为不重复的正整数；有规则引用时源题必须在前。</span>
@@ -232,5 +232,10 @@ export default {
   font-size: 12px;
   color: #e6a23c;
   line-height: 1.5;
+}
+/* 手机端标签已改为顶部对齐（见模板 label-position），控件独占整行；
+   说明文字改成块级另起一行，不再挤在数字框/开关旁边飘着。仅窄屏生效，PC 不变。 */
+@media (max-width: 768px) {
+  .question-editor__hint, .question-editor__warn { display: block; margin-top: 6px; }
 }
 </style>
