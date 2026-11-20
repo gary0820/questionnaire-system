@@ -9,6 +9,7 @@ import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.boot.autoconfigure.amqp.ConnectionFactoryCustomizer;
 import org.springframework.boot.autoconfigure.amqp.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -56,6 +57,18 @@ public class RabbitMqConfig {
     private static final int CONSUME_CORE_SIZE = 4;
     private static final int CONSUME_MAX_SIZE = 8;
     private static final int CONSUME_QUEUE_CAPACITY = 200;
+    /** 连接、握手和通道 RPC 与发布确认分别计时，避免单向断网时永久阻塞。 */
+    private static final int RABBIT_IO_TIMEOUT_MILLIS = 3_000;
+
+    /** 限制连接、握手及通道创建的等待时间。 */
+    @Bean
+    public ConnectionFactoryCustomizer rabbitIoTimeouts() {
+        return factory -> {
+            factory.setConnectionTimeout(RABBIT_IO_TIMEOUT_MILLIS);
+            factory.setHandshakeTimeout(RABBIT_IO_TIMEOUT_MILLIS);
+            factory.setChannelRpcTimeout(RABBIT_IO_TIMEOUT_MILLIS);
+        };
+    }
 
     @Bean
     public DirectExchange submitExchange() {

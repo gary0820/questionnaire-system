@@ -57,11 +57,13 @@ public class AnswerSubmitProducer {
                 rabbitTemplate.convertAndSend(RabbitMqConfig.SUBMIT_EXCHANGE,
                         RabbitMqConfig.SUBMIT_ROUTING_KEY, message, correlation);
             } catch (AmqpException e) {
+                RabbitChannelRecovery.abortTimedOutConnection(e);
                 log.error("交卷消息投递异常，转 Redis 暂存。submissionId={}, userId={}, questionnaireId={}",
                         message.getSubmissionId(), message.getUserId(), message.getQuestionnaireId(), e);
                 spoolOrFail(message, "投递异常", e);
                 return;
             } catch (RuntimeException e) {
+                RabbitChannelRecovery.abortTimedOutConnection(e);
                 log.error("交卷消息投递出现运行时异常，转 Redis 暂存。submissionId={}",
                         message.getSubmissionId(), e);
                 spoolOrFail(message, "投递运行时异常", e);

@@ -339,8 +339,15 @@ public class AnswerSubmitSpool {
         CorrelationData correlation = new CorrelationData(java.util.UUID.randomUUID().toString());
         AnswerSubmitMessage message = new AnswerSubmitMessage(entry.getSubmissionId(), entry.getUserId(),
                 entry.getQuestionnaireId(), entry.getAnswers());
-        rabbitTemplate.convertAndSend(RabbitMqConfig.SUBMIT_EXCHANGE, RabbitMqConfig.SUBMIT_ROUTING_KEY,
-                message, correlation);
+        try {
+            rabbitTemplate.convertAndSend(RabbitMqConfig.SUBMIT_EXCHANGE, RabbitMqConfig.SUBMIT_ROUTING_KEY,
+                    message, correlation);
+        } catch (RuntimeException e) {
+            // 通道创建超时等发送异常需要立即回到 pending，而不是等 processing 租约过期。
+            RabbitChannelRecovery.abortTimedOutConnection(e);
+            log.warn("交卷消息补投发送失败。submissionId={}", entry.getSubmissionId(), e);
+            return false;
+        }
         CorrelationData.Confirm confirm;
         try {
             confirm = correlation.getFuture().get(CONFIRM_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
