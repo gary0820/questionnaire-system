@@ -41,8 +41,8 @@
     </page-header>
 
     <el-alert :closable="false" type="info"
-      :title="'参测学校 ' + schoolOrgs.length + ' 所；已分配 ' + assignedSchoolCount
-        + ' 所；未分配 ' + (schoolOrgs.length - assignedSchoolCount) + ' 所。'" />
+      :title="'参测学校 ' + schoolOrgs.length + ' 所；已配置学校管理员 ' + assignedSchoolCount
+        + ' 所；未配置 ' + (schoolOrgs.length - assignedSchoolCount) + ' 所。'" />
     <div class="account-layout">
     <aside class="org-sidebar">
       <el-button type="text" @click="selectAllAccounts">全部后台账号</el-button>
@@ -265,7 +265,7 @@ export default {
         ? available.filter(org => org.type === expectedType)
         : available
     },
-    /** 只有学校节点需要学校管理员账号；省市县只是机构树层级，不参与分配统计。 */
+    /** 顶部覆盖统计只统计学校节点；市、区县管理员账号不参与该校数统计。 */
     schoolOrgs () { return this.orgs.filter(org => org.type === 'school') },
     orgTree () {
       const nodes = this.orgs.map(org => ({
