@@ -116,9 +116,10 @@
       title="导入名单"
       accept=".csv"
       :max-size="50"
-      :template-url="rosterTemplateUrl"
+      show-template
       hint="账号为唯一键，重复导入覆盖同账号（不动密码与启停状态）"
       :loading="importing"
+      @download-template="downloadRosterTemplate"
       @upload="doImport"
     />
     <import-dialog
@@ -127,9 +128,10 @@
       title="补录学校ID"
       accept=".csv"
       :max-size="50"
-      :template-url="schoolIdTemplateUrl"
+      show-template
       hint="CSV 填写账号和原始学校ID，只更新学校ID；请将编码列设为文本以保留前导零。"
       :loading="schoolIdImporting"
+      @download-template="downloadSchoolIdTemplate"
       @upload="doSchoolIdImport"
     />
   </div>
@@ -160,10 +162,15 @@ import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import UserForm from '@/components/biz/UserForm.vue'
 import RoleSelect from '@/components/biz/RoleSelect.vue'
 
-import { pageUser, createUser, importRows, importSchoolIds, updateUser, updateUserStatus, resetUserPassword, startLoginSnapshotSync, getLoginSnapshotSyncTask } from '@/api/user'
+import {
+  pageUser, createUser, importRows, importSchoolIds, updateUser, updateUserStatus,
+  resetUserPassword, startLoginSnapshotSync, getLoginSnapshotSyncTask,
+  rosterImportTemplateUrl, schoolIdImportTemplateUrl
+} from '@/api/user'
 import { listRoleOptions } from '@/api/role'
 import { readExamineeCsv, parseExamineeImportLine, parseSchoolIdImportLine } from '@/utils/examineeImport'
 import { AREA_OPTIONS } from '@/utils/areas'
+import { protectedDownload } from '@/utils/protectedDownload'
 import { displayErrorMessage, safeUserMessage } from '@shared/errorMessages.mjs'
 
 export default {
@@ -221,14 +228,6 @@ export default {
   },
 
   computed: {
-    rosterTemplateUrl () {
-      return process.env.BASE_URL + 'roster-import-template.csv'
-    },
-
-    schoolIdTemplateUrl () {
-      return process.env.BASE_URL + 'school-id-import-template.csv'
-    },
-
     /** 翻页/改每页条数都由 ProTable 通过 .sync 改这两个值，这里只负责监听 */
     pager () {
       return { page: this.page, size: this.pageSize }
@@ -262,6 +261,22 @@ export default {
   },
 
   methods: {
+    downloadRosterTemplate () {
+      return this.downloadTemplate(rosterImportTemplateUrl, '名单导入模板.csv')
+    },
+
+    downloadSchoolIdTemplate () {
+      return this.downloadTemplate(schoolIdImportTemplateUrl, '学校ID补录模板.csv')
+    },
+
+    async downloadTemplate (url, filename) {
+      try {
+        await protectedDownload(url, filename)
+      } catch (error) {
+        if (error instanceof Error) this.$message.error(displayErrorMessage(error, '模板下载失败，请稍后重试'))
+      }
+    },
+
     emptyForm () {
       return {
         // id 只在编辑时有值：新增走 POST，编辑走 PUT /api/user/{id}

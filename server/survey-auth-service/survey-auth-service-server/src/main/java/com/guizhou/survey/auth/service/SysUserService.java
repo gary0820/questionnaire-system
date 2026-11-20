@@ -1,10 +1,13 @@
 package com.guizhou.survey.auth.service;
 
+import com.guizhou.survey.auth.api.dto.SysUserImportRowDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
 import com.guizhou.survey.auth.api.vo.AreaAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
+import com.guizhou.survey.auth.api.vo.SysUserImportOrgReferenceVO;
+import com.guizhou.survey.auth.api.vo.SysUserImportResultVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
 
@@ -35,6 +38,16 @@ public interface SysUserService {
 
     /** 后台账号服务端分页，支持机构子树和关键字筛选。 */
     SysUserPageVO page(SysUserPageRequestDTO dto);
+
+    /**
+     * 导入市、区县、学校管理员。
+     *
+     * <p>逐行新增，不覆盖已有账号；登录名或同机构同角色冲突的行单独返回错误。
+     */
+    SysUserImportResultVO importUsers(List<SysUserImportRowDTO> rows);
+
+    /** 导入模板中的机构编码参考数据，仅包含当前可用的市、区县和学校。 */
+    List<SysUserImportOrgReferenceVO> listImportOrgReferences();
 
     /** 提交后台账号登录快照全量同步任务，立即返回任务信息。 */
     LoginSyncTaskVO startLoginSnapshotSync();

@@ -143,6 +143,8 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_exam.sql
 > `sql/migrations/20261118_auth_account_query_indexes.sql`。
 > 已上线过批量分配功能的旧库，还需执行
 > `sql/migrations/20261120_remove_account_allocation.sql` 清理分配字段和审计表。
+> 需要新增市、区县管理员角色和后台管理员导入权限时，执行
+> `sql/migrations/20261120_admin_account_import.sql`。
 
 角色管理、菜单管理和角色菜单授权的完整数据快照在
 `sql/data/survey_auth_rbac_full.sql`。迁移后如需把当前完整 RBAC 数据同步到另一个库：
@@ -151,7 +153,7 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_exam.sql
 mysql -uroot -p survey_auth < sql/data/survey_auth_rbac_full.sql
 ```
 
-该文件保存当前全部角色、58 个菜单节点和角色菜单关系，不删除额外创建的业务数据。
+该文件保存当前全部角色、59 个菜单节点和角色菜单关系，不删除额外创建的业务数据。
 
 ### 2. 启动 Redis
 

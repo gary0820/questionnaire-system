@@ -38,6 +38,13 @@ export function batchDeleteSysUsers (ids) {
   return request.post('/user/admin/batch-delete', { ids })
 }
 
+/** 导入学校、区县、市管理员；按“管理员类型 + sys_org.code”新增，不覆盖已有账号。 */
+export function importSysUsers (file) {
+  const data = new FormData()
+  data.append('file', file)
+  return request.post('/user/admin/import', data, { timeout: 120000 })
+}
+
 /** 提交后台账号登录快照全量同步任务，立即返回 taskId。 */
 export function startAdminLoginSnapshotSync () {
   return request.post('/user/admin/sync-login-snapshot')
@@ -50,6 +57,7 @@ export function getAdminLoginSnapshotSyncTask (taskId) {
 
 export const listOrgs = () => request.get('/org/tree')
 export const syncSchoolOrganizations = () => request.post('/org/sync-examinees', null, { timeout: 120000 })
+export const sysUserImportTemplateUrl = '/user/admin/import-template'
 export const schoolAccountExportUrl = '/user/admin/school-export'
 export const cityAccountExportUrl = '/user/admin/city-export'
 export const countyAccountExportUrl = '/user/admin/county-export'

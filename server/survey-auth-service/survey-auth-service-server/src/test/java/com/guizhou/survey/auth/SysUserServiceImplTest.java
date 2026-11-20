@@ -4,8 +4,10 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.guizhou.survey.auth.api.dto.SysUserImportRowDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
+import com.guizhou.survey.auth.api.vo.SysUserImportResultVO;
 import com.guizhou.survey.auth.entity.SysUser;
 import com.guizhou.survey.auth.entity.SysRole;
 import com.guizhou.survey.auth.entity.SysOrg;
@@ -43,6 +45,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -435,6 +438,101 @@ class SysUserServiceImplTest {
         }
         assertTrue(scopedOrgIds.contains(3L));
         assertTrue(scopedOrgIds.contains(4L));
+    }
+
+    @Test
+    void importCreatesCityCountyAndSchoolAdminsByOrgCode() {
+        SysOrg province = organization(1L, null, "province", "贵州省");
+        SysOrg city = organization(2L, 1L, "city", "贵阳市");
+        SysOrg county = organization(3L, 2L, "county", "云岩区");
+        SysOrg school = organization(4L, 3L, "school", "云岩区第一小学");
+        when(orgCatalog.listAll()).thenReturn(java.util.List.of(province, city, county, school));
+        stubImportRoles();
+        when(sysUserMapper.selectList(any())).thenReturn(java.util.List.of());
+        when(sysUserMapper.insert(any(SysUser.class))).thenReturn(1);
+
+        SysUserImportResultVO result = service.importUsers(java.util.List.of(
+                importRow(2, "市管理员", "city:2", "贵阳市", "city_admin", "市管理员A", "", "1"),
+                importRow(3, "区县管理员", "county:3", "云岩区", "county_admin", "区县管理员A", "123456", "启用"),
+                importRow(4, "学校管理员", "school:4", "云岩区第一小学", "school_admin", "学校管理员A", "", "0")
+        ));
+
+        assertEquals(3, result.getTotal());
+        assertEquals(3, result.getImported());
+        assertEquals(1, result.getCityImported());
+        assertEquals(1, result.getCountyImported());
+        assertEquals(1, result.getSchoolImported());
+        assertEquals(0, result.getFailed());
+
+        ArgumentCaptor<SysUser> captor = ArgumentCaptor.forClass(SysUser.class);
+        verify(sysUserMapper, times(3)).insert(captor.capture());
+        var users = captor.getAllValues().stream()
+                .collect(java.util.stream.Collectors.toMap(SysUser::getUsername, user -> user));
+        assertEquals(2L, users.get("city_admin").getOrgId());
+        assertEquals(3L, users.get("county_admin").getOrgId());
+        assertEquals(4L, users.get("school_admin").getOrgId());
+        assertEquals(10L, users.get("city_admin").getRoleId());
+        assertEquals(11L, users.get("county_admin").getRoleId());
+        assertEquals(12L, users.get("school_admin").getRoleId());
+        assertEquals("Aa123456", users.get("school_admin").getPassword());
+        assertEquals(0, users.get("school_admin").getStatus());
+        verify(adminLoginSnapshotCache).writeBatch(any());
+    }
+
+    @Test
+    void importReportsDuplicateAndTypeMismatchRowsWithoutStoppingOthers() {
+        SysOrg province = organization(1L, null, "province", "贵州省");
+        SysOrg city = organization(2L, 1L, "city", "贵阳市");
+        SysOrg county = organization(3L, 2L, "county", "云岩区");
+        SysOrg school = organization(4L, 3L, "school", "云岩区第一小学");
+        when(orgCatalog.listAll()).thenReturn(java.util.List.of(province, city, county, school));
+        stubImportRoles();
+        when(sysUserMapper.selectList(any())).thenReturn(java.util.List.of());
+        when(sysUserMapper.insert(any(SysUser.class))).thenReturn(1);
+
+        SysUserImportResultVO result = service.importUsers(java.util.List.of(
+                importRow(2, "学校管理员", "school:4", "云岩区第一小学", "school_admin", "张三", "", "1"),
+                importRow(3, "学校管理员", "school:4", "云岩区第一小学", "school_admin", "李四", "", "1"),
+                importRow(4, "学校管理员", "school:4", "云岩区第一小学", "school_admin_b", "王五", "", "1"),
+                importRow(5, "区县管理员", "school:4", "云岩区第一小学", "county_bad", "赵六", "", "1")
+        ));
+
+        assertEquals(4, result.getTotal());
+        assertEquals(1, result.getImported());
+        assertEquals(3, result.getFailed());
+        assertTrue(result.getErrors().stream().anyMatch(error ->
+                error.getReason().contains("登录名已存在或在本文件中重复")));
+        assertTrue(result.getErrors().stream().anyMatch(error ->
+                error.getReason().contains("该机构已经存在同类型管理员账号")));
+        assertTrue(result.getErrors().stream().anyMatch(error ->
+                error.getReason().contains("与管理员类型不匹配")));
+    }
+
+    private void stubImportRoles() {
+        SysRole cityRole = role(10L, 4);
+        cityRole.setRoleKey("city_admin");
+        SysRole countyRole = role(11L, 4);
+        countyRole.setRoleKey("county_admin");
+        SysRole schoolRole = role(12L, 3);
+        schoolRole.setRoleKey("school_admin");
+        when(rbacService.findEnabledRoleByKey("city_admin")).thenReturn(cityRole);
+        when(rbacService.findEnabledRoleByKey("county_admin")).thenReturn(countyRole);
+        when(rbacService.findEnabledRoleByKey("school_admin")).thenReturn(schoolRole);
+    }
+
+    private SysUserImportRowDTO importRow(Integer lineNo, String adminType, String orgCode,
+                                          String orgName, String username, String realName,
+                                          String password, String status) {
+        SysUserImportRowDTO row = new SysUserImportRowDTO();
+        row.setLineNo(lineNo);
+        row.setAdminType(adminType);
+        row.setOrgCode(orgCode);
+        row.setOrgName(orgName);
+        row.setUsername(username);
+        row.setRealName(realName);
+        row.setPassword(password);
+        row.setStatus(status);
+        return row;
     }
 
     private void stubViewer(Long orgId) {

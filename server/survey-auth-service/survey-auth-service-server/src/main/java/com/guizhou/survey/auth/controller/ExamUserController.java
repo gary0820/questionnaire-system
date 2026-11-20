@@ -19,6 +19,7 @@ import com.guizhou.survey.auth.api.vo.UserBriefVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.api.vo.UserSchoolIdVO;
 import com.guizhou.survey.auth.service.ExamUserService;
+import com.guizhou.survey.auth.service.ImportTemplateService;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.AuthHeaders;
 import com.guizhou.survey.common.auth.PermissionCodes;
@@ -26,6 +27,7 @@ import com.guizhou.survey.common.auth.RequirePermission;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -37,6 +39,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -69,6 +74,7 @@ import java.util.List;
 public class ExamUserController {
 
     private final ExamUserService examUserService;
+    private final ImportTemplateService importTemplateService;
 
     // ==================================================================================
     //  一、用户端：答卷者自己的操作（/api/exam/**）
@@ -234,6 +240,14 @@ public class ExamUserController {
         return Result.ok(examUserService.importUsers(rows, skipExisting));
     }
 
+    /** 下载完整名单导入模板；模板内容由后端统一定义。 */
+    @Operation(summary = "下载名单导入模板")
+    @GetMapping("/api/user/import/template")
+    @RequirePermission(PermissionCodes.ROSTER_IMPORT)
+    public void downloadRosterImportTemplate(HttpServletResponse response) throws IOException {
+        writeCsvTemplate(response, importTemplateService.rosterTemplate());
+    }
+
     @Operation(summary = "按账号补录学校ID")
     @PostMapping("/api/user/school-id/import")
     @RequirePermission(PermissionCodes.ROSTER_IMPORT)
@@ -241,10 +255,28 @@ public class ExamUserController {
         return Result.ok(examUserService.importSchoolIds(rows));
     }
 
+    /** 下载学校ID补录模板；模板内容由后端统一定义。 */
+    @Operation(summary = "下载学校ID补录模板")
+    @GetMapping("/api/user/school-id/import/template")
+    @RequirePermission(PermissionCodes.ROSTER_IMPORT)
+    public void downloadSchoolIdImportTemplate(HttpServletResponse response) throws IOException {
+        writeCsvTemplate(response, importTemplateService.schoolIdTemplate());
+    }
+
     @Hidden
     @PostMapping("/inner/user/school-ids")
     public Result<List<UserSchoolIdVO>> schoolIds(@RequestBody List<Long> userIds) {
         return Result.ok(examUserService.schoolIds(userIds));
+    }
+
+    private void writeCsvTemplate(HttpServletResponse response,
+                                  ImportTemplateService.ImportTemplate template) throws IOException {
+        response.setContentType("text/csv");
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        String encodedFilename = URLEncoder.encode(template.filename(), StandardCharsets.UTF_8)
+                .replace("+", "%20");
+        response.setHeader("Content-Disposition", "attachment;filename*=utf-8''" + encodedFilename);
+        response.getOutputStream().write(template.content().getBytes(StandardCharsets.UTF_8));
     }
 
     /**

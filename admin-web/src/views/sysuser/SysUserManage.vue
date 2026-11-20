@@ -11,6 +11,7 @@
             <el-dropdown-menu slot="dropdown">
               <el-dropdown-item v-permission="'system:org:sync'" command="syncOrg">同步学校信息</el-dropdown-item>
               <el-dropdown-item v-permission="'system:user:sync'" command="syncAll">{{ syncButtonText }}</el-dropdown-item>
+              <el-dropdown-item v-permission="'system:user:import'" command="importUsers">导入账号</el-dropdown-item>
               <el-dropdown-item v-permission="'system:user:remove'" command="batchDelete" :disabled="!selectedRows.length" divided>批量删除</el-dropdown-item>
               <el-dropdown-item v-permission="'system:user:download'" command="exportSchool">导出学校账号</el-dropdown-item>
               <el-dropdown-item v-permission="'system:user:download'" command="exportCounty">导出区县账号</el-dropdown-item>
@@ -25,6 +26,8 @@
           <el-button v-permission="'system:user:sync'" size="small" icon="el-icon-refresh"
             :title="'将全部后台账号同步到 Redis'" :loading="syncing"
             @click="syncToRedis">{{ syncButtonText }}</el-button>
+          <el-button v-permission="'system:user:import'" size="small" icon="el-icon-upload2"
+            @click="openImport">导入账号</el-button>
           <el-button v-permission="'system:user:remove'" size="small" type="danger" plain
             :disabled="!selectedRows.length" @click="batchDelete">批量删除</el-button>
           <el-button v-permission="'system:user:download'" size="small"
@@ -138,6 +141,19 @@
       </div>
     </el-drawer>
 
+    <import-dialog
+      ref="adminImportDlg"
+      :visible.sync="importOpen"
+      title="导入后台管理员"
+      accept=".xlsx,.xls"
+      :max-size="5"
+      show-template
+      :loading="importing"
+      hint="按“管理员类型 + 机构编码”导入；机构编码对应 sys_org.code，已有账号不会覆盖"
+      @download-template="downloadImportTemplate"
+      @upload="doImport"
+    />
+
     <form-dialog
       :visible.sync="formOpen"
       title="编辑后台账号"
@@ -183,13 +199,14 @@
 import PageHeader from '@/components/base/PageHeader.vue'
 import ProTable from '@/components/base/ProTable.vue'
 import FormDialog from '@/components/base/FormDialog.vue'
+import ImportDialog from '@/components/base/ImportDialog.vue'
 import StatusTag from '@/components/base/StatusTag.vue'
 import ConfirmButton from '@/components/base/ConfirmButton.vue'
 
 import {
   pageSysUsers, updateSysUser, updateSysUserStatus, resetSysUserPassword,
-  batchDeleteSysUsers, listOrgs, syncSchoolOrganizations as syncSchoolOrganizationsApi,
-  schoolAccountExportUrl,
+  batchDeleteSysUsers, importSysUsers, listOrgs, syncSchoolOrganizations as syncSchoolOrganizationsApi,
+  sysUserImportTemplateUrl, schoolAccountExportUrl,
   cityAccountExportUrl, countyAccountExportUrl,
   startAdminLoginSnapshotSync, getAdminLoginSnapshotSyncTask
 } from '@/api/sysUser'
@@ -200,7 +217,7 @@ import { listEnabledRoles } from '@/api/rbac'
 export default {
   name: 'SysUserManageView',
 
-  components: { PageHeader, ProTable, FormDialog, StatusTag, ConfirmButton },
+  components: { PageHeader, ProTable, FormDialog, ImportDialog, StatusTag, ConfirmButton },
 
   data () {
     return {
@@ -215,6 +232,8 @@ export default {
       formOpen: false,
       selectedRows: [],
       orgSyncing: false,
+      importing: false,
+      importOpen: false,
       syncing: false,
       syncTask: null,
       syncPolling: false,
@@ -241,8 +260,9 @@ export default {
     orgRequired () { return this.selectedRole && this.selectedRole.dataScope !== 1 },
     orgOptions () {
       const available = this.orgs.filter(org => org.status === 1)
-      return this.isSchoolRole(this.selectedRole)
-        ? available.filter(org => org.type === 'school')
+      const expectedType = this.roleOrgType(this.selectedRole)
+      return expectedType
+        ? available.filter(org => org.type === expectedType)
         : available
     },
     /** 只有学校节点需要学校管理员账号；省市县只是机构树层级，不参与分配统计。 */
@@ -251,7 +271,7 @@ export default {
       const nodes = this.orgs.map(org => ({
         ...org,
         children: [],
-        displayName: org.type === 'school' ? `${org.name} [${org.code}]` : org.name
+        displayName: `${org.name} [${org.code}]`
       }))
       const byId = new Map(nodes.map(node => [node.id, node]))
       const roots = []
@@ -287,6 +307,7 @@ export default {
       const map = {
         syncOrg: this.syncSchoolOrganizations,
         syncAll: this.syncToRedis,
+        importUsers: this.openImport,
         batchDelete: this.batchDelete,
         exportSchool: this.exportSchoolAccounts,
         exportCounty: this.exportCountyAccounts,
@@ -323,8 +344,8 @@ export default {
     dataScopeLabel (scope) {
       return ({ 1: '全部机构', 2: '指定机构子树', 3: '仅本机构', 4: '本机构及下级' })[scope] || '未配置'
     },
-    isSchoolRole (role) {
-      return role && role.roleKey === 'school_admin'
+    roleOrgType (role) {
+      return ({ city_admin: 'city', county_admin: 'county', school_admin: 'school' })[role?.roleKey] || ''
     },
 
     async loadData () {
@@ -536,6 +557,37 @@ export default {
           + result.countyCount + ' 个区县、' + result.schoolCount + ' 所学校')
       } finally {
         this.orgSyncing = false
+      }
+    },
+
+    openImport () {
+      this.importOpen = true
+    },
+
+    async downloadImportTemplate () {
+      try {
+        await protectedDownload(sysUserImportTemplateUrl, '后台管理员导入模板.xlsx')
+      } catch (error) {
+        if (error instanceof Error) this.$message.error(displayErrorMessage(error, '下载失败，请稍后重试'))
+      }
+    },
+
+    async doImport (file) {
+      this.importing = true
+      try {
+        const result = await importSysUsers(file)
+        this.$refs.adminImportDlg.setResult({
+          total: result.total || 0,
+          success: result.imported || 0,
+          failed: result.failed || 0,
+          message: result.message,
+          errors: result.errors || []
+        })
+        await this.loadData()
+      } catch (e) {
+        // request.js 已统一提示；保持弹窗打开，便于重新选择文件或下载模板
+      } finally {
+        this.importing = false
       }
     },
 

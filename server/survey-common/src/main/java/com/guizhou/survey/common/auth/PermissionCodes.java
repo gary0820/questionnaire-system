@@ -40,6 +40,7 @@ public final class PermissionCodes {
     public static final String SPOOL_RETRY = "survey:spool:retry";
     public static final String SPOOL_DEAD = "survey:spool:dead";
     public static final String USER_VIEW = "system:user:view";
+    public static final String USER_IMPORT = "system:user:import";
     public static final String USER_EDIT = "system:user:edit";
     public static final String USER_STATUS = "system:user:status";
     public static final String USER_RESET = "system:user:reset";

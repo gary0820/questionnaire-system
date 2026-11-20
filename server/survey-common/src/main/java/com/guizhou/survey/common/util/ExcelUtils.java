@@ -1,6 +1,8 @@
 package com.guizhou.survey.common.util;
 
 import com.alibaba.excel.EasyExcel;
+import com.alibaba.excel.ExcelWriter;
+import com.alibaba.excel.write.metadata.WriteSheet;
 import com.guizhou.survey.common.api.BizException;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
@@ -44,20 +46,47 @@ public final class ExcelUtils {
      * @param data     导出数据，空列表导出空表
      */
     public static <T> void export(HttpServletResponse response, String filename, Class<T> head, List<T> data) {
+        exportSheets(response, filename, List.of(new SheetData<>("Sheet1", head, data)));
+    }
+
+    /**
+     * 一次写出多个工作表。
+     *
+     * <p>导入模板通常需要“数据填写页 + 说明页 + 参考数据页”，
+     * 多 Sheet 共用同一套响应头和写入流程，避免各业务重复拼装。
+     */
+    public static void exportSheets(HttpServletResponse response, String filename,
+                                    List<SheetData<?>> sheets) {
+        if (sheets == null || sheets.isEmpty()) {
+            throw new IllegalArgumentException("至少需要一个工作表");
+        }
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         String encoded = URLEncoder.encode(filename, StandardCharsets.UTF_8).replace("+", "%20");
         response.setHeader("Content-disposition", "attachment;filename*=utf-8''" + encoded + ".xlsx");
 
-        try {
-            EasyExcel.write(response.getOutputStream(), head)
-                    .sheet("Sheet1")
-                    .doWrite(data);
+        try (ExcelWriter writer = EasyExcel.write(response.getOutputStream()).build()) {
+            for (SheetData<?> sheet : sheets) {
+                WriteSheet writeSheet = EasyExcel.writerSheet(sheet.sheetName())
+                        .head(sheet.head()).build();
+                writer.write(sheet.rows(), writeSheet);
+            }
         } catch (IOException e) {
-            // 流都交给 EasyExcel 了，这里基本只剩客户端中断下载这一种情况，
-            // 响应已提交没法再改回 JSON，抛业务异常只为留下一条日志线索
             log.warn("[Excel 导出] 输出失败", e);
             throw new BizException("导出失败，请稍后重试");
+        }
+    }
+
+    /** 一个工作表的表头类型与数据。 */
+    public record SheetData<T>(String sheetName, Class<T> head, List<T> rows) {
+        public SheetData {
+            if (sheetName == null || sheetName.isBlank()) {
+                throw new IllegalArgumentException("工作表名称不能为空");
+            }
+            if (head == null) {
+                throw new IllegalArgumentException("工作表表头类型不能为空");
+            }
+            rows = rows == null ? List.of() : rows;
         }
     }
 }

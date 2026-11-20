@@ -125,6 +125,8 @@ VALUES
   (1, 'super_admin', '超级管理员', 0, 1, 1, 1),
   (2, 'readonly', '只读查看员', 10, 4, 0, 1),
   (3, 'school_admin', '学校管理员', 20, 3, 0, 1),
+  (4, 'city_admin', '市管理员', 15, 4, 0, 1),
+  (5, 'county_admin', '区县管理员', 18, 4, 0, 1),
   (998254657925762958, 'normal_admin', '普通管理员', 10, 1, 0, 1);
 
 -- 普通管理员种子账号：10 位数字账号，密码 242200211999 明文入库。
@@ -241,6 +243,7 @@ VALUES
   (909, 9, '删除账号', 'F', NULL, NULL, 'system:user:remove', NULL, 90, 1, 1),
   (910, 9, '同步学校信息', 'F', NULL, NULL, 'system:org:sync', NULL, 100, 1, 1),
   (911, 9, '同步账号缓存', 'F', NULL, NULL, 'system:user:sync', NULL, 110, 1, 1),
+  (912, 9, '导入账号', 'F', NULL, NULL, 'system:user:import', NULL, 10, 1, 1),
   (10, 40000, '角色管理', 'C', 'sys-role', 'SysRoleManage', 'system:role:view', 'el-icon-s-check', 20, 1, 1),
   (1001, 10, '新增角色', 'F', NULL, NULL, 'system:role:add', NULL, 10, 1, 1),
   (1002, 10, '编辑角色', 'F', NULL, NULL, 'system:role:edit', NULL, 20, 1, 1),
@@ -266,7 +269,11 @@ VALUES
 
 INSERT INTO sys_role_menu (id, role_id, menu_id)
 SELECT
-  400000 + menu.id,
+  CASE role.role_key
+    WHEN 'city_admin' THEN 500000
+    WHEN 'county_admin' THEN 600000
+    ELSE 400000
+  END + menu.id,
   role.id,
   menu.id
 FROM sys_role AS role
@@ -280,7 +287,7 @@ JOIN sys_menu AS menu
       WHERE child.parent_id = 30000
     )
   )
-WHERE role.role_key = 'school_admin';
+WHERE role.role_key IN ('city_admin', 'county_admin', 'school_admin');
 
 -- ① 角色（职能）
 -- ------------------------------------------------------------

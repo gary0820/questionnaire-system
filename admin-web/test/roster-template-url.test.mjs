@@ -36,35 +36,44 @@ function findComponent (node, tag) {
   }
 }
 
-test('名单导入模板链接跟随开发和生产环境的部署路径', () => {
-  const importDialog = loadComponent('../src/components/base/ImportDialog.vue')
-  for (const [baseUrl, expected] of [
-    ['/', '/roster-import-template.csv'],
-    ['/questionnairemanager/', '/questionnairemanager/roster-import-template.csv']
-  ]) {
-    const roster = loadComponent('../src/views/roster/RosterManage.vue', {
-      env: { BASE_URL: baseUrl },
-      dependencies: {
-        '@/components/base/ImportDialog.vue': importDialog,
-        '@/utils/areas': { AREA_OPTIONS: [] }
-      }
-    })
-    const view = new Vue({ ...roster, created () {} })
-    const dialogNode = findComponent(view._render(), 'import-dialog')
-    assert.ok(dialogNode, '名单页面应包含导入弹窗')
+test('名单导入模板不再由前端静态文件或部署路径写死', () => {
+  const rosterSource = readFileSync(new URL('../src/views/roster/RosterManage.vue', import.meta.url), 'utf8')
+  const dialogSource = readFileSync(new URL('../src/components/base/ImportDialog.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(rosterSource, /roster-import-template\.csv|school-id-import-template\.csv/)
+  assert.doesNotMatch(rosterSource, /process\.env\.BASE_URL/)
+  assert.doesNotMatch(dialogSource, /templateUrl|:href="templateUrl"/)
+  assert.match(dialogSource, /@click="\$emit\('download-template'\)"/)
+})
 
-    const dialog = new Vue({
-      ...importDialog,
-      propsData: dialogNode.componentOptions.propsData,
-      components: {
-        'el-dialog': { props: ['visible'] },
-        'el-link': { props: ['href'] }
-      }
-    })
-    const link = findComponent(dialog._render(), 'el-link')
-    assert.ok(link, '导入弹窗应显示模板下载链接')
-    assert.equal(link.componentOptions.propsData.href, expected)
-    dialog.$destroy()
-    view.$destroy()
-  }
+test('名单导入弹窗显示下载入口并调用后端模板接口', async () => {
+  const importDialog = loadComponent('../src/components/base/ImportDialog.vue')
+  const calls = []
+  const roster = loadComponent('../src/views/roster/RosterManage.vue', {
+    dependencies: {
+      '@/components/base/ImportDialog.vue': importDialog,
+      '@/utils/areas': { AREA_OPTIONS: [] },
+      '@/api/user': {
+        rosterImportTemplateUrl: '/user/import/template',
+        schoolIdImportTemplateUrl: '/user/school-id/import/template'
+      },
+      '@/api/role': {},
+      '@/utils/protectedDownload': {
+        protectedDownload: async (url, filename) => { calls.push([url, filename]) }
+      },
+      '@shared/errorMessages.mjs': { displayErrorMessage: error => error.message, safeUserMessage: message => message }
+    }
+  })
+  const view = new Vue({ ...roster, created () {} })
+  const dialogNode = findComponent(view._render(), 'import-dialog')
+  assert.ok(dialogNode, '名单页面应包含导入弹窗')
+  assert.ok(Object.prototype.hasOwnProperty.call(dialogNode.componentOptions.propsData, 'showTemplate'))
+
+  const context = { downloadTemplate: roster.methods.downloadTemplate }
+  await roster.methods.downloadRosterTemplate.call(context)
+  await roster.methods.downloadSchoolIdTemplate.call(context)
+  assert.deepEqual(calls, [
+    ['/user/import/template', '名单导入模板.csv'],
+    ['/user/school-id/import/template', '学校ID补录模板.csv']
+  ])
+  view.$destroy()
 })

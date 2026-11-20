@@ -66,3 +66,8 @@ mysql -uroot -p survey_auth < sql/migrations/20261120_cleanup_invalid_school_id.
 导入时系统会移除市州、区县、学校名称、学校ID和角色码中的换行、制表符及
 不可见空白。例如引号单元格中的 `关岭县\n永宁镇小学` 会按
 `关岭县永宁镇小学` 入库，避免同一个学校ID被识别成多个学校。
+
+导入模板由后端统一下发，前端不再保存静态 CSV 模板。下载地址：
+
+- 完整名单：`GET /api/user/import/template`
+- 学校ID补录：`GET /api/user/school-id/import/template`

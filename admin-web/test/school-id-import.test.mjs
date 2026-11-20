@@ -96,7 +96,7 @@ test('流式读取不会把引号内的换行拆成两行', async () => {
 test('机构树用学校ID区分同名学校', () => {
   const userPage = readFileSync(new URL('../src/views/sysuser/SysUserManage.vue', import.meta.url), 'utf8')
   const rolePage = readFileSync(new URL('../src/views/sysrole/SysRoleManage.vue', import.meta.url), 'utf8')
-  assert.match(userPage, /displayName: org\.type === 'school' \? `\$\{org\.name\} \[\$\{org\.code\}\]`/)
+  assert.match(userPage, /displayName: `\$\{org\.name\} \[\$\{org\.code\}\]`/)
   assert.match(userPage, /label: 'displayName'/)
   assert.match(rolePage, /displayName/)
 })

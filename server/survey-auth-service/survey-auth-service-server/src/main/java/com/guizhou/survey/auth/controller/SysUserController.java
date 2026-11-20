@@ -1,15 +1,20 @@
 package com.guizhou.survey.auth.controller;
 
 import com.guizhou.survey.auth.api.dto.SysUserBatchDeleteRequestDTO;
+import com.guizhou.survey.auth.api.dto.SysUserImportRowDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPasswordRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
 import com.guizhou.survey.auth.api.vo.AreaAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
+import com.guizhou.survey.auth.api.vo.SysUserImportInstructionVO;
+import com.guizhou.survey.auth.api.vo.SysUserImportOrgReferenceVO;
+import com.guizhou.survey.auth.api.vo.SysUserImportResultVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
 import com.guizhou.survey.auth.service.SysUserService;
+import com.guizhou.survey.auth.support.SysUserImportExcelReader;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
@@ -18,6 +23,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,12 +31,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
 /**
- * 后台账号维护（{@code sys_user}）：列表 / 编辑 / 启停 / 重置密码 / 导出。
+ * 后台账号维护（{@code sys_user}）：列表 / 导入 / 编辑 / 启停 / 重置密码 / 导出。
  *
  * <p><b>为什么不并进 {@link AdminAuthController}</b>：那个类管的是"认证"
  * （{@code /api/auth/**}，免登录也能访问、全站共用的入口前缀），
@@ -49,6 +56,7 @@ import java.util.List;
 public class SysUserController {
 
     private final SysUserService sysUserService;
+    private final SysUserImportExcelReader importExcelReader;
 
     /**
      * 全部后台账号。
@@ -68,6 +76,34 @@ public class SysUserController {
     @RequirePermission(PermissionCodes.USER_VIEW)
     public Result<SysUserPageVO> page(SysUserPageRequestDTO dto) {
         return Result.ok(sysUserService.page(dto));
+    }
+
+    /**
+     * 下载后台管理员导入模板。
+     *
+     * <p>第一页用于填写，第二页列出当前可用机构编码，第三页是字段规则。
+     */
+    @Operation(summary = "下载后台管理员导入模板",
+            description = "包含账号导入页、机构编码参考页和填写说明页")
+    @GetMapping("/api/user/admin/import-template")
+    @RequirePermission(PermissionCodes.USER_IMPORT)
+    public void downloadImportTemplate(HttpServletResponse response) {
+        List<SysUserImportOrgReferenceVO> organizations = sysUserService.listImportOrgReferences();
+        ExcelUtils.exportSheets(response, "后台管理员导入模板", List.of(
+                new ExcelUtils.SheetData<>("账号导入", SysUserImportRowDTO.class, List.of()),
+                new ExcelUtils.SheetData<>("机构编码参考", SysUserImportOrgReferenceVO.class, organizations),
+                new ExcelUtils.SheetData<>("填写说明", SysUserImportInstructionVO.class,
+                        SysUserImportInstructionVO.rows())
+        ));
+    }
+
+    /** 导入市、区县、学校管理员；只新增账号，不覆盖已有账号。 */
+    @Operation(summary = "导入后台管理员",
+            description = "按“管理员类型 + sys_org.code”新增市、区县或学校管理员；失败行逐行返回原因")
+    @PostMapping(value = "/api/user/admin/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @RequirePermission(PermissionCodes.USER_IMPORT)
+    public Result<SysUserImportResultVO> importUsers(@RequestParam("file") MultipartFile file) {
+        return Result.ok(sysUserService.importUsers(importExcelReader.read(file)));
     }
 
     /** 提交后台账号登录快照全量同步任务，立即返回 taskId。 */

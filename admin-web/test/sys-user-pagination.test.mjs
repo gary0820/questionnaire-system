@@ -31,3 +31,16 @@ test('机构与关键字筛选进入分页查询参数', () => {
   assert.match(page, /params\.keyword = this\.accountFilter\.trim\(\)/)
   assert.match(page, /selectOrg \(node\)[\s\S]*this\.page = 1[\s\S]*this\.loadPage\(\)/)
 })
+
+test('后台账号提供管理员 Excel 导入和受保护模板下载', () => {
+  const api = source('api/sysUser.js')
+  const page = source('views/sysuser/SysUserManage.vue')
+
+  assert.match(page, /v-permission="'system:user:import'"/)
+  assert.match(page, /title="导入后台管理员"/)
+  assert.match(page, /@download-template="downloadImportTemplate"/)
+  assert.match(page, /@upload="doImport"/)
+  assert.match(page, /roleOrgType[\s\S]*city_admin[\s\S]*county_admin[\s\S]*school_admin/)
+  assert.match(api, /request\.post\('\/user\/admin\/import'/)
+  assert.match(api, /sysUserImportTemplateUrl = '\/user\/admin\/import-template'/)
+})

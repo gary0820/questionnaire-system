@@ -3,11 +3,14 @@ package com.guizhou.survey.auth.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.guizhou.survey.auth.api.dto.SysUserImportRowDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
 import com.guizhou.survey.auth.api.vo.AreaAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
+import com.guizhou.survey.auth.api.vo.SysUserImportOrgReferenceVO;
+import com.guizhou.survey.auth.api.vo.SysUserImportResultVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
 import com.guizhou.survey.auth.entity.SysUser;
@@ -32,6 +35,7 @@ import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.common.auth.DataScope;
 import com.guizhou.survey.common.auth.PermissionChecker;
 import com.guizhou.survey.common.auth.PermissionCodes;
+import com.guizhou.survey.common.util.UuidUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -41,12 +45,17 @@ import org.springframework.util.StringUtils;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.time.LocalDateTime;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -63,8 +72,13 @@ public class SysUserServiceImpl implements SysUserService {
 
     /** 初始化脚本内置的普通管理员账号，允许重置密码，但不允许删除。 */
     private static final String DEFAULT_NORMAL_ADMIN_USERNAME = "6103634496";
-    /** 历史账号导出仍展示统一初始密码。 */
+    /** 历史账号导出与导入留空时使用统一初始密码。 */
     private static final String DEFAULT_ACCOUNT_PASSWORD = "Aa123456";
+    /** 单次导入上限；当前机构量级远低于此限制。 */
+    private static final int MAX_IMPORT_ROWS = 5000;
+    /** 登录名限制：避免空格、中文标点和不可见字符造成后续登录歧义。 */
+    private static final Pattern IMPORT_USERNAME_PATTERN =
+            Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$");
 
     /** sys_user.status：1 启用 */
     private static final Integer STATUS_ENABLED = 1;
@@ -140,6 +154,343 @@ public class SysUserServiceImpl implements SysUserService {
         vo.setAssignedSchoolCount(assignedSchoolCount(orgs));
         vo.setList(toUserVOs(result.getRecords(), orgs));
         return vo;
+    }
+
+    @Override
+    public SysUserImportResultVO importUsers(List<SysUserImportRowDTO> rows) {
+        PermissionChecker.require(PermissionCodes.USER_IMPORT);
+        if (rows == null || rows.isEmpty()) {
+            throw new BizException(ResultCode.BIZ_ERROR, "文件中没有可导入的数据，请使用下载的模板填写");
+        }
+        if (rows.size() > MAX_IMPORT_ROWS) {
+            throw new BizException(ResultCode.BIZ_ERROR, "单次最多导入 " + MAX_IMPORT_ROWS + " 行，请拆分文件");
+        }
+
+        SysUserImportResultVO result = new SysUserImportResultVO();
+        result.setTotal(rows.size());
+        List<SysOrg> organizations = orgCatalog.listAll();
+        Map<String, List<SysOrg>> organizationsByCode = organizations.stream()
+                .filter(org -> StringUtils.hasText(org.getCode()))
+                .collect(Collectors.groupingBy(SysOrg::getCode, LinkedHashMap::new, Collectors.toList()));
+        Map<ImportAdminType, SysRole> roles = resolveImportRoles();
+
+        Set<String> usernames = rows.stream()
+                .map(row -> normalizeImportUsername(row == null ? null : row.getUsername()))
+                .filter(Objects::nonNull)
+                .map(value -> value.toLowerCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+        Set<String> existingUsernames = new HashSet<>();
+        if (!usernames.isEmpty()) {
+            sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                            .select(SysUser::getId, SysUser::getUsername)
+                            .in(SysUser::getUsername, usernames))
+                    .forEach(user -> existingUsernames.add(user.getUsername().toLowerCase(Locale.ROOT)));
+        }
+
+        Set<Long> roleIds = roles.values().stream().map(SysRole::getId).collect(Collectors.toSet());
+        Set<Long> orgIds = organizations.stream().map(SysOrg::getId).collect(Collectors.toSet());
+        Set<String> existingOrgRoles = new HashSet<>();
+        if (!roleIds.isEmpty() && !orgIds.isEmpty()) {
+            sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                            .select(SysUser::getId, SysUser::getOrgId, SysUser::getRoleId)
+                            .in(SysUser::getRoleId, roleIds)
+                            .in(SysUser::getOrgId, orgIds))
+                    .forEach(user -> existingOrgRoles.add(orgRoleKey(user.getOrgId(), user.getRoleId())));
+        }
+
+        Set<String> seenUsernames = new HashSet<>();
+        Set<String> seenOrgRoles = new HashSet<>();
+        List<SysUser> inserted = new ArrayList<>();
+        for (int index = 0; index < rows.size(); index++) {
+            SysUserImportRowDTO row = rows.get(index);
+            Integer lineNo = row == null || row.getLineNo() == null ? index + 2 : row.getLineNo();
+            String username = row == null ? null : normalizeImportUsername(row.getUsername());
+            try {
+                if (row == null) {
+                    throw new BizException(ResultCode.BIZ_ERROR, "空行");
+                }
+                ImportAdminType adminType = ImportAdminType.resolve(row.getAdminType());
+                String orgCode = required(row.getOrgCode(), "机构编码不能为空");
+                SysOrg org = resolveImportOrg(organizationsByCode, adminType, orgCode, row.getOrgName());
+                orgScopeService.requireActive(org.getId());
+                SysRole role = roles.get(adminType);
+
+                if (username == null) {
+                    throw new BizException(ResultCode.BIZ_ERROR, "登录名不能为空");
+                }
+                if (!IMPORT_USERNAME_PATTERN.matcher(username).matches()) {
+                    throw new BizException(ResultCode.BIZ_ERROR,
+                            "登录名需为3~64位，以字母或数字开头，可包含字母、数字、点、下划线、短横线");
+                }
+                String usernameKey = username.toLowerCase(Locale.ROOT);
+                if (!seenUsernames.add(usernameKey) || existingUsernames.contains(usernameKey)) {
+                    throw new BizException(ResultCode.BIZ_ERROR, "登录名已存在或在本文件中重复");
+                }
+                String orgRoleKey = orgRoleKey(org.getId(), role.getId());
+                if (!seenOrgRoles.add(orgRoleKey) || existingOrgRoles.contains(orgRoleKey)) {
+                    throw new BizException(ResultCode.BIZ_ERROR,
+                            "该机构已经存在同类型管理员账号");
+                }
+
+                String realName = optional(row.getRealName(), 64, "姓名");
+                String password = optional(row.getPassword(), 32, "初始密码");
+                if (password == null) {
+                    password = DEFAULT_ACCOUNT_PASSWORD;
+                } else if (password.length() < 6) {
+                    throw new BizException(ResultCode.BIZ_ERROR, "初始密码长度需在6~32位之间");
+                }
+                int status = parseImportStatus(row.getStatus());
+
+                SysUser user = new SysUser();
+                user.setId(UuidUtils.nextId());
+                user.setUsername(username);
+                user.setRealName(realName);
+                user.setPassword(password);
+                user.setRole(Roles.ADMIN);
+                user.setRoleId(role.getId());
+                user.setOrgId(org.getId());
+                user.setStatus(status);
+                user.setMustChangePassword(initialPasswordPolicy.initialFlag());
+                user.setPasswordChangedAt(LocalDateTime.now());
+                try {
+                    sysUserMapper.insert(user);
+                } catch (DuplicateKeyException exception) {
+                    String message = exception.getMessage() == null ? "" : exception.getMessage();
+                    if (message.contains("uk_sys_user_username")) {
+                        throw new BizException(ResultCode.BIZ_ERROR, "登录名已存在");
+                    }
+                    if (message.contains("uk_sys_user_org_role")) {
+                        throw new BizException(ResultCode.BIZ_ERROR, "该机构已经存在同类型管理员账号");
+                    }
+                    throw new BizException(ResultCode.BIZ_ERROR, "账号与现有数据冲突，请刷新后重试");
+                }
+                inserted.add(user);
+                result.addImported(adminType.label());
+            } catch (BizException exception) {
+                result.addError(lineNo, username, exception.getMessage());
+            } catch (Exception exception) {
+                log.error("[后台管理员导入] 单行写入失败 line={}", lineNo, exception);
+                result.addError(lineNo, username, "导入失败，请检查该行数据");
+            }
+        }
+
+        if (!inserted.isEmpty()) {
+            adminLoginSnapshotCache.writeBatch(inserted.stream()
+                    .map(AdminLoginSnapshotCache::snapshotOf).toList());
+        }
+        result.setMessage(buildImportMessage(result));
+        log.info("[后台管理员导入] 文件行数={} 成功={} 市={} 区县={} 学校={} 失败={}",
+                result.getTotal(), result.getImported(), result.getCityImported(),
+                result.getCountyImported(), result.getSchoolImported(), result.getFailed());
+        return result;
+    }
+
+    @Override
+    public List<SysUserImportOrgReferenceVO> listImportOrgReferences() {
+        PermissionChecker.require(PermissionCodes.USER_IMPORT);
+        List<SysOrg> organizations = orgCatalog.listAll();
+        Map<Long, SysOrg> byId = organizations.stream()
+                .collect(Collectors.toMap(SysOrg::getId, org -> org));
+        List<SysUserImportOrgReferenceVO> references = new ArrayList<>();
+        for (SysOrg org : organizations) {
+            ImportAdminType type = ImportAdminType.fromOrgType(org.getType());
+            if (type == null) {
+                continue;
+            }
+            try {
+                orgScopeService.requireActive(org.getId());
+            } catch (BizException exception) {
+                continue;
+            }
+            String city = ancestorName(org, byId, "city");
+            String county = "county".equals(org.getType()) ? org.getName()
+                    : ancestorName(org, byId, "county");
+            String school = "school".equals(org.getType()) ? org.getName() : null;
+            if ("city".equals(org.getType())) {
+                city = org.getName();
+            }
+            references.add(new SysUserImportOrgReferenceVO(type.label(), org.getCode(), org.getName(),
+                    city, county, school));
+        }
+        references.sort(Comparator.comparingInt((SysUserImportOrgReferenceVO row) ->
+                            ImportAdminType.resolveForReference(row.getAdminType()))
+                    .thenComparing(row -> Objects.toString(row.getCity(), ""))
+                    .thenComparing(row -> Objects.toString(row.getCounty(), ""))
+                    .thenComparing(row -> Objects.toString(row.getSchool(), ""))
+                    .thenComparing(SysUserImportOrgReferenceVO::getOrgCode));
+        return references;
+    }
+
+    private Map<ImportAdminType, SysRole> resolveImportRoles() {
+        Map<ImportAdminType, SysRole> roles = new java.util.EnumMap<>(ImportAdminType.class);
+        for (ImportAdminType type : ImportAdminType.values()) {
+            SysRole role = rbacService.findEnabledRoleByKey(type.roleKey());
+            if (role == null) {
+                throw new BizException(ResultCode.BIZ_ERROR,
+                        "系统缺少启用的" + type.label() + "角色，请先执行管理员导入升级脚本");
+            }
+            DataScope expectedScope = type == ImportAdminType.SCHOOL
+                    ? DataScope.ORG_ONLY : DataScope.ORG_AND_DESCENDANTS;
+            if (DataScope.fromCode(role.getDataScope()) != expectedScope) {
+                throw new BizException(ResultCode.BIZ_ERROR,
+                        type.label() + "角色的数据范围配置不正确，请先修正角色配置");
+            }
+            roles.put(type, role);
+        }
+        return roles;
+    }
+
+    private SysOrg resolveImportOrg(Map<String, List<SysOrg>> organizationsByCode,
+                                    ImportAdminType adminType, String orgCode, String expectedName) {
+        List<SysOrg> codeMatches = organizationsByCode.getOrDefault(orgCode, List.of());
+        List<SysOrg> typeMatches = codeMatches.stream()
+                .filter(org -> adminType.orgType().equals(org.getType()))
+                .toList();
+        if (typeMatches.isEmpty()) {
+            if (codeMatches.isEmpty()) {
+                throw new BizException(ResultCode.BIZ_ERROR, "机构编码不存在：" + orgCode);
+            }
+            String actualTypes = codeMatches.stream().map(SysOrg::getType).distinct()
+                    .map(this::orgTypeLabel).collect(Collectors.joining("、"));
+            throw new BizException(ResultCode.BIZ_ERROR,
+                    "机构编码 " + orgCode + " 对应的是" + actualTypes + "机构，与管理员类型不匹配");
+        }
+        if (typeMatches.size() > 1) {
+            throw new BizException(ResultCode.BIZ_ERROR, "机构编码不唯一，请联系管理员检查 sys_org");
+        }
+        SysOrg org = typeMatches.getFirst();
+        String orgName = optional(expectedName, 120, "机构名称");
+        if (orgName != null && !orgName.equals(org.getName())) {
+            throw new BizException(ResultCode.BIZ_ERROR,
+                    "机构名称与编码不匹配，编码对应的机构是：" + org.getName());
+        }
+        return org;
+    }
+
+    private String ancestorName(SysOrg org, Map<Long, SysOrg> byId, String type) {
+        SysOrg current = org;
+        Set<Long> visited = new HashSet<>();
+        while (current != null && visited.add(current.getId())) {
+            if (type.equals(current.getType())) {
+                return current.getName();
+            }
+            current = current.getParentId() == null ? null : byId.get(current.getParentId());
+        }
+        return null;
+    }
+
+    private String orgTypeLabel(String orgType) {
+        return switch (orgType) {
+            case "city" -> "市";
+            case "county" -> "区县";
+            case "school" -> "学校";
+            default -> orgType;
+        };
+    }
+
+    private String orgRoleKey(Long orgId, Long roleId) {
+        return String.valueOf(orgId) + ':' + roleId;
+    }
+
+    private String normalizeImportUsername(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private String required(String value, String message) {
+        String cleaned = StringUtils.hasText(value) ? value.trim() : null;
+        if (cleaned == null) {
+            throw new BizException(ResultCode.BIZ_ERROR, message);
+        }
+        return cleaned;
+    }
+
+    private String optional(String value, int maxLength, String fieldName) {
+        String cleaned = StringUtils.hasText(value) ? value.trim() : null;
+        if (cleaned != null && cleaned.length() > maxLength) {
+            throw new BizException(ResultCode.BIZ_ERROR, fieldName + "最长 " + maxLength + " 位");
+        }
+        return cleaned;
+    }
+
+    private int parseImportStatus(String value) {
+        String status = StringUtils.hasText(value) ? value.trim().toLowerCase(Locale.ROOT) : null;
+        if (status == null || "1".equals(status) || "启用".equals(status)) {
+            return STATUS_ENABLED;
+        }
+        if ("0".equals(status) || "停用".equals(status)) {
+            return STATUS_DISABLED;
+        }
+        throw new BizException(ResultCode.BIZ_ERROR, "状态只能填写 1/启用 或 0/停用");
+    }
+
+    private String buildImportMessage(SysUserImportResultVO result) {
+        String message = "成功新增 " + result.getImported() + " 个账号（市 "
+                + result.getCityImported() + "、区县 " + result.getCountyImported()
+                + "、学校 " + result.getSchoolImported() + "）";
+        if (result.getFailed() > 0) {
+            message += "；失败 " + result.getFailed() + " 行，请按行号修正后重新导入";
+        }
+        return message;
+    }
+
+    private enum ImportAdminType {
+        CITY("市管理员", RoleOrgPolicy.CITY_ADMIN_ROLE_KEY, "city"),
+        COUNTY("区县管理员", RoleOrgPolicy.COUNTY_ADMIN_ROLE_KEY, "county"),
+        SCHOOL("学校管理员", RoleOrgPolicy.SCHOOL_ADMIN_ROLE_KEY, "school");
+
+        private final String label;
+        private final String roleKey;
+        private final String orgType;
+
+        ImportAdminType(String label, String roleKey, String orgType) {
+            this.label = label;
+            this.roleKey = roleKey;
+            this.orgType = orgType;
+        }
+
+        String label() {
+            return label;
+        }
+
+        String roleKey() {
+            return roleKey;
+        }
+
+        String orgType() {
+            return orgType;
+        }
+
+        static ImportAdminType resolve(String value) {
+            if (!StringUtils.hasText(value)) {
+                throw new BizException(ResultCode.BIZ_ERROR, "管理员类型不能为空");
+            }
+            String normalized = value.trim().toLowerCase(Locale.ROOT);
+            return switch (normalized) {
+                case "市管理员", "市级管理员", "市", "city", "city_admin" -> CITY;
+                case "区县管理员", "县级管理员", "区县", "县", "county", "county_admin" -> COUNTY;
+                case "学校管理员", "校级管理员", "学校", "school", "school_admin" -> SCHOOL;
+                default -> throw new BizException(ResultCode.BIZ_ERROR,
+                        "管理员类型只能填写：市管理员、区县管理员、学校管理员");
+            };
+        }
+
+        static ImportAdminType fromOrgType(String orgType) {
+            for (ImportAdminType type : values()) {
+                if (type.orgType.equals(orgType)) {
+                    return type;
+                }
+            }
+            return null;
+        }
+
+        static int resolveForReference(String label) {
+            for (int index = 0; index < values().length; index++) {
+                if (values()[index].label.equals(label)) {
+                    return index;
+                }
+            }
+            return Integer.MAX_VALUE;
+        }
     }
 
     @Override

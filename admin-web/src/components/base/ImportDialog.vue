@@ -34,7 +34,7 @@
       </div>
 
       <div class="import__actions">
-        <el-link v-if="templateUrl" type="primary" :href="templateUrl" :underline="false">
+        <el-link v-if="showTemplate" type="primary" :underline="false" @click="$emit('download-template')">
           <i class="el-icon-download"></i> 下载导入模板
         </el-link>
         <span v-if="hint" class="import__hint">{{ hint }}</span>
@@ -65,6 +65,17 @@
       </div>
 
       <p v-if="result.message" class="result__msg">{{ result.message }}</p>
+
+      <div v-if="result.errors && result.errors.length" class="result__errors">
+        <div v-for="(error, index) in displayedErrors" :key="index" class="result__error">
+          <span v-if="error.lineNo">第 {{ error.lineNo }} 行</span>
+          <span v-if="error.username"> · {{ error.username }}</span>
+          <span>：{{ error.reason || '数据不正确' }}</span>
+        </div>
+        <div v-if="result.errors.length > displayedErrors.length" class="result__more">
+          仅展示前 {{ displayedErrors.length }} 条错误，其余请按行号检查文件
+        </div>
+      </div>
 
       <el-link
         v-if="result.errorFileUrl"
@@ -101,7 +112,8 @@
  *   各自接自己的接口，组件本身不认识任何业务。
  *
  * 用法：
- *   <import-dialog ref="importDlg" :visible.sync="open" template-url="…" @upload="doImport" />
+ *   <import-dialog ref="importDlg" :visible.sync="open" show-template
+ *     @download-template="downloadTemplate" @upload="doImport" />
  *   async doImport(file) {
  *     const res = await api.importUsers(file)
  *     this.$refs.importDlg.setResult({ total: res.total, success: res.success, failed: res.failed })
@@ -118,7 +130,7 @@ export default {
     visible: { type: Boolean, default: false },
     title: { type: String, default: '批量导入' },
     width: { type: String, default: '520px' },
-    templateUrl: { type: String, default: '' },
+    showTemplate: { type: Boolean, default: false },
     accept: { type: String, default: '.xlsx,.xls' },
     maxSize: { type: Number, default: 10 },
     hint: { type: String, default: '' },
@@ -137,6 +149,11 @@ export default {
       if (!this.file) return ''
       const kb = this.file.size / 1024
       return kb > 1024 ? (kb / 1024).toFixed(1) + ' MB' : Math.round(kb) + ' KB'
+    },
+    displayedErrors () {
+      return Array.isArray(this.result && this.result.errors)
+        ? this.result.errors.slice(0, 20)
+        : []
     }
   },
 
@@ -283,6 +300,29 @@ export default {
   font-size: 13px;
   color: #909399;
   line-height: 1.6;
+}
+
+.result__errors {
+  max-height: 180px;
+  overflow: auto;
+  margin: 14px auto 0;
+  padding: 10px 12px;
+  max-width: 440px;
+  background: #fff7e6;
+  border-radius: 4px;
+  text-align: left;
+}
+
+.result__error,
+.result__more {
+  font-size: 12px;
+  line-height: 1.7;
+  color: #b26b00;
+}
+
+.result__more {
+  margin-top: 4px;
+  color: #909399;
 }
 
 .result__download {

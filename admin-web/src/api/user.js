@@ -7,6 +7,12 @@ import request from '@/utils/request'
  * 响应拦截器已经拆过 Result 外壳，这里拿到的就是 data。
  */
 
+/** 完整名单导入模板由后端生成，前端只保存接口地址。 */
+export const rosterImportTemplateUrl = '/user/import/template'
+
+/** 学校ID补录模板由后端生成，前端只保存接口地址。 */
+export const schoolIdImportTemplateUrl = '/user/school-id/import/template'
+
 /**
  * 分页查询。
  *

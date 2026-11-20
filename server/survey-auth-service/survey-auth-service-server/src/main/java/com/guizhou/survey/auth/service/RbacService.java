@@ -90,6 +90,17 @@ public class RbacService {
         return roleBundle(roleId).getRole();
     }
 
+    /** 内部按固定角色编码取启用角色，用于管理员导入等受控流程。 */
+    public SysRole findEnabledRoleByKey(String roleKey) {
+        if (roleKey == null || roleKey.isBlank()) {
+            return null;
+        }
+        return roleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
+                .eq(SysRole::getRoleKey, roleKey)
+                .eq(SysRole::getStatus, ENABLED)
+                .last("LIMIT 1"));
+    }
+
     /** 内部批量取角色，调用方已完成接口权限校验。 */
     public Map<Long, SysRole> findRolesByIds(Collection<Long> roleIds) {
         if (roleIds == null || roleIds.isEmpty()) {
