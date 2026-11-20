@@ -72,7 +72,8 @@ class AnswerSubmitSpoolCorruptPayloadTest {
         assertEquals(1, page.getTotal());
         assertEquals("submission-bad", page.getRows().getFirst().getSpoolId());
         assertEquals("dead", page.getRows().getFirst().getStatus());
-        assertEquals("暂存消息正文缺失或格式损坏", page.getRows().getFirst().getErrorMessage());
+        assertEquals("暂存数据｜payload 缺失或 JSON 无法解析｜建议：按记录 ID 核对 Redis 内容和实例日志",
+                page.getRows().getFirst().getErrorMessage());
     }
 
     @Test

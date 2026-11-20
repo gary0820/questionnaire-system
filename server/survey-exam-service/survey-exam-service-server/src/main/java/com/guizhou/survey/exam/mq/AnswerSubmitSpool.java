@@ -59,7 +59,8 @@ public class AnswerSubmitSpool {
     public static final String LEGACY_SPOOL_KEY = "exam:mq:spool:{answer-submit}";
     public static final String LEGACY_DEAD_KEY = "exam:mq:dead:{answer-submit}";
 
-    private static final String INVALID_PAYLOAD_ERROR = "暂存消息正文缺失或格式损坏";
+    private static final String INVALID_PAYLOAD_ERROR =
+            "暂存数据｜payload 缺失或 JSON 无法解析｜建议：按记录 ID 核对 Redis 内容和实例日志";
 
     private static final long SCAN_INTERVAL_MILLIS = 3_000L;
     private static final long BASE_BACKOFF_MILLIS = 5_000L;
@@ -132,7 +133,7 @@ public class AnswerSubmitSpool {
                   else
                     local failCount = tonumber(entry['failCount'] or 0) + 1
                     entry['failCount'] = failCount
-                    entry['failureReason'] = '补投处理租约过期，可能是应用中断或补投阻塞'
+                    entry['failureReason'] = '自动补投｜处理租约过期｜应用可能中断、重启或投递阻塞｜建议：按 submissionId 查询实例日志'
                     redis.call('HSET', KEYS[4], id, cjson.encode(entry))
                     if failCount >= tonumber(ARGV[3]) then
                       redis.call('ZADD', KEYS[3], ARGV[1], id)
@@ -293,7 +294,8 @@ public class AnswerSubmitSpool {
             result = resend(entry);
         } catch (RuntimeException e) {
             log.error("手动补投发送异常。submissionId={}", spoolId, e);
-            result = ResendResult.failed(AnswerSubmitProducer.describeFailure("手动补投异常", e));
+            result = ResendResult.failed(DeliveryFailureText.exception("手动重投",
+                    "按 submissionId 查询实例日志和 RabbitMQ 状态", e));
         }
         if (result.sent()) {
             complete(spoolId);
@@ -345,7 +347,14 @@ public class AnswerSubmitSpool {
             moveProcessingToDead(submissionId);
             return;
         }
-        ResendResult result = resend(entry);
+        ResendResult result;
+        try {
+            result = resend(entry);
+        } catch (RuntimeException e) {
+            log.error("自动补投出现未识别异常，记录重新排队。submissionId={}", submissionId, e);
+            result = ResendResult.failed(DeliveryFailureText.exception("自动补投",
+                    "按 submissionId 查询服务日志和堆栈", e));
+        }
         if (result.sent()) {
             complete(submissionId);
             return;
@@ -364,31 +373,38 @@ public class AnswerSubmitSpool {
             // 通道创建超时等发送异常需要立即回到 pending，而不是等 processing 租约过期。
             RabbitChannelRecovery.abortTimedOutConnection(e);
             log.warn("交卷消息补投发送失败。submissionId={}", entry.getSubmissionId(), e);
-            return ResendResult.failed(AnswerSubmitProducer.describeFailure("补投 RabbitMQ 异常", e));
+            return ResendResult.failed(DeliveryFailureText.exception("补投发送",
+                    "检查 RABBITMQ_HOST、端口、凭据、虚拟主机和网络", e));
         }
         CorrelationData.Confirm confirm;
         try {
             confirm = correlation.getFuture().get(CONFIRM_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return ResendResult.failed("等待补投发布确认时线程被中断");
+            return ResendResult.failed(DeliveryFailureText.known("补投确认", "线程中断",
+                    "等待补投发布确认时线程被中断", "检查服务停机和线程池状态"));
         } catch (ExecutionException e) {
-            return ResendResult.failed(AnswerSubmitProducer.describeFailure("等待补投发布确认失败", e));
+            return ResendResult.failed(DeliveryFailureText.exception("补投确认",
+                    "按 submissionId 查询发布确认和 Broker 日志", e));
         } catch (TimeoutException e) {
-            return ResendResult.failed("等待补投发布确认超时（" + CONFIRM_TIMEOUT_MILLIS + " 毫秒）");
+            return ResendResult.failed(DeliveryFailureText.known("补投确认", "发布确认超时",
+                    "等待补投发布确认超过 " + CONFIRM_TIMEOUT_MILLIS + " 毫秒",
+                    "检查 Broker 资源、网络和积压情况"));
         }
         if (correlation.getReturned() != null) {
-            return ResendResult.failed("补投消息被 RabbitMQ 退回（"
-                    + correlation.getReturned().getReplyCode() + " "
-                    + correlation.getReturned().getReplyText() + "）");
+            return ResendResult.failed(DeliveryFailureText.known("补投发送", "RabbitMQ 退回",
+                    correlation.getReturned().getReplyCode() + " " + correlation.getReturned().getReplyText(),
+                    "检查交换机、队列和绑定是否存在"));
         }
         if (confirm == null) {
-            return ResendResult.failed("RabbitMQ 未返回补投发布确认");
+            return ResendResult.failed(DeliveryFailureText.known("补投确认", "发布确认缺失",
+                    "RabbitMQ 未返回补投发布确认", "检查发布确认配置和 Broker 日志"));
         }
         if (!confirm.isAck()) {
             String reason = confirm.getReason();
-            return ResendResult.failed("RabbitMQ 返回补投发布 nack"
-                    + (reason == null || reason.isBlank() ? "" : "：" + abbreviate(reason)));
+            return ResendResult.failed(DeliveryFailureText.known("补投确认", "发布 nack",
+                    reason == null || reason.isBlank() ? "Broker 未提供原因" : reason,
+                    "检查 Broker 资源、持久化状态和队列权限"));
         }
         return ResendResult.SUCCESS;
     }
@@ -539,12 +555,7 @@ public class AnswerSubmitSpool {
     }
 
     private String normalizeFailureReason(String reason) {
-        return StringUtils.hasText(reason) ? abbreviate(reason) : "投递失败";
-    }
-
-    private String abbreviate(String text) {
-        String normalized = text.replaceAll("\\s+", " ").trim();
-        return normalized.length() <= 240 ? normalized : normalized.substring(0, 240) + "…";
+        return DeliveryFailureText.text(reason);
     }
 
     private long backoffMillis(int failCount) {

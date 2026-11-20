@@ -51,8 +51,16 @@
       </el-table-column>
       <el-table-column label="说明" min-width="220">
         <template #default="{ row }">
-          <span v-if="row.failureReason" :title="row.failureReason">{{ row.failureReason }}</span>
-          <span v-else-if="row.errorMessage">{{ spoolErrorMessage(row.errorMessage) }}</span>
+          <span
+            v-if="row.failureReason"
+            class="failure-reason"
+            :title="failureTitle(row, row.failureReason)"
+          >{{ row.failureReason }}</span>
+          <span
+            v-else-if="row.errorMessage"
+            class="failure-reason"
+            :title="failureTitle(row, spoolErrorMessage(row.errorMessage))"
+          >{{ spoolErrorMessage(row.errorMessage) }}</span>
           <span v-else>—</span>
         </template>
       </el-table-column>
@@ -130,6 +138,10 @@ export default {
   methods: {
     spoolErrorMessage (message) {
       return safeUserMessage(message, '暂存消息无法读取，请联系管理员')
+    },
+
+    failureTitle (row, reason) {
+      return `${reason}\n记录 ID：${row.spoolId || '—'}`
     },
 
     async load () {
@@ -212,3 +224,14 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+.failure-reason {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+</style>

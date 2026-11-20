@@ -114,6 +114,8 @@ test('坏 payload 显示说明并禁用重新投递', () => {
   const { vm } = createView()
   assert.equal(vm.spoolErrorMessage('暂存消息正文缺失或格式损坏'), '暂存消息正文缺失或格式损坏')
   assert.equal(vm.spoolErrorMessage('SQL internal error'), '暂存消息无法读取，请联系管理员')
+  assert.equal(vm.failureTitle({ spoolId: 'record-1' }, '补投确认｜TimeoutException｜超时'),
+    '补投确认｜TimeoutException｜超时\n记录 ID：record-1')
   vm.$destroy()
   assert.match(descriptor.template.content, /:disabled="!!row\.errorMessage"/)
   assert.match(descriptor.template.content, /row\.userId == null \? '—'/)
