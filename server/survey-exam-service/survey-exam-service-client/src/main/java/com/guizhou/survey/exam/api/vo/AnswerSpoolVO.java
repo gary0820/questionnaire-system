@@ -41,6 +41,10 @@ public class AnswerSpoolVO {
     @Schema(description = "状态：spool=待补投，processing=处理中，dead=死信", example = "spool")
     private String status;
 
+    /** 最近一次投递/补投失败原因；正常历史数据可能为空 */
+    @Schema(description = "最近一次投递或补投失败原因", example = "投递异常：Connection refused")
+    private String failureReason;
+
     /** 坏数据说明；正常条目为 null */
     @Schema(description = "暂存消息异常说明；正常条目为空")
     private String errorMessage;

@@ -50,7 +50,11 @@
         </template>
       </el-table-column>
       <el-table-column label="说明" min-width="220">
-        <template #default="{ row }">{{ row.errorMessage ? spoolErrorMessage(row.errorMessage) : '—' }}</template>
+        <template #default="{ row }">
+          <span v-if="row.failureReason" :title="row.failureReason">{{ row.failureReason }}</span>
+          <span v-else-if="row.errorMessage">{{ spoolErrorMessage(row.errorMessage) }}</span>
+          <span v-else>—</span>
+        </template>
       </el-table-column>
       <el-table-column label="操作" min-width="150" fixed="right">
         <template #default="{ row }">

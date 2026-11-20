@@ -4,6 +4,7 @@ import com.guizhou.survey.common.api.BizException;
 import com.guizhou.survey.common.api.ResultCode;
 import com.guizhou.survey.exam.config.RabbitMqConfig;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.ReturnedMessage;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
@@ -11,7 +12,9 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
@@ -31,7 +34,7 @@ class AnswerSubmitProducerTest {
 
         producer.send(message("submission-1"));
 
-        verify(spool, never()).save(any());
+        verify(spool, never()).save(any(), anyString());
     }
 
     @Test
@@ -40,7 +43,9 @@ class AnswerSubmitProducerTest {
 
         producer.send(message("submission-2"));
 
-        verify(spool).save(any());
+        ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
+        verify(spool).save(any(), reason.capture());
+        assertTrue(reason.getValue().contains("nack"));
     }
 
     @Test
@@ -49,7 +54,9 @@ class AnswerSubmitProducerTest {
 
         producer.send(message("submission-3"));
 
-        verify(spool).save(any());
+        ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
+        verify(spool).save(any(), reason.capture());
+        assertTrue(reason.getValue().contains("退回"));
     }
 
     @Test
@@ -63,7 +70,7 @@ class AnswerSubmitProducerTest {
 
         producer.send(message("submission-4"));
 
-        verify(spool).save(any());
+        verify(spool).save(any(), anyString());
     }
 
     @Test
@@ -75,13 +82,15 @@ class AnswerSubmitProducerTest {
 
         producer.send(message("submission-timeout"));
 
-        verify(spool).save(any());
+        ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
+        verify(spool).save(any(), reason.capture());
+        assertTrue(reason.getValue().contains("3000"));
     }
 
     @Test
     void bothMqAndSpoolFailureReturnsServiceUnavailable() {
         completeConfirm(false, false);
-        doThrow(new IllegalStateException("redis down")).when(spool).save(any());
+        doThrow(new IllegalStateException("redis down")).when(spool).save(any(), anyString());
 
         BizException error = assertThrows(BizException.class, () -> producer.send(message("submission-5")));
 

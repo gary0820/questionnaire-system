@@ -47,7 +47,7 @@ public class AnswerSubmitProducer {
         if (!inFlight.tryAcquire()) {
             log.warn("在途确认消息达到上限{}条，交卷消息直接转 Redis 暂存。submissionId={}, userId={}, questionnaireId={}",
                     MAX_IN_FLIGHT, message.getSubmissionId(), message.getUserId(), message.getQuestionnaireId());
-            spoolOrFail(message, "在途确认达到上限", null);
+            spoolOrFail(message, "在途发布确认达到上限（" + MAX_IN_FLIGHT + " 条）", null);
             return;
         }
 
@@ -60,13 +60,13 @@ public class AnswerSubmitProducer {
                 RabbitChannelRecovery.abortTimedOutConnection(e);
                 log.error("交卷消息投递异常，转 Redis 暂存。submissionId={}, userId={}, questionnaireId={}",
                         message.getSubmissionId(), message.getUserId(), message.getQuestionnaireId(), e);
-                spoolOrFail(message, "投递异常", e);
+                spoolOrFail(message, describeFailure("投递 RabbitMQ 异常", e), e);
                 return;
             } catch (RuntimeException e) {
                 RabbitChannelRecovery.abortTimedOutConnection(e);
                 log.error("交卷消息投递出现运行时异常，转 Redis 暂存。submissionId={}",
                         message.getSubmissionId(), e);
-                spoolOrFail(message, "投递运行时异常", e);
+                spoolOrFail(message, describeFailure("投递 RabbitMQ 运行时异常", e), e);
                 return;
             }
 
@@ -77,17 +77,17 @@ public class AnswerSubmitProducer {
                 Thread.currentThread().interrupt();
                 log.error("等待交卷 MQ 确认被中断，转 Redis 暂存。submissionId={}",
                         message.getSubmissionId(), e);
-                spoolOrFail(message, "等待确认被中断", e);
+                spoolOrFail(message, "等待发布确认时线程被中断", e);
                 return;
             } catch (ExecutionException | TimeoutException e) {
                 log.error("交卷消息未在{}ms内确认，转 Redis 暂存。submissionId={}",
                         CONFIRM_TIMEOUT_MILLIS, message.getSubmissionId(), e);
-                spoolOrFail(message, "确认失败或超时", e);
+                spoolOrFail(message, "等待发布确认超时（" + CONFIRM_TIMEOUT_MILLIS + " 毫秒）", e);
                 return;
             } catch (RuntimeException e) {
                 log.error("等待交卷 MQ 确认出现运行时异常，转 Redis 暂存。submissionId={}",
                         message.getSubmissionId(), e);
-                spoolOrFail(message, "确认运行时异常", e);
+                spoolOrFail(message, describeFailure("等待发布确认异常", e), e);
                 return;
             }
 
@@ -97,7 +97,7 @@ public class AnswerSubmitProducer {
             log.error("交卷消息 confirm 未通过（ack={}, reason={}, returned={}），转 Redis 暂存。submissionId={}",
                     confirm != null && confirm.isAck(), confirm == null ? null : confirm.getReason(),
                     correlation.getReturned() != null, message.getSubmissionId());
-            spoolOrFail(message, "confirm 未通过", null);
+            spoolOrFail(message, confirmFailureReason(correlation, confirm), null);
         } finally {
             inFlight.release();
         }
@@ -105,7 +105,7 @@ public class AnswerSubmitProducer {
 
     private void spoolOrFail(AnswerSubmitMessage message, String reason, Throwable cause) {
         try {
-            spool.save(message);
+            spool.save(message, reason);
             log.warn("交卷消息已写入 Redis 暂存，等待补投。reason={}, submissionId={}",
                     reason, message.getSubmissionId());
         } catch (RuntimeException e) {
@@ -118,5 +118,35 @@ public class AnswerSubmitProducer {
             }
             throw unavailable;
         }
+    }
+
+    private String confirmFailureReason(CorrelationData correlation, CorrelationData.Confirm confirm) {
+        if (correlation.getReturned() != null) {
+            return "消息被 RabbitMQ 退回（" + correlation.getReturned().getReplyCode()
+                    + " " + correlation.getReturned().getReplyText() + "）";
+        }
+        if (confirm == null) {
+            return "RabbitMQ 未返回发布确认";
+        }
+        String reason = confirm.getReason();
+        return "RabbitMQ 返回发布 nack" + (reason == null || reason.isBlank() ? "" : "：" + abbreviate(reason));
+    }
+
+    static String describeFailure(String prefix, Throwable failure) {
+        String detail = null;
+        for (Throwable current = failure; current != null; current = current.getCause()) {
+            if (current.getMessage() != null && !current.getMessage().isBlank()) {
+                detail = current.getMessage();
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+        }
+        return prefix + "：" + abbreviate(detail == null ? failure.getClass().getSimpleName() : detail);
+    }
+
+    private static String abbreviate(String text) {
+        String normalized = text.replaceAll("\\s+", " ").trim();
+        return normalized.length() <= 240 ? normalized : normalized.substring(0, 240) + "…";
     }
 }

@@ -72,6 +72,36 @@ class AnswerSubmitSpoolCorruptPayloadTest {
     }
 
     @Test
+    void validPayloadReturnsLatestFailureReason() throws Exception {
+        AnswerSubmitSpool.SpoolEntry entry = new AnswerSubmitSpool.SpoolEntry();
+        entry.setSpoolId("submission-reason");
+        entry.setSubmissionId("submission-reason");
+        entry.setUserId(1001L);
+        entry.setQuestionnaireId(9);
+        entry.setAnswers("[]");
+        entry.setFailureReason("投递 RabbitMQ 异常：Connection refused");
+        Map<Object, Object> payloads = new HashMap<>();
+        payloads.put("submission-reason", new ObjectMapper().writeValueAsString(entry));
+        when(hashOperations.entries(AnswerSubmitSpool.PAYLOAD_KEY)).thenReturn(payloads);
+
+        ZSetOperations.TypedTuple<String> tuple = mock(ZSetOperations.TypedTuple.class);
+        when(tuple.getValue()).thenReturn("submission-reason");
+        when(tuple.getScore()).thenReturn(2_000D);
+        when(zSetOperations.rangeWithScores(eq(AnswerSubmitSpool.SPOOL_KEY), anyLong(), anyLong()))
+                .thenReturn(Set.of(tuple));
+        when(zSetOperations.rangeWithScores(eq(AnswerSubmitSpool.PROCESSING_KEY), anyLong(), anyLong()))
+                .thenReturn(Collections.emptySet());
+        when(zSetOperations.rangeWithScores(eq(AnswerSubmitSpool.DEAD_KEY), anyLong(), anyLong()))
+                .thenReturn(Collections.emptySet());
+
+        AnswerSpoolQueryDTO query = new AnswerSpoolQueryDTO();
+        query.setStatus("spool");
+
+        assertEquals("投递 RabbitMQ 异常：Connection refused",
+                spool.list(query).getRows().getFirst().getFailureReason());
+    }
+
+    @Test
     @SuppressWarnings({"unchecked", "rawtypes"})
     void corruptPayloadClaimedForRedeliveryMovesToDeadInsteadOfDisappearing() {
         doReturn(1L).when(redisTemplate).execute(any(RedisScript.class), anyList(), any(Object[].class));

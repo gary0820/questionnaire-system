@@ -71,6 +71,12 @@ public class AnswerSubmitSpool {
 
     private static final RedisScript<Long> SAVE_SCRIPT = new DefaultRedisScript<>("""
             if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 1 then
+              local raw = redis.call('HGET', KEYS[1], ARGV[1])
+              local decoded, entry = pcall(cjson.decode, raw)
+              if decoded and type(entry) == 'table' then
+                entry['failureReason'] = ARGV[4]
+                redis.call('HSET', KEYS[1], ARGV[1], cjson.encode(entry))
+              end
               return 0
             end
             redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
@@ -124,6 +130,7 @@ public class AnswerSubmitSpool {
                   else
                     local failCount = tonumber(entry['failCount'] or 0) + 1
                     entry['failCount'] = failCount
+                    entry['failureReason'] = '补投处理租约过期，可能是应用中断或补投阻塞'
                     redis.call('HSET', KEYS[4], id, cjson.encode(entry))
                     if failCount >= tonumber(ARGV[3]) then
                       redis.call('ZADD', KEYS[3], ARGV[1], id)
@@ -186,8 +193,13 @@ public class AnswerSubmitSpool {
     private final RabbitTemplate rabbitTemplate;
     private final ObjectMapper objectMapper;
 
-    /** 投递失败时同步写入持久暂存；同一 submissionId 重复调用不会生成第二条。 */
+    /** 兼容旧调用；真实投递链路应传失败原因。 */
     public void save(AnswerSubmitMessage message) {
+        save(message, "投递失败");
+    }
+
+    /** 投递失败时同步写入持久暂存；同一 submissionId 重复调用不会生成第二条。 */
+    public void save(AnswerSubmitMessage message, String failureReason) {
         String submissionId = message.getSubmissionId();
         if (!StringUtils.hasText(submissionId)) {
             throw new IllegalArgumentException("交卷暂存缺少 submissionId");
@@ -199,12 +211,14 @@ public class AnswerSubmitSpool {
         entry.setQuestionnaireId(message.getQuestionnaireId());
         entry.setAnswers(message.getAnswers());
         entry.setFirstFailAt(System.currentTimeMillis());
+        entry.setFailureReason(normalizeFailureReason(failureReason));
 
         Long saved = redisTemplate.execute(SAVE_SCRIPT, List.of(PAYLOAD_KEY, SPOOL_KEY),
-                submissionId, toJson(entry), String.valueOf(System.currentTimeMillis()));
+                submissionId, toJson(entry), String.valueOf(System.currentTimeMillis()),
+                entry.getFailureReason());
         if (Long.valueOf(1L).equals(saved)) {
-            log.warn("交卷消息已进入 Redis 暂存。submissionId={}, userId={}, questionnaireId={}",
-                    submissionId, message.getUserId(), message.getQuestionnaireId());
+            log.warn("交卷消息已进入 Redis 暂存。submissionId={}, userId={}, questionnaireId={}, reason={}",
+                    submissionId, message.getUserId(), message.getQuestionnaireId(), entry.getFailureReason());
         }
     }
 
@@ -271,17 +285,18 @@ public class AnswerSubmitSpool {
             moveProcessingToDead(spoolId);
             return false;
         }
-        boolean sent = false;
+        ResendResult result;
         try {
-            sent = resend(entry);
+            result = resend(entry);
         } catch (RuntimeException e) {
             log.error("手动补投发送异常。submissionId={}", spoolId, e);
+            result = ResendResult.failed(AnswerSubmitProducer.describeFailure("手动补投异常", e));
         }
-        if (sent) {
+        if (result.sent()) {
             complete(spoolId);
             return true;
         }
-        fail(entry);
+        fail(entry, result.failureReason());
         return false;
     }
 
@@ -327,15 +342,15 @@ public class AnswerSubmitSpool {
             moveProcessingToDead(submissionId);
             return;
         }
-        boolean sent = resend(entry);
-        if (sent) {
+        ResendResult result = resend(entry);
+        if (result.sent()) {
             complete(submissionId);
             return;
         }
-        fail(entry);
+        fail(entry, result.failureReason());
     }
 
-    private boolean resend(SpoolEntry entry) {
+    private ResendResult resend(SpoolEntry entry) {
         CorrelationData correlation = new CorrelationData(java.util.UUID.randomUUID().toString());
         AnswerSubmitMessage message = new AnswerSubmitMessage(entry.getSubmissionId(), entry.getUserId(),
                 entry.getQuestionnaireId(), entry.getAnswers());
@@ -346,18 +361,33 @@ public class AnswerSubmitSpool {
             // 通道创建超时等发送异常需要立即回到 pending，而不是等 processing 租约过期。
             RabbitChannelRecovery.abortTimedOutConnection(e);
             log.warn("交卷消息补投发送失败。submissionId={}", entry.getSubmissionId(), e);
-            return false;
+            return ResendResult.failed(AnswerSubmitProducer.describeFailure("补投 RabbitMQ 异常", e));
         }
         CorrelationData.Confirm confirm;
         try {
             confirm = correlation.getFuture().get(CONFIRM_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return false;
-        } catch (ExecutionException | TimeoutException e) {
-            return false;
+            return ResendResult.failed("等待补投发布确认时线程被中断");
+        } catch (ExecutionException e) {
+            return ResendResult.failed(AnswerSubmitProducer.describeFailure("等待补投发布确认失败", e));
+        } catch (TimeoutException e) {
+            return ResendResult.failed("等待补投发布确认超时（" + CONFIRM_TIMEOUT_MILLIS + " 毫秒）");
         }
-        return confirm != null && confirm.isAck() && correlation.getReturned() == null;
+        if (correlation.getReturned() != null) {
+            return ResendResult.failed("补投消息被 RabbitMQ 退回（"
+                    + correlation.getReturned().getReplyCode() + " "
+                    + correlation.getReturned().getReplyText() + "）");
+        }
+        if (confirm == null) {
+            return ResendResult.failed("RabbitMQ 未返回补投发布确认");
+        }
+        if (!confirm.isAck()) {
+            String reason = confirm.getReason();
+            return ResendResult.failed("RabbitMQ 返回补投发布 nack"
+                    + (reason == null || reason.isBlank() ? "" : "：" + abbreviate(reason)));
+        }
+        return ResendResult.SUCCESS;
     }
 
     private void complete(String submissionId) {
@@ -370,11 +400,12 @@ public class AnswerSubmitSpool {
         }
     }
 
-    private void fail(SpoolEntry entry) {
+    private void fail(SpoolEntry entry, String failureReason) {
         int failCount = entry.getFailCount() + 1;
         entry.setFailCount(failCount);
         long now = System.currentTimeMillis();
         long nextRetryAt = now + backoffMillis(failCount);
+        entry.setFailureReason(normalizeFailureReason(failureReason));
         Long moved = redisTemplate.execute(FAIL_SCRIPT,
                 List.of(PROCESSING_KEY, SPOOL_KEY, DEAD_KEY, PAYLOAD_KEY),
                 entry.getSubmissionId(), toJson(entry), String.valueOf(now),
@@ -384,11 +415,12 @@ public class AnswerSubmitSpool {
             return;
         }
         if (failCount >= MAX_RETRY) {
-            log.error("交卷消息补投{}次仍失败，转死信。submissionId={}, userId={}, questionnaireId={}",
-                    failCount, entry.getSubmissionId(), entry.getUserId(), entry.getQuestionnaireId());
+            log.error("交卷消息补投{}次仍失败，转死信。submissionId={}, userId={}, questionnaireId={}, reason={}",
+                    failCount, entry.getSubmissionId(), entry.getUserId(), entry.getQuestionnaireId(),
+                    entry.getFailureReason());
         } else {
-            log.warn("交卷消息补投失败，{}毫秒后第{}次重试。submissionId={}",
-                    backoffMillis(failCount), failCount, entry.getSubmissionId());
+            log.warn("交卷消息补投失败，{}毫秒后第{}次重试。submissionId={}, reason={}",
+                    backoffMillis(failCount), failCount, entry.getSubmissionId(), entry.getFailureReason());
         }
     }
 
@@ -497,8 +529,18 @@ public class AnswerSubmitSpool {
                     .firstFailAt(entry.getFirstFailAt())
                     .nextRetryAt("dead".equals(status) ? null : timestamp)
                     .status(status)
+                    .failureReason(entry.getFailureReason())
                     .build());
         }
+    }
+
+    private String normalizeFailureReason(String reason) {
+        return StringUtils.hasText(reason) ? abbreviate(reason) : "投递失败";
+    }
+
+    private String abbreviate(String text) {
+        String normalized = text.replaceAll("\\s+", " ").trim();
+        return normalized.length() <= 240 ? normalized : normalized.substring(0, 240) + "…";
     }
 
     private long backoffMillis(int failCount) {
@@ -533,6 +575,17 @@ public class AnswerSubmitSpool {
         private int failCount;
 
         private long firstFailAt;
+
+        /** 最近一次投递或补投失败原因，供管理端排查 */
+        private String failureReason;
+    }
+
+    private record ResendResult(boolean sent, String failureReason) {
+        private static final ResendResult SUCCESS = new ResendResult(true, null);
+
+        private static ResendResult failed(String failureReason) {
+            return new ResendResult(false, failureReason);
+        }
     }
 
     private record PayloadView(SpoolEntry entry, String errorMessage) {
