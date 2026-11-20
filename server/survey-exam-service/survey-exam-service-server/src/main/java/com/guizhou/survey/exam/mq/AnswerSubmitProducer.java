@@ -33,7 +33,7 @@ import java.util.concurrent.TimeoutException;
 public class AnswerSubmitProducer {
 
     static final long CONFIRM_TIMEOUT_MILLIS = 3_000L;
-    static final int MAX_IN_FLIGHT = 10_000;
+    static final int MAX_IN_FLIGHT = 256;
 
     private final RabbitTemplate rabbitTemplate;
     private final AnswerSubmitSpool spool;

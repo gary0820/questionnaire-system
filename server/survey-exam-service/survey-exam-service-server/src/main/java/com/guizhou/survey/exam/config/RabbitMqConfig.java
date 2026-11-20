@@ -5,10 +5,12 @@ import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
+import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.amqp.ConnectionFactoryCustomizer;
 import org.springframework.boot.autoconfigure.amqp.SimpleRabbitListenerContainerFactoryConfigurer;
 import org.springframework.context.annotation.Bean;
@@ -59,6 +61,10 @@ public class RabbitMqConfig {
     private static final int CONSUME_QUEUE_CAPACITY = 200;
     /** 连接、握手和通道 RPC 与发布确认分别计时，避免单向断网时永久阻塞。 */
     private static final int RABBIT_IO_TIMEOUT_MILLIS = 3_000;
+    /** 本地通道池上限；实例规格的 2000 个通道中，消费者也会占用通道。 */
+    private static final int RABBIT_CHANNEL_POOL_SIZE = 64;
+    /** 通道池耗尽时最多等待 3 秒，随后由调用方转 Redis 暂存。 */
+    private static final long RABBIT_CHANNEL_CHECKOUT_TIMEOUT_MILLIS = 3_000L;
 
     /** 限制连接、握手及通道创建的等待时间。 */
     @Bean
@@ -67,6 +73,21 @@ public class RabbitMqConfig {
             factory.setConnectionTimeout(RABBIT_IO_TIMEOUT_MILLIS);
             factory.setHandshakeTimeout(RABBIT_IO_TIMEOUT_MILLIS);
             factory.setChannelRpcTimeout(RABBIT_IO_TIMEOUT_MILLIS);
+        };
+    }
+
+    /** 给 Spring Boot 自动配置的 RabbitMQ 连接工厂增加本地通道池硬上限。 */
+    @Bean
+    public static BeanPostProcessor rabbitChannelPoolLimiter() {
+        return new BeanPostProcessor() {
+            @Override
+            public Object postProcessAfterInitialization(Object bean, String beanName) {
+                if (bean instanceof CachingConnectionFactory factory) {
+                    factory.setChannelCacheSize(RABBIT_CHANNEL_POOL_SIZE);
+                    factory.setChannelCheckoutTimeout(RABBIT_CHANNEL_CHECKOUT_TIMEOUT_MILLIS);
+                }
+                return bean;
+            }
         };
     }
 

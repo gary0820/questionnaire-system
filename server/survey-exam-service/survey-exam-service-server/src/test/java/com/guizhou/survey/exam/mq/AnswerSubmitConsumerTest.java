@@ -5,9 +5,13 @@ import com.guizhou.survey.exam.config.RabbitMqConfig;
 import com.guizhou.survey.exam.entity.Answer;
 import com.guizhou.survey.exam.mapper.AnswerMapper;
 import com.guizhou.survey.exam.support.ScopedSummaryCache;
+import com.rabbitmq.client.AMQP;
 import com.rabbitmq.client.Channel;
+import com.rabbitmq.client.ChannelContinuationTimeoutException;
+import com.rabbitmq.client.Connection;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.amqp.AmqpIOException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
@@ -24,6 +28,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -119,6 +124,30 @@ class AnswerSubmitConsumerTest {
 
         verify(channel).basicReject(10L, false);
         verify(channel, never()).basicAck(10L, false);
+    }
+
+    @Test
+    void deadLetterChannelOpenTimeoutAbortsConnectionAndRejectsOriginal() throws Exception {
+        AnswerSubmitMessage message = message("9f1c2a6b-4a7e-4f3b-a5f7-0d1c2b3a4e5f");
+        when(answerMapper.insert(any(Answer.class))).thenThrow(new DuplicateKeyException("duplicate"));
+        Answer existing = entity(message);
+        existing.setAnswers("[{\"questionId\":1,\"value\":\"B\"}]");
+        when(answerMapper.selectById(anyLong())).thenReturn(existing);
+
+        Channel failedChannel = mock(Channel.class);
+        Connection failedConnection = mock(Connection.class);
+        when(failedChannel.getConnection()).thenReturn(failedConnection);
+        ChannelContinuationTimeoutException timeout = new ChannelContinuationTimeoutException(
+                new TimeoutException(), failedChannel, 1, new AMQP.Channel.Open.Builder().build());
+        doThrow(new AmqpIOException(timeout)).when(rabbitTemplate).convertAndSend(
+                eq(RabbitMqConfig.DEAD_EXCHANGE), eq(RabbitMqConfig.DEAD_ROUTING_KEY),
+                (Object) any(AnswerSubmitMessage.class), any(CorrelationData.class));
+
+        consumer.onMessage(message, message(), channel, 12L);
+
+        verify(failedConnection).abort(100);
+        verify(channel).basicReject(12L, false);
+        verify(channel, never()).basicAck(12L, false);
     }
 
     @Test

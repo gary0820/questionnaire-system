@@ -174,6 +174,7 @@ public class AnswerSubmitConsumer {
                     message.getSubmissionId(), e);
             channel.basicReject(deliveryTag, false);
         } catch (Exception e) {
+            RabbitChannelRecovery.abortTimedOutConnection(e);
             log.error("交卷消息转死信失败，退回重试链路。submissionId={}", message.getSubmissionId(), e);
             channel.basicReject(deliveryTag, false);
         }
