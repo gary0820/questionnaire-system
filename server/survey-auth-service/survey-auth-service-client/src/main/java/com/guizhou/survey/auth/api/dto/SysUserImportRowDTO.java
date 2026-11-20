@@ -64,7 +64,7 @@ public class SysUserImportRowDTO {
 
     @ExcelProperty("初始密码")
     @ColumnWidth(18)
-    @Schema(description = "6~32位；留空使用默认密码 Aa123456", example = "Aa123456")
+    @Schema(description = "5~32位；留空使用默认密码 Aa123456", example = "Aa123456")
     private String password;
 
     @ExcelProperty("状态")

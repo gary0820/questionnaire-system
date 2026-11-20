@@ -54,7 +54,7 @@ public class SysUserImportInstructionVO {
                         "gy001_admin"),
                 new SysUserImportInstructionVO("姓名", "否", "管理员姓名，最长 64 位", "张老师"),
                 new SysUserImportInstructionVO("初始密码", "否",
-                        "6~32 位；留空时使用默认密码 Aa123456", "Aa123456"),
+                        "5~32 位；留空时使用默认密码 Aa123456", "Aa123456"),
                 new SysUserImportInstructionVO("状态", "否",
                         "1/启用 表示启用，0/停用 表示停用；留空默认启用", "1"),
                 new SysUserImportInstructionVO("重复规则", "说明",

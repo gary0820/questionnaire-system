@@ -234,8 +234,8 @@ public class SysUserServiceImpl implements SysUserService {
                 String password = optional(row.getPassword(), 32, "初始密码");
                 if (password == null) {
                     password = DEFAULT_ACCOUNT_PASSWORD;
-                } else if (password.length() < 6) {
-                    throw new BizException(ResultCode.BIZ_ERROR, "初始密码长度需在6~32位之间");
+                } else if (password.length() < 5) {
+                    throw new BizException(ResultCode.BIZ_ERROR, "初始密码长度需在5~32位之间");
                 }
                 int status = parseImportStatus(row.getStatus());
 
