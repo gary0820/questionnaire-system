@@ -85,7 +85,7 @@ export default {
 <style scoped>
 .q-option {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   margin-right: 0;
   margin-bottom: 8px;
   white-space: normal;
