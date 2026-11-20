@@ -37,9 +37,6 @@
       <template v-else>
       <el-card shadow="never" class="paper-header">
         <div slot="header" class="paper-heading">{{ paper.questionnaire.name }}</div>
-        <p class="paper-summary">
-          当前显示 {{ visibleQuestions.length }} 题 · {{ paper.rules.length }} 条跳转规则
-        </p>
         <el-alert v-if="submitError" :title="submitError" type="error" :closable="false" show-icon />
       </el-card>
       <el-empty v-if="!paper.questions.length" description="该问卷暂无题目，请联系管理员" />
@@ -54,6 +51,32 @@
         <aside class="paper-nav">
           <question-navigator :questions="visibleQuestions" :answers="answers" :current-id="currentId" @jump="jumpToQuestion" />
         </aside>
+      </div>
+
+      <!-- 手机端答题卡：右下角悬浮球，点开从底部弹出答题卡面板 -->
+      <div class="fab-nav">
+        <button type="button" class="fab-nav__ball" :aria-label="'打开答题卡，已答 ' + answeredCount + '/' + visibleQuestions.length"
+          @click="navPanelVisible = true">
+          <i class="el-icon-menu"></i>
+          <span v-if="answeredCount" class="fab-nav__badge">{{ answeredCount }}</span>
+        </button>
+        <transition name="fab-fade">
+          <div v-if="navPanelVisible" class="fab-nav__mask" @click="navPanelVisible = false"></div>
+        </transition>
+        <transition name="fab-slide">
+          <div v-if="navPanelVisible" class="fab-nav__sheet">
+            <div class="fab-nav__sheet-head">
+              <span>答题卡 {{ answeredCount }} / {{ visibleQuestions.length }}</span>
+              <button type="button" class="fab-nav__close" aria-label="关闭答题卡" @click="navPanelVisible = false">
+                <i class="el-icon-close"></i>
+              </button>
+            </div>
+            <div class="fab-nav__sheet-body">
+              <question-navigator :questions="visibleQuestions" :answers="answers" :current-id="currentId"
+                always-open @jump="onPanelJump" />
+            </div>
+          </div>
+        </transition>
       </div>
       </template>
     </div>
@@ -70,7 +93,7 @@ import QuestionNavigator from '@/components/exam/QuestionNavigator.vue'
 import SubmitConfirmDialog from '@/components/exam/SubmitConfirmDialog.vue'
 import ExamLayout from '@/components/ExamLayout.vue'
 import GradientButton from '@/components/GradientButton.vue'
-import { clearDraft, evaluateRules, initAnswers, toPayload, validateAll } from '@shared/question'
+import { clearDraft, evaluateRules, initAnswers, isAnswered, toPayload, validateAll } from '@shared/question'
 import { clearSubmissionIntent, getOrCreateSubmissionId } from '@/utils/submission'
 import { displayErrorMessage } from '@shared/errorMessages.mjs'
 
@@ -92,7 +115,9 @@ export default {
       submitDialogVisible: false,
       submitting: false,
       submitted: false,
-      submitError: ''
+      submitError: '',
+      // 手机端答题卡悬浮面板：点悬浮球弹出，点题号/遮罩关闭
+      navPanelVisible: false
     }
   },
 
@@ -113,6 +138,10 @@ export default {
 
     visibleQuestions () {
       return this.ruleState.questions || []
+    },
+
+    answeredCount () {
+      return this.visibleQuestions.filter(q => isAnswered(q.qType, this.answers[String(q.id)])).length
     },
 
     validationErrorList () {
@@ -235,6 +264,16 @@ export default {
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
     },
 
+    /** 手机悬浮面板里点题号：先关面板，待 DOM 移除遮罩后再滚到目标题 */
+    onPanelJump (id) {
+      this.navPanelVisible = false
+      this.currentId = id
+      this.$nextTick(() => {
+        const target = document.getElementById('q-' + id)
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+    },
+
     /**
      * 换一套问卷 —— 回到「选择问卷」页。
      *
@@ -342,11 +381,6 @@ export default {
 .paper-heading {
   word-wrap: break-word;
 }
-.paper-summary {
-  margin: 0 0 16px;
-  color: #606266;
-  font-size: 13px;
-}
 .paper-actions {
   display: flex;
   align-items: center;
@@ -414,6 +448,27 @@ export default {
   position: sticky;
   top: 76px;
 }
+
+/* 手机端答题卡悬浮球 + 底部面板：桌面端全部隐藏 */
+.fab-nav {
+  display: none;
+}
+.fab-fade-enter-active,
+.fab-fade-leave-active {
+  transition: opacity 0.2s;
+}
+.fab-fade-enter,
+.fab-fade-leave-to {
+  opacity: 0;
+}
+.fab-slide-enter-active,
+.fab-slide-leave-active {
+  transition: transform 0.25s ease;
+}
+.fab-slide-enter,
+.fab-slide-leave-to {
+  transform: translateY(100%);
+}
 @media (max-width: 768px) {
   .exam-home.is-answering ::v-deep .body {
     padding: 12px;
@@ -442,7 +497,86 @@ export default {
     padding-right: 0;
   }
   .paper-nav {
-    position: static;
+    /* 手机端不再常驻侧边答题卡，改由右下角悬浮球点开 */
+    display: none;
+  }
+  .fab-nav {
+    display: block;
+  }
+  .fab-nav__ball {
+    position: fixed;
+    right: 18px;
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    z-index: 30;
+    width: 54px;
+    height: 54px;
+    border: none;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #2f6bff, #1f8fa8);
+    color: #fff;
+    font-size: 22px;
+    box-shadow: 0 6px 18px rgba(47, 107, 255, 0.4);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .fab-nav__badge {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    box-sizing: border-box;
+    border-radius: 10px;
+    background: #f56c6c;
+    color: #fff;
+    font-size: 11px;
+    line-height: 20px;
+    text-align: center;
+  }
+  .fab-nav__mask {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    z-index: 40;
+  }
+  .fab-nav__sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 41;
+    max-height: 72vh;
+    overflow-y: auto;
+    background: #fff;
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.12);
+    -webkit-overflow-scrolling: touch;
+  }
+  .fab-nav__sheet-head {
+    position: sticky;
+    top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px 10px;
+    background: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    color: #303133;
+  }
+  .fab-nav__close {
+    border: none;
+    background: transparent;
+    color: #909399;
+    font-size: 18px;
+    padding: 2px 4px;
+    cursor: pointer;
+  }
+  .fab-nav__sheet-body {
+    padding: 0 12px calc(16px + env(safe-area-inset-bottom, 0px));
   }
   .paper-actions {
     align-items: stretch;
@@ -463,10 +597,6 @@ export default {
   }
   .paper-heading {
     line-height: 1.5;
-  }
-  .paper-summary {
-    margin-bottom: 12px;
-    line-height: 1.6;
   }
   .paper-actions {
     padding: 14px;
@@ -496,9 +626,6 @@ export default {
   }
   .paper-header ::v-deep .el-card__body {
     padding: 12px;
-  }
-  .paper-summary {
-    font-size: 12px;
   }
   .paper-actions {
     margin-top: 10px;

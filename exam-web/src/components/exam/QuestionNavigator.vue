@@ -5,14 +5,14 @@
         答题卡
         <span class="navigator__count">{{ answeredCount }} / {{ questions.length }}</span>
       </span>
-      <button type="button" class="navigator__toggle" :aria-expanded="collapsed ? 'false' : 'true'"
+      <button v-if="!alwaysOpen" type="button" class="navigator__toggle" :aria-expanded="collapsed ? 'false' : 'true'"
         @click="collapsed = !collapsed">
         {{ collapsed ? '展开' : '收起' }}
         <i :class="collapsed ? 'el-icon-arrow-down' : 'el-icon-arrow-up'"></i>
       </button>
     </div>
 
-    <div class="navigator__body" :class="{ 'is-collapsed': collapsed }">
+    <div class="navigator__body" :class="{ 'is-collapsed': !showBody }">
       <div class="navigator__grid">
         <button
           v-for="(q, i) in questions"
@@ -56,7 +56,9 @@ export default {
     questions: { type: Array, default: () => [] },
     answers: { type: Object, default: () => ({}) },
     /** 当前题 id（String）；为 null 表示不在任何题上 */
-    currentId: { type: String, default: null }
+    currentId: { type: String, default: null },
+    /** 始终展开、隐藏收起按钮：手机悬浮面板里用（点开就是要看答题卡，不该再收起） */
+    alwaysOpen: { type: Boolean, default: false }
   },
 
   data () {
@@ -67,6 +69,9 @@ export default {
   },
 
   computed: {
+    showBody () {
+      return this.alwaysOpen || !this.collapsed
+    },
     answeredCount () {
       return this.questions.filter(q => isAnswered(q.qType, this.answers[String(q.id)])).length
     }

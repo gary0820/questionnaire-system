@@ -85,7 +85,9 @@ export default {
   min-height: 100vh;
   background: linear-gradient(160deg, #eef4ff 0%, #e9f7f4 45%, #f4f0ff 100%);
   position: relative;
-  overflow: hidden;
+  /* 用 clip 而非 hidden：两者都裁剪溢出的装饰光斑，但 hidden 会创建滚动容器、
+     让答题页 .paper-nav 的 position:sticky 失效（卡片滚走不跟随）。clip 只裁剪不建滚动容器。 */
+  overflow: clip;
 }
 /* 背景装饰光斑：纯装饰，fixed 定位不随滚动 */
 .bg-blob {
