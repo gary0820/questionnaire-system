@@ -49,7 +49,7 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="说明" min-width="220">
+      <el-table-column label="说明" min-width="320">
         <template #default="{ row }">
           <span
             v-if="row.failureReason"
@@ -227,11 +227,11 @@ export default {
 
 <style scoped>
 .failure-reason {
-  display: inline-block;
+  display: block;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: middle;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 </style>
