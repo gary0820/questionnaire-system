@@ -52,6 +52,28 @@
             role_id = VALUES(role_id)
     </insert>
 
+    <resultMap id="SchoolIdentityMap" type="com.guizhou.survey.auth.mapper.model.ExamineeOrgRow">
+        <result column="school_id" property="schoolId"/>
+        <result column="city" property="city"/>
+        <result column="county" property="county"/>
+        <result column="school_name" property="schoolName"/>
+    </resultMap>
+
+    <!-- 名单导入前核对目标学校 ID 是否已经绑定了另一套学校/地区。 -->
+    <select id="listSchoolIdentities" resultMap="SchoolIdentityMap">
+        SELECT u.school_id,
+               MIN(u.city) AS city,
+               MIN(u.county) AS county,
+               MIN(u.school_name) AS school_name
+        FROM exam_user u
+        WHERE u.school_id IN
+        <foreach collection="schoolIds" item="schoolId" open="(" separator="," close=")">
+            #{schoolId}
+        </foreach>
+        GROUP BY u.school_id, HEX(u.city), HEX(u.county), HEX(u.school_name)
+        ORDER BY u.school_id
+    </select>
+
     <!--
       显式 resultMap 而不是靠全局 map-underscore-to-camel-case：
       开发/生产两套 Nacos 配置各有一份 mybatis-plus 设置，靠全局开关就得

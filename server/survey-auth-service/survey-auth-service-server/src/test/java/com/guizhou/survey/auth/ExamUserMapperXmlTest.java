@@ -145,6 +145,18 @@ class ExamUserMapperXmlTest {
         assertThat(updateClause).doesNotContain("password =", "status =", "username =");
     }
 
+    @Test
+    void schoolIdentityLookupGroupsByExactText() {
+        Map<String, Object> params = Map.of("schoolIds", List.of("S10", "S11"));
+        String sql = configuration.getMappedStatement(
+                        "com.guizhou.survey.auth.mapper.ExamUserMapper.listSchoolIdentities")
+                .getBoundSql(params).getSql().replaceAll("\\s+", " ");
+
+        assertThat(sql).contains(
+                "WHERE u.school_id IN ( ? , ? )",
+                "GROUP BY u.school_id, HEX(u.city), HEX(u.county), HEX(u.school_name)");
+    }
+
     private String boundSql(String statement, ExamUserPageDTO dto) {
         String id = "com.guizhou.survey.auth.mapper.ExamUserMapper." + statement;
         Map<String, Object> params = new HashMap<>();

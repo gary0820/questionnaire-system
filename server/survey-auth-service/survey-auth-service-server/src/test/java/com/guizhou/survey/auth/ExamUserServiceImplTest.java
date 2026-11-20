@@ -26,6 +26,7 @@ import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
+import com.guizhou.survey.auth.mapper.model.ExamineeOrgRow;
 import com.guizhou.survey.auth.support.ExamQuestionnaireSelectionCache;
 import com.guizhou.survey.auth.support.PasswordVerifier;
 import com.guizhou.survey.auth.api.vo.UserBriefVO;
@@ -586,6 +587,42 @@ class ExamUserServiceImplTest {
     }
 
     @Test
+    void schoolIdBackfillUsesExistingIdentityWhenTargetIdAlreadyExists() {
+        SchoolIdImportRowRequestDTO row = new SchoolIdImportRowRequestDTO();
+        row.setLineNo(2);
+        row.setUsername("principal");
+        row.setSchoolId("3738");
+        when(validator.validate(any(SchoolIdImportRowRequestDTO.class))).thenReturn(Set.of());
+        ExamUser existing = new ExamUser();
+        existing.setId(9L);
+        existing.setUsername("principal");
+        existing.setCity("贵阳市");
+        existing.setCounty("云岩区");
+        existing.setSchoolName("测试小学");
+        existing.setSchoolId("S10");
+        when(examUserMapper.selectList(any())).thenReturn(List.of(existing));
+        ExamineeOrgRow target = new ExamineeOrgRow();
+        target.setSchoolId("3738");
+        target.setCity("安顺市");
+        target.setCounty("关岭县");
+        target.setSchoolName("尧上小学");
+        when(examUserMapper.listSchoolIdentities(any())).thenReturn(List.of(target));
+        when(examUserMapper.update(isNull(), any())).thenReturn(1);
+
+        var result = service.importSchoolIds(List.of(row));
+
+        assertEquals(1, result.getUpdated());
+        assertEquals(0, result.getFailed());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ExamUser>> captor =
+                ArgumentCaptor.forClass(com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper.class);
+        verify(examUserMapper).update(isNull(), captor.capture());
+        assertTrue(captor.getValue().getSqlSet().contains("school_name"));
+        assertTrue(captor.getValue().getParamNameValuePairs().containsValue("尧上小学"));
+        assertTrue(captor.getValue().getParamNameValuePairs().containsValue("安顺市"));
+    }
+
+    @Test
     void schoolIdBackfillRejectsAccountsOutsideSchoolScope() {
         loginAsSchoolAdmin(com.guizhou.survey.common.auth.PermissionCodes.ROSTER_IMPORT);
         when(orgScopeService.schoolsForScope()).thenReturn(List.of(schoolScope()));
@@ -712,6 +749,107 @@ class ExamUserServiceImplTest {
         assertEquals("安顺市", imported.getCity());
         assertEquals("关岭县", imported.getCounty());
         assertEquals("3738", imported.getSchoolId());
+    }
+
+    @Test
+    void importWashesDifferentSchoolNamesForSameSchoolIdInOneBatch() {
+        ExamRole role = role(3, "teacher_primary", "小学教师");
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role));
+        when(examUserMapper.selectList(any())).thenReturn(List.of());
+        when(examUserMapper.batchUpsert(anyList())).thenReturn(2);
+        when(examUserMapper.selectBatchIds(anyList())).thenReturn(List.of());
+        ExamUserImportRowDTO first = importRow("first", "teacher_primary");
+        first.setLineNo(2);
+        ExamUserImportRowDTO second = importRow("second", "teacher_primary");
+        second.setLineNo(3);
+        second.setSchoolName("另一所学校");
+        when(validator.validate(any(ExamUserImportRowDTO.class))).thenReturn(Set.of());
+
+        var result = service.importUsers(List.of(first, second), false);
+
+        assertEquals(2, result.getImported());
+        assertEquals(0, result.getFailed());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ExamUser>> captor = ArgumentCaptor.forClass(List.class);
+        verify(examUserMapper).batchUpsert(captor.capture());
+        assertTrue(captor.getValue().stream()
+                .allMatch(user -> "测试小学".equals(user.getSchoolName())));
+    }
+
+    @Test
+    void importWashesLineBreaksForSameSchoolIdInOneBatch() {
+        ExamRole role = role(3, "teacher_primary", "小学教师");
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role));
+        when(examUserMapper.selectList(any())).thenReturn(List.of());
+        when(examUserMapper.batchUpsert(anyList())).thenReturn(2);
+        when(examUserMapper.selectBatchIds(anyList())).thenReturn(List.of());
+        ExamUserImportRowDTO first = importRow("first", "teacher_primary");
+        first.setSchoolName("关岭县\n永宁镇小学");
+        ExamUserImportRowDTO second = importRow("second", "teacher_primary");
+        second.setSchoolName("关岭县永宁镇小学");
+        when(validator.validate(any(ExamUserImportRowDTO.class))).thenReturn(Set.of());
+
+        var result = service.importUsers(List.of(first, second), false);
+
+        assertEquals(2, result.getImported());
+        assertEquals(0, result.getFailed());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ExamUser>> captor = ArgumentCaptor.forClass(List.class);
+        verify(examUserMapper).batchUpsert(captor.capture());
+        assertTrue(captor.getValue().stream()
+                .allMatch(user -> "关岭县永宁镇小学".equals(user.getSchoolName())));
+    }
+
+    @Test
+    void importTreatsFullWidthPunctuationAsSameSchoolIdentityAndUsesOneText() {
+        ExamRole role = role(3, "teacher_primary", "小学教师");
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role));
+        when(examUserMapper.selectList(any())).thenReturn(List.of());
+        when(examUserMapper.batchUpsert(anyList())).thenReturn(2);
+        when(examUserMapper.selectBatchIds(anyList())).thenReturn(List.of());
+        ExamUserImportRowDTO first = importRow("first", "teacher_primary");
+        first.setSchoolName("测试学校（小学）");
+        ExamUserImportRowDTO second = importRow("second", "teacher_primary");
+        second.setSchoolName("测试学校(小学)");
+        when(validator.validate(any(ExamUserImportRowDTO.class))).thenReturn(Set.of());
+
+        var result = service.importUsers(List.of(first, second), false);
+
+        assertEquals(2, result.getImported());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ExamUser>> captor = ArgumentCaptor.forClass(List.class);
+        verify(examUserMapper).batchUpsert(captor.capture());
+        assertTrue(captor.getValue().stream()
+                .allMatch(user -> "测试学校（小学）".equals(user.getSchoolName())));
+    }
+
+    @Test
+    void importUsesExistingDatabaseIdentityForSchoolId() {
+        ExamRole role = role(3, "teacher_primary", "小学教师");
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role));
+        ExamineeOrgRow existing = new ExamineeOrgRow();
+        existing.setSchoolId("S10");
+        existing.setCity("安顺市");
+        existing.setCounty("关岭县");
+        existing.setSchoolName("数据库中已有学校");
+        when(examUserMapper.listSchoolIdentities(any())).thenReturn(List.of(existing));
+        ExamUserImportRowDTO row = importRow("conflict_user", "teacher_primary");
+        when(validator.validate(row)).thenReturn(Set.of());
+        when(examUserMapper.selectList(any())).thenReturn(List.of());
+        when(examUserMapper.batchUpsert(anyList())).thenReturn(1);
+        when(examUserMapper.selectBatchIds(anyList())).thenReturn(List.of());
+
+        var result = service.importUsers(List.of(row), false);
+
+        assertEquals(1, result.getImported());
+        assertEquals(0, result.getFailed());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ExamUser>> captor = ArgumentCaptor.forClass(List.class);
+        verify(examUserMapper).batchUpsert(captor.capture());
+        ExamUser imported = captor.getValue().getFirst();
+        assertEquals("数据库中已有学校", imported.getSchoolName());
+        assertEquals("安顺市", imported.getCity());
+        assertEquals("关岭县", imported.getCounty());
     }
 
     @Test

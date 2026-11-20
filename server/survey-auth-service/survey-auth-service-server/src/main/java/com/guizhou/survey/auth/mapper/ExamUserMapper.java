@@ -10,9 +10,11 @@ import com.guizhou.survey.auth.api.vo.RoleUserCountVO;
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
 import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.auth.entity.ExamUser;
+import com.guizhou.survey.auth.mapper.model.ExamineeOrgRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -48,6 +50,17 @@ public interface ExamUserMapper extends BaseMapper<ExamUser> {
      * @return MySQL 受影响行数
      */
     int batchUpsert(@Param("users") List<ExamUser> users);
+
+    /**
+     * 查询指定学校 ID 在库里已有的学校身份，供名单导入前置校验。
+     *
+     * <p>按二进制值分组，避免数据库默认排序规则把全角/半角或尾随空格差异合并，
+     * 导致导入校验漏掉真正的多学校身份。
+     *
+     * @param schoolIds 本批涉及的学校 ID，调用方需控制在 1000 个以内
+     * @return 每个 school_id 的市州、区县、学校名称组合
+     */
+    List<ExamineeOrgRow> listSchoolIdentities(@Param("schoolIds") Collection<String> schoolIds);
 
     /**
      * 名单分页第一阶段：只取当前页主键。

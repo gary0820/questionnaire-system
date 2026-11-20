@@ -29,6 +29,7 @@ import com.guizhou.survey.auth.entity.ExamUser;
 import com.guizhou.survey.auth.mapper.ExamRoleMapper;
 import com.guizhou.survey.auth.mapper.ExamRoleQuestionnaireMapper;
 import com.guizhou.survey.auth.mapper.ExamUserMapper;
+import com.guizhou.survey.auth.mapper.model.ExamineeOrgRow;
 import com.guizhou.survey.auth.service.ExamUserService;
 import com.guizhou.survey.auth.service.OrgScopeService;
 import com.guizhou.survey.auth.support.AdminOnly;
@@ -62,6 +63,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.text.Normalizer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -1012,6 +1014,14 @@ public class ExamUserServiceImpl implements ExamUserService {
             return result;
         }
 
+        // 同一个学校 ID 在一个批次里只能对应一套学校/地区；换行、空格、全半角、
+        // 简称/全称或地区写法不同时，统一改写为本批首次出现的身份，不拦截导入。
+        normalizeBatchSchoolIdentities(pending);
+        alignExistingSchoolIdentities(pending);
+        if (pending.isEmpty()) {
+            return result;
+        }
+
         // ③ 一次查出这批里已存在的账号 —— 2000 行逐条查就是 2000 次往返，这里只查 1 次
         Map<String, ExamUser> existingByUsername = new HashMap<>();
         examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
@@ -1156,14 +1166,19 @@ public class ExamUserServiceImpl implements ExamUserService {
             groups.computeIfAbsent(group, ignored -> new ArrayList<>()).add(new SchoolIdUpdate(row, user));
         }
         // 按目标编码及原学校分组，更新时再次匹配学校信息，避免并发转校后写错编码。
+        Map<String, SchoolIdentity> targetIdentities = normalizeSchoolIdBackfillIdentities(groups);
         for (Map.Entry<SchoolIdUpdateGroup, List<SchoolIdUpdate>> entry : groups.entrySet()) {
             SchoolIdUpdateGroup group = entry.getKey();
             List<SchoolIdUpdate> updates = entry.getValue();
+            SchoolIdentity targetIdentity = targetIdentities.get(group.schoolId());
             for (int from = 0; from < updates.size(); from += BRIEF_BATCH_SIZE) {
                 List<SchoolIdUpdate> batch = updates.subList(from, Math.min(from + BRIEF_BATCH_SIZE, updates.size()));
                 LambdaUpdateWrapper<ExamUser> query = new LambdaUpdateWrapper<ExamUser>()
                         .in(ExamUser::getId, batch.stream().map(item -> item.user().getId()).toList())
-                        .set(ExamUser::getSchoolId, group.schoolId());
+                        .set(ExamUser::getSchoolId, group.schoolId())
+                        .set(ExamUser::getSchoolName, targetIdentity.schoolName())
+                        .set(ExamUser::getCity, targetIdentity.city())
+                        .set(ExamUser::getCounty, targetIdentity.county());
                 if (group.city() == null) { query.isNull(ExamUser::getCity); }
                 else { query.apply("CAST(city AS BINARY) = CAST({0} AS BINARY)", group.city()); }
                 if (group.county() == null) { query.isNull(ExamUser::getCounty); }
@@ -1199,6 +1214,9 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     private record SchoolIdUpdateGroup(String schoolId, String city, String county, String schoolName) { }
     private record SchoolIdUpdate(SchoolIdImportRowRequestDTO row, ExamUser user) { }
+    private record SchoolIdentity(String city, String county, String schoolName) { }
+    private record SchoolIdentityKey(String city, String county, String schoolName) { }
+
     @Override
     public List<UserSchoolIdVO> schoolIds(List<Long> userIds) {
         LoginUser actor = UserContext.require();
@@ -1292,6 +1310,140 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     private String singleLineImportValue(String value) {
         return value == null ? null : IMPORT_LINE_BREAKS.matcher(value).replaceAll("").trim();
+    }
+
+    /**
+     * 清洗一个批次内同一学校 ID 的名称与地区。
+     *
+     * <p>以本批首次出现的身份为准，把同一 school_id 的后续行直接改写成同一套
+     * 市州、区县、学校名称；空格、换行、全半角、简称/全称差异都不再拦截导入。
+     */
+    private void normalizeBatchSchoolIdentities(Map<String, ExamUserImportRowDTO> pending) {
+        Map<String, List<ExamUserImportRowDTO>> rowsBySchoolId = new LinkedHashMap<>();
+        Map<String, Map<SchoolIdentityKey, SchoolIdentity>> variantsBySchoolId = new LinkedHashMap<>();
+        for (ExamUserImportRowDTO row : pending.values()) {
+            rowsBySchoolId.computeIfAbsent(row.getSchoolId(), ignored -> new ArrayList<>()).add(row);
+            SchoolIdentity identity = schoolIdentity(row);
+            variantsBySchoolId.computeIfAbsent(row.getSchoolId(), ignored -> new LinkedHashMap<>())
+                    .putIfAbsent(schoolIdentityKey(identity), identity);
+        }
+
+        for (Map.Entry<String, List<ExamUserImportRowDTO>> entry : rowsBySchoolId.entrySet()) {
+            SchoolIdentity canonical = variantsBySchoolId.get(entry.getKey()).values().iterator().next();
+            if (variantsBySchoolId.get(entry.getKey()).size() > 1) {
+                log.info("[名单导入] 学校ID {} 在本批有 {} 种名称/地区写法，已统一为 {}",
+                        entry.getKey(), variantsBySchoolId.get(entry.getKey()).size(),
+                        describeSchoolIdentity(canonical));
+            }
+            entry.getValue().forEach(row -> applySchoolIdentity(row, canonical));
+        }
+    }
+
+    /**
+     * 与数据库现有学校身份对齐。
+     *
+     * <p>库里已有学校 ID 时以库内身份为准，直接用库内名称和地区覆盖导入行，
+     * 保证后续机构同步只有一个身份；库里没有该 ID 时才保留本批首次出现的身份。
+     */
+    private void alignExistingSchoolIdentities(Map<String, ExamUserImportRowDTO> pending) {
+        Set<String> schoolIds = pending.values().stream()
+                .map(ExamUserImportRowDTO::getSchoolId)
+                .collect(Collectors.toSet());
+        Map<String, List<SchoolIdentity>> existingBySchoolId = loadExistingSchoolIdentities(schoolIds);
+        if (existingBySchoolId.isEmpty()) {
+            return;
+        }
+
+        for (Map.Entry<String, List<SchoolIdentity>> entry : existingBySchoolId.entrySet()) {
+            String schoolId = entry.getKey();
+            List<SchoolIdentity> existingVariants = entry.getValue();
+            if (existingVariants.size() > 1) {
+                log.warn("[名单导入] 学校ID {} 在库中已有 {} 种名称/地区写法，本次统一使用 {}",
+                        schoolId, existingVariants.size(), describeSchoolIdentity(existingVariants.getFirst()));
+            }
+
+            SchoolIdentity existing = existingVariants.getFirst();
+            pending.values().stream()
+                    .filter(row -> schoolId.equals(row.getSchoolId()))
+                    .forEach(row -> applySchoolIdentity(row, existing));
+        }
+    }
+
+    /** 补录学校 ID 时同步清洗学校名称和地区，库内已有身份优先。 */
+    private Map<String, SchoolIdentity> normalizeSchoolIdBackfillIdentities(
+            Map<SchoolIdUpdateGroup, List<SchoolIdUpdate>> groups) {
+        if (groups.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, SchoolIdentity> targets = new LinkedHashMap<>();
+        for (SchoolIdUpdateGroup group : groups.keySet()) {
+            SchoolIdentity identity = new SchoolIdentity(group.city(), group.county(), group.schoolName());
+            targets.putIfAbsent(group.schoolId(), identity);
+        }
+
+        Map<String, List<SchoolIdentity>> existingBySchoolId =
+                loadExistingSchoolIdentities(targets.keySet());
+        for (Map.Entry<String, List<SchoolIdentity>> entry : existingBySchoolId.entrySet()) {
+            List<SchoolIdentity> existingVariants = entry.getValue();
+            if (existingVariants.size() > 1) {
+                log.warn("[学校ID补录] 学校ID {} 在库中已有 {} 种名称/地区写法，本次统一使用 {}",
+                        entry.getKey(), existingVariants.size(),
+                        describeSchoolIdentity(existingVariants.getFirst()));
+            }
+            targets.put(entry.getKey(), existingVariants.getFirst());
+        }
+        return targets;
+    }
+
+    private Map<String, List<SchoolIdentity>> loadExistingSchoolIdentities(Set<String> schoolIds) {
+        if (schoolIds == null || schoolIds.isEmpty()) {
+            return Map.of();
+        }
+        List<String> ids = new ArrayList<>(schoolIds);
+        Map<String, List<SchoolIdentity>> result = new LinkedHashMap<>();
+        for (int from = 0; from < ids.size(); from += BRIEF_BATCH_SIZE) {
+            List<String> batch = ids.subList(from, Math.min(from + BRIEF_BATCH_SIZE, ids.size()));
+            List<ExamineeOrgRow> rows = examUserMapper.listSchoolIdentities(batch);
+            if (rows == null) {
+                continue;
+            }
+            for (ExamineeOrgRow row : rows) {
+                SchoolIdentity identity = new SchoolIdentity(
+                        row.getCity(), row.getCounty(), row.getSchoolName());
+                result.computeIfAbsent(row.getSchoolId(), ignored -> new ArrayList<>()).add(identity);
+            }
+        }
+        return result;
+    }
+
+    private SchoolIdentity schoolIdentity(ExamUserImportRowDTO row) {
+        return new SchoolIdentity(row.getCity(), row.getCounty(), row.getSchoolName());
+    }
+
+    private SchoolIdentityKey schoolIdentityKey(SchoolIdentity identity) {
+        return new SchoolIdentityKey(normalizeIdentityValue(identity.city()),
+                normalizeIdentityValue(identity.county()), normalizeIdentityValue(identity.schoolName()));
+    }
+
+    private String normalizeIdentityValue(String value) {
+        String compact = compactImportValue(value);
+        return compact == null ? "" : Normalizer.normalize(compact, Normalizer.Form.NFKC);
+    }
+
+    private void applySchoolIdentity(ExamUserImportRowDTO row, SchoolIdentity identity) {
+        row.setCity(identity.city());
+        row.setCounty(identity.county());
+        row.setSchoolName(identity.schoolName());
+    }
+
+    private String describeSchoolIdentity(SchoolIdentity identity) {
+        return displayIdentityValue(identity.city()) + " / "
+                + displayIdentityValue(identity.county()) + " / "
+                + displayIdentityValue(identity.schoolName());
+    }
+
+    private String displayIdentityValue(String value) {
+        return StringUtils.hasText(value) ? value : "空";
     }
 
     private ImportWriteResult writeOneByOne(List<ExamUser> toInsert, List<ExamUser> toUpdate,
