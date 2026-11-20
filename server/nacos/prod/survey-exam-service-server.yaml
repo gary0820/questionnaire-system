@@ -46,6 +46,11 @@ spring:
     # 发布确认：Producer 同步等待 broker 落盘后的 ack/nack；未确认则先写 Redis 暂存，二者都失败才返回 503
     publisher-confirm-type: correlated
     publisher-returns: true
+    # 单实例通道硬上限；消费者也占用通道，避免发布确认变慢时耗尽连接通道。
+    cache:
+      channel:
+        size: 64
+        checkout-timeout: 3s
     template:
       mandatory: true
     listener:

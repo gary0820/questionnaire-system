@@ -2,7 +2,6 @@ package com.guizhou.survey.exam.config;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
-import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.amqp.ConnectionFactoryCustomizer;
 import org.springframework.boot.autoconfigure.amqp.RabbitAutoConfiguration;
@@ -19,7 +18,9 @@ class RabbitMqConfigTest {
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(RabbitAutoConfiguration.class))
                 .withBean(ConnectionFactoryCustomizer.class, () -> new RabbitMqConfig().rabbitIoTimeouts())
-                .withBean(BeanPostProcessor.class, RabbitMqConfig::rabbitChannelPoolLimiter)
+                .withPropertyValues(
+                        "spring.rabbitmq.cache.channel.size=64",
+                        "spring.rabbitmq.cache.channel.checkout-timeout=3s")
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     CachingConnectionFactory factory = context.getBean(CachingConnectionFactory.class);
