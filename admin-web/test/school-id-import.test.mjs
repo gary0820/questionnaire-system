@@ -93,10 +93,12 @@ test('流式读取不会把引号内的换行拆成两行', async () => {
     '关岭布依族苗族自治县永宁镇尧上小学')
 })
 
-test('机构树用学校ID区分同名学校', () => {
+test('后台账号机构树完整显示名称且不拼接编码', () => {
   const userPage = readFileSync(new URL('../src/views/sysuser/SysUserManage.vue', import.meta.url), 'utf8')
   const rolePage = readFileSync(new URL('../src/views/sysrole/SysRoleManage.vue', import.meta.url), 'utf8')
-  assert.match(userPage, /displayName: `\$\{org\.name\} \[\$\{org\.code\}\]`/)
-  assert.match(userPage, /label: 'displayName'/)
+  assert.doesNotMatch(userPage, /displayName: `\$\{org\.name\} \[\$\{org\.code\}\]`/)
+  assert.doesNotMatch(userPage, /label: 'displayName'/)
+  assert.match(userPage, /label: 'name'/)
+  assert.match(userPage, /\.el-tree-node__label/)
   assert.match(rolePage, /displayName/)
 })

@@ -304,86 +304,6 @@ class SysUserServiceImplTest {
     }
 
     @Test
-    void schoolAccountExportExcludesSuperAdministrator() {
-        SysOrg province = organization(1L, null, "province", "贵州省");
-        SysOrg city = organization(2L, 1L, "city", "贵阳市");
-        SysOrg county = organization(3L, 2L, "county", "云岩区");
-        SysOrg school = organization(4L, 3L, "school", "学校A");
-        when(orgCatalog.listAll()).thenReturn(java.util.List.of(province, city, county, school));
-        SysUser schoolUser = new SysUser();
-        schoolUser.setId(2L);
-        schoolUser.setOrgId(4L);
-        schoolUser.setRoleId(3L);
-        schoolUser.setUsername("ab12cd34ef");
-        schoolUser.setStatus(1);
-        SysUser admin = new SysUser();
-        admin.setId(1L);
-        admin.setRoleId(1L);
-        admin.setOrgId(4L);
-        admin.setUsername("admin");
-        when(sysUserMapper.selectList(any())).thenReturn(java.util.List.of(schoolUser, admin));
-        SysRole schoolRole = role(3L, 3);
-        schoolRole.setRoleKey("school_admin");
-        schoolRole.setRoleName("学校管理员");
-        SysRole superRole = role(1L, 1);
-        superRole.setSuperAdmin(1);
-        when(rbacService.findRolesByIds(any())).thenReturn(java.util.Map.of(
-                3L, schoolRole,
-                1L, superRole));
-
-        var rows = service.listSchoolAccountsForExport();
-
-        assertEquals(1, rows.size());
-        assertEquals("ab12cd34ef", rows.getFirst().getUsername());
-        assertEquals("Aa123456", rows.getFirst().getDefaultPassword());
-        verify(rbacService).findRolesByIds(any());
-        verify(rbacService, never()).findRole(any());
-    }
-
-    @Test
-    void cityAndCountyAccountExportsFilterByBoundOrganizationType() {
-        SysOrg province = organization(1L, null, "province", "贵州省");
-        SysOrg city = organization(2L, 1L, "city", "贵阳市");
-        SysOrg county = organization(3L, 2L, "county", "云岩区");
-        SysOrg school = organization(4L, 3L, "school", "学校A");
-        when(orgCatalog.listAll()).thenReturn(java.util.List.of(province, city, county, school));
-
-        SysUser cityUser = exportUser(5L, 2L, 5L, "city001", "张主任");
-        SysUser countyUser = exportUser(6L, 3L, 6L, "county001", "李主任");
-        SysUser superAdmin = exportUser(1L, 2L, 1L, "admin", "系统管理员");
-        SysUser schoolUser = exportUser(7L, 4L, 3L, "school001", "王老师");
-        when(sysUserMapper.selectList(any())).thenReturn(
-                java.util.List.of(cityUser, countyUser, superAdmin, schoolUser));
-
-        SysRole cityRole = role(5L, 4);
-        cityRole.setRoleName("市管理员");
-        SysRole countyRole = role(6L, 4);
-        countyRole.setRoleName("区县管理员");
-        SysRole superRole = role(1L, 1);
-        superRole.setSuperAdmin(1);
-        SysRole schoolRole = role(3L, 3);
-        schoolRole.setRoleKey("school_admin");
-        when(rbacService.findRolesByIds(any())).thenReturn(java.util.Map.of(
-                5L, cityRole,
-                6L, countyRole,
-                1L, superRole,
-                3L, schoolRole));
-
-        var cityRows = service.listCityAccountsForExport();
-        var countyRows = service.listCountyAccountsForExport();
-
-        assertEquals(1, cityRows.size());
-        assertEquals("贵阳市", cityRows.getFirst().getCity());
-        assertEquals("贵阳市", cityRows.getFirst().getOrganization());
-        assertEquals("市管理员", cityRows.getFirst().getRoleName());
-        assertEquals(1, countyRows.size());
-        assertEquals("贵阳市", countyRows.getFirst().getCity());
-        assertEquals("云岩区", countyRows.getFirst().getCounty());
-        assertEquals("云岩区", countyRows.getFirst().getOrganization());
-        assertEquals("区县管理员", countyRows.getFirst().getRoleName());
-    }
-
-    @Test
     void pageClampsSizeAndReturnsGlobalAssignmentCount() {
         SysOrg province = organization(1L, null, "province", "贵州省");
         SysOrg city = organization(2L, 1L, "city", "贵阳市");
@@ -452,9 +372,12 @@ class SysUserServiceImplTest {
         when(sysUserMapper.insert(any(SysUser.class))).thenReturn(1);
 
         SysUserImportResultVO result = service.importUsers(java.util.List.of(
-                importRow(2, "市管理员", "city:2", "贵阳市", "city_admin", "市管理员A", "", "1"),
-                importRow(3, "区县管理员", "county:3", "云岩区", "county_admin", "区县管理员A", "123456", "启用"),
-                importRow(4, "学校管理员", "school:4", "云岩区第一小学", "school_admin", "学校管理员A", "", "0")
+                regionImportRow(2, "市管理员", "贵阳市", null,
+                        "city_admin", "市管理员A", "", "1"),
+                regionImportRow(3, "区县管理员", "贵阳市", "云岩区",
+                        "county_admin", "区县管理员A", "123456", "启用"),
+                importRow(4, "学校管理员", "school:4", "云岩区第一小学",
+                        "school_admin", "学校管理员A", "", "0")
         ));
 
         assertEquals(3, result.getTotal());
@@ -520,6 +443,17 @@ class SysUserServiceImplTest {
         when(rbacService.findEnabledRoleByKey("school_admin")).thenReturn(schoolRole);
     }
 
+    private SysUserImportRowDTO regionImportRow(Integer lineNo, String adminType,
+                                                 String cityName, String countyName,
+                                                 String username, String realName,
+                                                 String password, String status) {
+        SysUserImportRowDTO row = importRow(lineNo, adminType, null, null,
+                username, realName, password, status);
+        row.setCityName(cityName);
+        row.setCountyName(countyName);
+        return row;
+    }
+
     private SysUserImportRowDTO importRow(Integer lineNo, String adminType, String orgCode,
                                           String orgName, String username, String realName,
                                           String password, String status) {
@@ -561,16 +495,6 @@ class SysUserServiceImplTest {
         role.setStatus(1);
         role.setSuperAdmin(0);
         return role;
-    }
-
-    private SysUser exportUser(Long id, Long orgId, Long roleId, String username, String realName) {
-        SysUser user = new SysUser();
-        user.setId(id);
-        user.setOrgId(orgId);
-        user.setRoleId(roleId);
-        user.setUsername(username);
-        user.setRealName(realName);
-        return user;
     }
 
     private SysOrg organization(Long id, Long parentId, String type, String name) {

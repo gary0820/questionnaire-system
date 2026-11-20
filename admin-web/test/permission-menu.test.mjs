@@ -52,8 +52,8 @@ test('每个页面按钮都有菜单树记录', () => {
       'survey:answer:unsubmitted:export'],
     8: ['survey:spool:retry', 'survey:spool:dead'],
     9: ['system:user:import', 'system:user:edit', 'system:user:status',
-      'system:user:reset', 'system:user:download', 'system:org:view',
-      'system:user:remove', 'system:org:sync', 'system:user:sync'],
+      'system:user:reset', 'system:org:view', 'system:user:remove',
+      'system:org:sync', 'system:user:sync'],
     10: ['system:role:add', 'system:role:edit', 'system:role:remove', 'system:role:assign'],
     11: ['system:menu:add', 'system:menu:edit', 'system:menu:remove']
   }

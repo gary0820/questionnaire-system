@@ -58,6 +58,3 @@ export function getAdminLoginSnapshotSyncTask (taskId) {
 export const listOrgs = () => request.get('/org/tree')
 export const syncSchoolOrganizations = () => request.post('/org/sync-examinees', null, { timeout: 120000 })
 export const sysUserImportTemplateUrl = '/user/admin/import-template'
-export const schoolAccountExportUrl = '/user/admin/school-export'
-export const cityAccountExportUrl = '/user/admin/city-export'
-export const countyAccountExportUrl = '/user/admin/county-export'

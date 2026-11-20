@@ -45,7 +45,6 @@ public final class PermissionCodes {
     public static final String USER_STATUS = "system:user:status";
     public static final String USER_RESET = "system:user:reset";
     public static final String USER_REMOVE = "system:user:remove";
-    public static final String USER_DOWNLOAD = "system:user:download";
     public static final String USER_SYNC = "system:user:sync";
     public static final String ORG_VIEW = "system:org:view";
     public static final String ORG_SYNC = "system:org:sync";

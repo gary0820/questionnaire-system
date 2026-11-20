@@ -78,8 +78,7 @@ CREATE TABLE sys_user (
   UNIQUE KEY uk_sys_user_username (username),
   UNIQUE KEY uk_sys_user_org_role (org_id, role_id),
   KEY idx_sys_user_role_status (role_id, status, id),
-  KEY idx_sys_user_role_org_user (role_id, org_id, username),
-  KEY idx_sys_user_org_username (org_id, username)
+  KEY idx_sys_user_role_org_user (role_id, org_id, username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='后台用户（兼容旧接口，预留机构范围与密码管理）';
 
 -- 一个机构可为不同人员类型各绑定一个账号；同机构同角色唯一。
@@ -238,7 +237,6 @@ VALUES
   (902, 9, '编辑账号', 'F', NULL, NULL, 'system:user:edit', NULL, 20, 1, 1),
   (903, 9, '启停账号', 'F', NULL, NULL, 'system:user:status', NULL, 30, 1, 1),
   (904, 9, '重置密码', 'F', NULL, NULL, 'system:user:reset', NULL, 40, 1, 1),
-  (906, 9, '导出账号', 'F', NULL, NULL, 'system:user:download', NULL, 60, 1, 1),
   (908, 9, '查看机构', 'F', NULL, NULL, 'system:org:view', NULL, 80, 1, 1),
   (909, 9, '删除账号', 'F', NULL, NULL, 'system:user:remove', NULL, 90, 1, 1),
   (910, 9, '同步学校信息', 'F', NULL, NULL, 'system:org:sync', NULL, 100, 1, 1),

@@ -13,13 +13,10 @@
               <el-dropdown-item v-permission="'system:user:sync'" command="syncAll">{{ syncButtonText }}</el-dropdown-item>
               <el-dropdown-item v-permission="'system:user:import'" command="importUsers">导入账号</el-dropdown-item>
               <el-dropdown-item v-permission="'system:user:remove'" command="batchDelete" :disabled="!selectedRows.length" divided>批量删除</el-dropdown-item>
-              <el-dropdown-item v-permission="'system:user:download'" command="exportSchool">导出学校账号</el-dropdown-item>
-              <el-dropdown-item v-permission="'system:user:download'" command="exportCounty">导出区县账号</el-dropdown-item>
-              <el-dropdown-item v-permission="'system:user:download'" command="exportCity">导出市账号</el-dropdown-item>
             </el-dropdown-menu>
           </el-dropdown>
         </template>
-        <!-- 电脑端：常用维护和三类导出直接展示 -->
+        <!-- 电脑端：常用维护操作直接展示 -->
         <template v-else>
           <el-button v-permission="'system:org:sync'" size="small" :loading="orgSyncing"
             @click="syncSchoolOrganizations">同步学校信息</el-button>
@@ -30,12 +27,6 @@
             @click="openImport">导入账号</el-button>
           <el-button v-permission="'system:user:remove'" size="small" type="danger" plain
             :disabled="!selectedRows.length" @click="batchDelete">批量删除</el-button>
-          <el-button v-permission="'system:user:download'" size="small"
-            @click="exportSchoolAccounts">导出学校账号</el-button>
-          <el-button v-permission="'system:user:download'" size="small"
-            @click="exportCountyAccounts">导出区县账号</el-button>
-          <el-button v-permission="'system:user:download'" size="small"
-            @click="exportCityAccounts">导出市账号</el-button>
         </template>
       </template>
     </page-header>
@@ -47,9 +38,9 @@
     <aside class="org-sidebar">
       <el-button type="text" @click="selectAllAccounts">全部后台账号</el-button>
       <el-input v-model="orgFilter" size="small" placeholder="搜索机构" clearable />
-      <el-tree v-if="orgTree.length" ref="orgTree" :data="orgTree" node-key="id"
-        :props="{ label: 'displayName' }" :default-expanded-keys="defaultExpandedOrgKeys"
-        :filter-node-method="(value, node) => !value || node.displayName.includes(value)"
+      <el-tree v-if="orgTree.length" ref="orgTree" class="org-tree" :data="orgTree" node-key="id"
+        :props="{ label: 'name' }" :default-expanded-keys="defaultExpandedOrgKeys"
+        :filter-node-method="(value, node) => !value || node.name.includes(value)"
         highlight-current
         @node-click="selectOrg" />
     </aside>
@@ -149,7 +140,7 @@
       :max-size="5"
       show-template
       :loading="importing"
-      hint="按“管理员类型 + 机构编码”导入；机构编码对应 sys_org.code，已有账号不会覆盖"
+      hint="学校填 school ID；市、区县可直接填市州/区县名称，已有账号不会覆盖"
       @download-template="downloadImportTemplate"
       @upload="doImport"
     />
@@ -206,8 +197,7 @@ import ConfirmButton from '@/components/base/ConfirmButton.vue'
 import {
   pageSysUsers, updateSysUser, updateSysUserStatus, resetSysUserPassword,
   batchDeleteSysUsers, importSysUsers, listOrgs, syncSchoolOrganizations as syncSchoolOrganizationsApi,
-  sysUserImportTemplateUrl, schoolAccountExportUrl,
-  cityAccountExportUrl, countyAccountExportUrl,
+  sysUserImportTemplateUrl,
   startAdminLoginSnapshotSync, getAdminLoginSnapshotSyncTask
 } from '@/api/sysUser'
 import { protectedDownload } from '@/utils/protectedDownload'
@@ -270,8 +260,7 @@ export default {
     orgTree () {
       const nodes = this.orgs.map(org => ({
         ...org,
-        children: [],
-        displayName: `${org.name} [${org.code}]`
+        children: []
       }))
       const byId = new Map(nodes.map(node => [node.id, node]))
       const roots = []
@@ -308,10 +297,7 @@ export default {
         syncOrg: this.syncSchoolOrganizations,
         syncAll: this.syncToRedis,
         importUsers: this.openImport,
-        batchDelete: this.batchDelete,
-        exportSchool: this.exportSchoolAccounts,
-        exportCounty: this.exportCountyAccounts,
-        exportCity: this.exportCityAccounts
+        batchDelete: this.batchDelete
       }
       const fn = map[command]
       if (fn) fn()
@@ -604,26 +590,6 @@ export default {
       const result = await batchDeleteSysUsers(this.selectedRows.map(row => row.id))
       this.$message.success('已删除 ' + result + ' 个账号')
       await this.loadData()
-    },
-
-    exportSchoolAccounts () {
-      return this.exportAccounts(schoolAccountExportUrl, '学校管理员账号.xlsx')
-    },
-
-    exportCountyAccounts () {
-      return this.exportAccounts(countyAccountExportUrl, '区县管理员账号.xlsx')
-    },
-
-    exportCityAccounts () {
-      return this.exportAccounts(cityAccountExportUrl, '市管理员账号.xlsx')
-    },
-
-    async exportAccounts (url, filename) {
-      try {
-        await protectedDownload(url, filename)
-      } catch (error) {
-        if (error instanceof Error) this.$message.error(displayErrorMessage(error, '下载失败，请稍后重试'))
-      }
     }
   },
 
@@ -640,7 +606,19 @@ export default {
   padding-bottom: 16px;
 }
 .account-layout { display: flex; gap: 16px; margin-top: 16px; }
-.org-sidebar { flex: 0 0 230px; background: white; padding: 12px; max-height: 700px; overflow: auto; }
+.org-sidebar { flex: 0 0 360px; min-width: 0; background: white; padding: 12px; max-height: 700px; overflow: auto; }
+.sys-user ::v-deep .org-tree .el-tree-node__content {
+  height: auto;
+  min-height: 28px;
+  align-items: flex-start;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+.sys-user ::v-deep .org-tree .el-tree-node__label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 20px;
+}
 .account-table { flex: 1; min-width: 0; }
 .sys-user ::v-deep .page-header { flex-wrap: wrap; }
 .sys-user ::v-deep .page-header__main { flex: 1; min-width: 280px; }

@@ -5,9 +5,7 @@ import com.guizhou.survey.auth.api.dto.SysUserImportRowDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPasswordRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
-import com.guizhou.survey.auth.api.vo.AreaAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
-import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserImportInstructionVO;
 import com.guizhou.survey.auth.api.vo.SysUserImportOrgReferenceVO;
 import com.guizhou.survey.auth.api.vo.SysUserImportResultVO;
@@ -37,7 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 后台账号维护（{@code sys_user}）：列表 / 导入 / 编辑 / 启停 / 重置密码 / 导出。
+ * 后台账号维护（{@code sys_user}）：列表 / 导入 / 编辑 / 启停 / 重置密码。
  *
  * <p><b>为什么不并进 {@link AdminAuthController}</b>：那个类管的是"认证"
  * （{@code /api/auth/**}，免登录也能访问、全站共用的入口前缀），
@@ -81,16 +79,18 @@ public class SysUserController {
     /**
      * 下载后台管理员导入模板。
      *
-     * <p>第一页用于填写，第二页列出当前可用机构编码，第三页是字段规则。
+     * <p>第一页用于填写，第二页给出三类管理员完整示例，第三页列出机构编码，第四页是字段规则。
      */
     @Operation(summary = "下载后台管理员导入模板",
-            description = "包含账号导入页、机构编码参考页和填写说明页")
+            description = "包含账号导入页、填写示例页、机构编码参考页和填写说明页")
     @GetMapping("/api/user/admin/import-template")
     @RequirePermission(PermissionCodes.USER_IMPORT)
     public void downloadImportTemplate(HttpServletResponse response) {
         List<SysUserImportOrgReferenceVO> organizations = sysUserService.listImportOrgReferences();
         ExcelUtils.exportSheets(response, "后台管理员导入模板", List.of(
                 new ExcelUtils.SheetData<>("账号导入", SysUserImportRowDTO.class, List.of()),
+                new ExcelUtils.SheetData<>("填写示例", SysUserImportRowDTO.class,
+                        SysUserImportRowDTO.examples()),
                 new ExcelUtils.SheetData<>("机构编码参考", SysUserImportOrgReferenceVO.class, organizations),
                 new ExcelUtils.SheetData<>("填写说明", SysUserImportInstructionVO.class,
                         SysUserImportInstructionVO.rows())
@@ -128,30 +128,6 @@ public class SysUserController {
     @RequirePermission(PermissionCodes.USER_REMOVE)
     public Result<Integer> batchDelete(@Valid @RequestBody SysUserBatchDeleteRequestDTO dto) {
         return Result.ok(sysUserService.batchDelete(dto.getIds()));
-    }
-
-    /** 导出学校管理员账号；文件名为“学校管理员账号.xlsx”。 */
-    @GetMapping("/api/user/admin/school-export")
-    @RequirePermission(PermissionCodes.USER_DOWNLOAD)
-    public void exportSchoolAccounts(HttpServletResponse response) {
-        ExcelUtils.export(response, "学校管理员账号", SchoolAccountExportRowVO.class,
-                sysUserService.listSchoolAccountsForExport());
-    }
-
-    /** 导出直接绑定市州机构的后台账号。 */
-    @GetMapping("/api/user/admin/city-export")
-    @RequirePermission(PermissionCodes.USER_DOWNLOAD)
-    public void exportCityAccounts(HttpServletResponse response) {
-        ExcelUtils.export(response, "市管理员账号", AreaAccountExportRowVO.class,
-                sysUserService.listCityAccountsForExport());
-    }
-
-    /** 导出直接绑定区县机构的后台账号。 */
-    @GetMapping("/api/user/admin/county-export")
-    @RequirePermission(PermissionCodes.USER_DOWNLOAD)
-    public void exportCountyAccounts(HttpServletResponse response) {
-        ExcelUtils.export(response, "区县管理员账号", AreaAccountExportRowVO.class,
-                sysUserService.listCountyAccountsForExport());
     }
 
     /**

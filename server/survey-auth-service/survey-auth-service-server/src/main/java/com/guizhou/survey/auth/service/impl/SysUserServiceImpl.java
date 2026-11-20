@@ -6,9 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.guizhou.survey.auth.api.dto.SysUserImportRowDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
-import com.guizhou.survey.auth.api.vo.AreaAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
-import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserImportOrgReferenceVO;
 import com.guizhou.survey.auth.api.vo.SysUserImportResultVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
@@ -72,7 +70,7 @@ public class SysUserServiceImpl implements SysUserService {
 
     /** 初始化脚本内置的普通管理员账号，允许重置密码，但不允许删除。 */
     private static final String DEFAULT_NORMAL_ADMIN_USERNAME = "6103634496";
-    /** 历史账号导出与导入留空时使用统一初始密码。 */
+    /** 导入时初始密码留空则使用统一初始密码。 */
     private static final String DEFAULT_ACCOUNT_PASSWORD = "Aa123456";
     /** 单次导入上限；当前机构量级远低于此限制。 */
     private static final int MAX_IMPORT_ROWS = 5000;
@@ -210,8 +208,8 @@ public class SysUserServiceImpl implements SysUserService {
                     throw new BizException(ResultCode.BIZ_ERROR, "空行");
                 }
                 ImportAdminType adminType = ImportAdminType.resolve(row.getAdminType());
-                String orgCode = required(row.getOrgCode(), "机构编码不能为空");
-                SysOrg org = resolveImportOrg(organizationsByCode, adminType, orgCode, row.getOrgName());
+                String orgCode = optional(row.getOrgCode(), 64, "机构编码");
+                SysOrg org = resolveImportOrg(organizations, organizationsByCode, adminType, orgCode, row);
                 orgScopeService.requireActive(org.getId());
                 SysRole role = roles.get(adminType);
 
@@ -340,8 +338,47 @@ public class SysUserServiceImpl implements SysUserService {
         return roles;
     }
 
-    private SysOrg resolveImportOrg(Map<String, List<SysOrg>> organizationsByCode,
-                                    ImportAdminType adminType, String orgCode, String expectedName) {
+    private SysOrg resolveImportOrg(List<SysOrg> organizations,
+                                    Map<String, List<SysOrg>> organizationsByCode,
+                                    ImportAdminType adminType, String orgCode,
+                                    SysUserImportRowDTO row) {
+        Map<Long, SysOrg> byId = organizations.stream()
+                .collect(Collectors.toMap(SysOrg::getId, org -> org));
+        if (orgCode != null) {
+            return resolveImportOrgByCode(organizationsByCode, adminType, orgCode, row, byId);
+        }
+        if (adminType == ImportAdminType.SCHOOL) {
+            throw new BizException(ResultCode.BIZ_ERROR,
+                    "学校管理员必须填写机构编码（school ID 对应的 sys_org.code）");
+        }
+
+        String cityName = optional(row.getCityName(), 120, "市州名称");
+        String countyName = optional(row.getCountyName(), 120, "区县名称");
+        SysOrg org;
+        if (adminType == ImportAdminType.CITY) {
+            if (cityName == null) {
+                throw new BizException(ResultCode.BIZ_ERROR,
+                        "市管理员必须填写市州名称，或填写市州机构编码");
+            }
+            org = requireUniqueActiveOrg(organizations, "city", cityName, null, byId,
+                    "市州名称不存在或机构已停用", "市州名称对应多个机构，请联系管理员检查 sys_org");
+        } else {
+            if (countyName == null) {
+                throw new BizException(ResultCode.BIZ_ERROR,
+                        "区县管理员必须填写区县名称，或填写区县机构编码");
+            }
+            org = requireUniqueActiveOrg(organizations, "county", countyName, cityName, byId,
+                    cityName == null ? "区县名称不存在或机构已停用"
+                            : "区县名称与市州名称不匹配，或机构已停用",
+                    "区县名称对应多个市州，请同时填写市州名称");
+        }
+        validateImportNames(row, adminType, org, byId);
+        return org;
+    }
+
+    private SysOrg resolveImportOrgByCode(Map<String, List<SysOrg>> organizationsByCode,
+                                          ImportAdminType adminType, String orgCode,
+                                          SysUserImportRowDTO row, Map<Long, SysOrg> byId) {
         List<SysOrg> codeMatches = organizationsByCode.getOrDefault(orgCode, List.of());
         List<SysOrg> typeMatches = codeMatches.stream()
                 .filter(org -> adminType.orgType().equals(org.getType()))
@@ -359,12 +396,62 @@ public class SysUserServiceImpl implements SysUserService {
             throw new BizException(ResultCode.BIZ_ERROR, "机构编码不唯一，请联系管理员检查 sys_org");
         }
         SysOrg org = typeMatches.getFirst();
-        String orgName = optional(expectedName, 120, "机构名称");
-        if (orgName != null && !orgName.equals(org.getName())) {
-            throw new BizException(ResultCode.BIZ_ERROR,
-                    "机构名称与编码不匹配，编码对应的机构是：" + org.getName());
-        }
+        validateImportNames(row, adminType, org, byId);
         return org;
+    }
+
+    private SysOrg requireUniqueActiveOrg(List<SysOrg> organizations, String orgType,
+                                          String orgName, String parentCityName,
+                                          Map<Long, SysOrg> byId,
+                                          String missingMessage, String duplicateMessage) {
+        List<SysOrg> matches = organizations.stream()
+                .filter(org -> orgType.equals(org.getType()) && orgName.equals(org.getName()))
+                .filter(this::isActiveOrg)
+                .filter(org -> parentCityName == null || parentCityName.equals(parentCityName(org, byId)))
+                .toList();
+        if (matches.isEmpty()) {
+            throw new BizException(ResultCode.BIZ_ERROR, missingMessage);
+        }
+        if (matches.size() > 1) {
+            throw new BizException(ResultCode.BIZ_ERROR, duplicateMessage);
+        }
+        return matches.getFirst();
+    }
+
+    private void validateImportNames(SysUserImportRowDTO row, ImportAdminType adminType,
+                                     SysOrg org, Map<Long, SysOrg> byId) {
+        String expectedOrgName = optional(row.getOrgName(), 120, "机构名称");
+        if (expectedOrgName != null && !expectedOrgName.equals(org.getName())) {
+            throw new BizException(ResultCode.BIZ_ERROR,
+                    "机构名称与匹配机构不一致，该机构名称是：" + org.getName());
+        }
+        String cityName = optional(row.getCityName(), 120, "市州名称");
+        String countyName = optional(row.getCountyName(), 120, "区县名称");
+        if (adminType == ImportAdminType.CITY && cityName != null && !cityName.equals(org.getName())) {
+            throw new BizException(ResultCode.BIZ_ERROR, "市州名称与匹配的市管理员机构不一致");
+        }
+        if (adminType == ImportAdminType.COUNTY) {
+            if (countyName != null && !countyName.equals(org.getName())) {
+                throw new BizException(ResultCode.BIZ_ERROR, "区县名称与匹配的区县机构不一致");
+            }
+            if (cityName != null && !cityName.equals(parentCityName(org, byId))) {
+                throw new BizException(ResultCode.BIZ_ERROR, "市州名称与区县所属市州不一致");
+            }
+        }
+    }
+
+    private boolean isActiveOrg(SysOrg org) {
+        try {
+            orgScopeService.requireActive(org.getId());
+            return true;
+        } catch (BizException exception) {
+            return false;
+        }
+    }
+
+    private String parentCityName(SysOrg org, Map<Long, SysOrg> byId) {
+        SysOrg parent = org.getParentId() == null ? null : byId.get(org.getParentId());
+        return parent != null && "city".equals(parent.getType()) ? parent.getName() : null;
     }
 
     private String ancestorName(SysOrg org, Map<Long, SysOrg> byId, String type) {
@@ -643,114 +730,6 @@ public class SysUserServiceImpl implements SysUserService {
         });
         log.info("[后台账号批量删除] actor={} count={}", currentUserId, deleted);
         return deleted;
-    }
-
-    @Override
-    public List<SchoolAccountExportRowVO> listSchoolAccountsForExport() {
-        PermissionChecker.require(PermissionCodes.USER_DOWNLOAD);
-        List<SysOrg> organizations = orgCatalog.listAll();
-        Map<Long, SysOrg> byId = organizations.stream()
-                .collect(Collectors.toMap(SysOrg::getId, org -> org));
-        List<SysUser> users = sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
-                // 只取导出需要的列；避免把密码等无关字段搬进导出链路。
-                .select(SysUser::getId, SysUser::getOrgId, SysUser::getRoleId,
-                        SysUser::getUsername)
-                .orderByAsc(SysUser::getOrgId).orderByAsc(SysUser::getUsername));
-
-        // 角色只有几行，一次批量取全。此前在 filter 和 map 中各调一次 findRole，
-        // 7000+ 学校账号会放大成一万多次 selectById，这是导出超时的直接原因。
-        Map<Long, SysRole> rolesById = rbacService.findRolesByIds(users.stream()
-                .map(SysUser::getRoleId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet()));
-
-        List<SchoolAccountExportRowVO> rows = new ArrayList<>();
-        for (SysUser user : users) {
-            SysOrg org = user.getOrgId() == null ? null : byId.get(user.getOrgId());
-            if (org == null || !"school".equals(org.getType())) {
-                continue;
-            }
-            SysRole role = rolesById.get(user.getRoleId());
-            if (role == null
-                    || Integer.valueOf(1).equals(role.getSuperAdmin())
-                    || !RoleOrgPolicy.SCHOOL_ADMIN_ROLE_KEY.equals(role.getRoleKey())) {
-                continue;
-            }
-            rows.add(toSchoolExportRow(user, byId));
-        }
-        log.info("[学校账号导出] 账号 {} 行，角色 {} 个，命中学校账号 {} 行",
-                users.size(), rolesById.size(), rows.size());
-        return rows;
-    }
-
-    private SchoolAccountExportRowVO toSchoolExportRow(SysUser user, Map<Long, SysOrg> byId) {
-        SysOrg school = byId.get(user.getOrgId());
-        String city = null;
-        String county = null;
-        SysOrg current = school == null ? null : byId.get(school.getParentId());
-        while (current != null) {
-            if ("county".equals(current.getType())) {
-                county = current.getName();
-            } else if ("city".equals(current.getType())) {
-                city = current.getName();
-            }
-            current = byId.get(current.getParentId());
-        }
-        return new SchoolAccountExportRowVO(city, county, school == null ? "" : school.getName(),
-                user.getUsername(), DEFAULT_ACCOUNT_PASSWORD);
-    }
-
-    @Override
-    public List<AreaAccountExportRowVO> listCityAccountsForExport() {
-        return listAreaAccountsForExport("city");
-    }
-
-    @Override
-    public List<AreaAccountExportRowVO> listCountyAccountsForExport() {
-        return listAreaAccountsForExport("county");
-    }
-
-    private List<AreaAccountExportRowVO> listAreaAccountsForExport(String orgType) {
-        PermissionChecker.require(PermissionCodes.USER_DOWNLOAD);
-        List<SysOrg> organizations = orgCatalog.listAll();
-        Map<Long, SysOrg> byId = organizations.stream()
-                .collect(Collectors.toMap(SysOrg::getId, org -> org));
-        List<SysUser> users = sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
-                .select(SysUser::getId, SysUser::getOrgId, SysUser::getRoleId,
-                        SysUser::getUsername, SysUser::getRealName)
-                .orderByAsc(SysUser::getOrgId).orderByAsc(SysUser::getUsername));
-        Map<Long, SysRole> rolesById = rbacService.findRolesByIds(users.stream()
-                .map(SysUser::getRoleId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet()));
-
-        List<AreaAccountExportRowVO> rows = new ArrayList<>();
-        for (SysUser user : users) {
-            SysOrg org = user.getOrgId() == null ? null : byId.get(user.getOrgId());
-            if (org == null || !orgType.equals(org.getType())) {
-                continue;
-            }
-            SysRole role = rolesById.get(user.getRoleId());
-            if (role == null || Integer.valueOf(1).equals(role.getSuperAdmin())) {
-                continue;
-            }
-            String city = null;
-            String county = null;
-            if ("city".equals(orgType)) {
-                city = org.getName();
-            } else {
-                county = org.getName();
-                SysOrg parent = byId.get(org.getParentId());
-                if (parent != null && "city".equals(parent.getType())) {
-                    city = parent.getName();
-                }
-            }
-            rows.add(new AreaAccountExportRowVO(city, county, org.getName(), user.getUsername(),
-                    user.getRealName(), role.getRoleName(), DEFAULT_ACCOUNT_PASSWORD));
-        }
-        log.info("[{}账号导出] 账号 {} 行，角色 {} 个，命中账号 {} 行",
-                "city".equals(orgType) ? "市" : "区县", users.size(), rolesById.size(), rows.size());
-        return rows;
     }
 
     /** 停用账号也仍占用机构；编辑时排除当前账号，不误报自身绑定。 */
