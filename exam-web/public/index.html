@@ -3,8 +3,22 @@
   <head>
     <meta charset="utf-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <!-- 空图标声明：阻止浏览器自动请求 /favicon.ico（服务端无此文件会产生 404） -->
+    <link rel="icon" href="data:,">
     <title><%= htmlWebpackPlugin.options.title %></title>
+    <script>
+      // viewport-fit=cover 仅对支持 env() 的浏览器（iOS 刘海屏等）追加，让 env(safe-area-inset-*) 生效；
+      // IE / 旧 Edge 不支持该 key，若写死在 meta 中会在控制台报 "viewport-fit is not recognized and ignored"。
+      ;(function () {
+        try {
+          if (window.CSS && CSS.supports && CSS.supports('padding', 'env(safe-area-inset-top)')) {
+            var vp = document.querySelector('meta[name="viewport"]')
+            if (vp) vp.setAttribute('content', 'width=device-width,initial-scale=1.0,viewport-fit=cover')
+          }
+        } catch (e) {}
+      })()
+    </script>
   </head>
   <body>
     <noscript>请启用 JavaScript 后继续访问。</noscript>
