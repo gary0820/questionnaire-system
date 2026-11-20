@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
@@ -20,15 +21,18 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyString;
 
 class AnswerSubmitSpoolCorruptPayloadTest {
 
@@ -113,5 +117,35 @@ class AnswerSubmitSpoolCorruptPayloadTest {
         verify(redisTemplate, times(2)).execute(any(RedisScript.class), keysCaptor.capture(), any(Object[].class));
         assertEquals(List.of(AnswerSubmitSpool.PROCESSING_KEY, AnswerSubmitSpool.DEAD_KEY),
                 keysCaptor.getAllValues().get(1));
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void successfulManualRedeliveryClearsEverySpoolState() throws Exception {
+        AnswerSubmitSpool.SpoolEntry entry = new AnswerSubmitSpool.SpoolEntry();
+        entry.setSpoolId("submission-processing");
+        entry.setSubmissionId("submission-processing");
+        entry.setUserId(1001L);
+        entry.setQuestionnaireId(9);
+        entry.setAnswers("[]");
+        entry.setFailureReason("处理中记录强制重投");
+        when(hashOperations.get(AnswerSubmitSpool.PAYLOAD_KEY, "submission-processing"))
+                .thenReturn(new ObjectMapper().writeValueAsString(entry));
+        doReturn(1L).doReturn(1L).when(redisTemplate)
+                .execute(any(RedisScript.class), anyList(), any(Object[].class));
+        doAnswer(invocation -> {
+            CorrelationData correlation = invocation.getArgument(3);
+            correlation.getFuture().complete(new CorrelationData.Confirm(true, null));
+            return null;
+        }).when(rabbitTemplate).convertAndSend(anyString(), anyString(), any(Object.class), any(CorrelationData.class));
+
+        assertTrue(spool.redeliver("submission-processing"));
+
+        ArgumentCaptor<List<String>> keysCaptor = ArgumentCaptor.forClass(List.class);
+        verify(redisTemplate, times(2)).execute(any(RedisScript.class), keysCaptor.capture(), any(Object[].class));
+        assertEquals(List.of(AnswerSubmitSpool.SPOOL_KEY, AnswerSubmitSpool.PROCESSING_KEY,
+                AnswerSubmitSpool.DEAD_KEY, AnswerSubmitSpool.PAYLOAD_KEY), keysCaptor.getAllValues().get(0));
+        assertEquals(List.of(AnswerSubmitSpool.PROCESSING_KEY, AnswerSubmitSpool.PAYLOAD_KEY,
+                AnswerSubmitSpool.SPOOL_KEY, AnswerSubmitSpool.DEAD_KEY), keysCaptor.getAllValues().get(1));
     }
 }

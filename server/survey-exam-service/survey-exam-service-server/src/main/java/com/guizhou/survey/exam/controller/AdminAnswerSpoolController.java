@@ -42,13 +42,13 @@ public class AdminAnswerSpoolController {
     @PostMapping("/{spoolId}/redeliver")
     @RequirePermission(PermissionCodes.SPOOL_RETRY)
     @Operation(summary = "手动重新投递",
-            description = "原子认领后立即同步等 confirm 补投；失败时按普通规则重新排队并返回业务错误码")
+            description = "待补投、处理中、死信均可强制重投；成功后直接删除暂存，失败时重新排队")
     public Result<Void> redeliver(
             @Parameter(description = "条目 ID", example = "9f1c2a6b")
             @PathVariable String spoolId) {
         return spoolService.redeliver(spoolId)
                 ? Result.ok()
-                : Result.fail(ResultCode.BIZ_ERROR, "补投失败：条目不存在、正在处理，或 MQ 仍不可达（已重新排队）");
+                : Result.fail(ResultCode.BIZ_ERROR, "补投失败：条目不存在，或 MQ 仍不可达（已重新排队）");
     }
 
     @PostMapping("/{spoolId}/dead")

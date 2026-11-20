@@ -97,11 +97,13 @@ public class AnswerSubmitSpool {
             """, List.class);
 
     private static final RedisScript<Long> COMPLETE_SCRIPT = new DefaultRedisScript<>("""
-            if redis.call('ZREM', KEYS[1], ARGV[1]) == 1 then
+            local removed = redis.call('ZREM', KEYS[1], ARGV[1])
+            removed = removed + redis.call('ZREM', KEYS[3], ARGV[1])
+            removed = removed + redis.call('ZREM', KEYS[4], ARGV[1])
+            if removed > 0 then
               redis.call('HDEL', KEYS[2], ARGV[1])
-              return 1
             end
-            return 0
+            return removed
             """, Long.class);
 
     private static final RedisScript<Long> FAIL_SCRIPT = new DefaultRedisScript<>("""
@@ -154,11 +156,12 @@ public class AnswerSubmitSpool {
               return 0
             end
             local removed = redis.call('ZREM', KEYS[1], ARGV[1])
+            removed = removed + redis.call('ZREM', KEYS[3], ARGV[1])
             if removed == 0 then
-              removed = redis.call('ZREM', KEYS[3], ARGV[1])
-            end
-            if removed == 0 then
-              return 0
+              -- 人工强制重投允许接管 processing；后续成功删除不依赖租约。
+              if redis.call('ZSCORE', KEYS[2], ARGV[1]) == false then
+                return 0
+              end
             end
             local raw = redis.call('HGET', KEYS[4], ARGV[1])
             local decoded, entry = pcall(cjson.decode, raw)
@@ -266,8 +269,8 @@ public class AnswerSubmitSpool {
     }
 
     /**
-     * 手动重新投递：先从 pending/dead 原子认领到 processing，再同步等 confirm。
-     * 失败时按普通补投规则重新排队；processing 中的条目不允许人工抢占。
+     * 手动重新投递：从 pending、processing 或 dead 原子认领到 processing，再同步等 confirm。
+     * 成功后无论租约是否到期都直接清理；失败时按普通补投规则重新排队。
      */
     public boolean redeliver(String spoolId) {
         if (!StringUtils.hasText(spoolId)) {
@@ -392,7 +395,8 @@ public class AnswerSubmitSpool {
 
     private void complete(String submissionId) {
         try {
-            redisTemplate.execute(COMPLETE_SCRIPT, List.of(PROCESSING_KEY, PAYLOAD_KEY), submissionId);
+            redisTemplate.execute(COMPLETE_SCRIPT,
+                    List.of(PROCESSING_KEY, PAYLOAD_KEY, SPOOL_KEY, DEAD_KEY), submissionId);
         } catch (RuntimeException e) {
             // MQ 已确认但清理失败：租约到期后会重投，消费端 submissionId 幂等兜底。
             log.error("MQ 已确认，但清理 Redis processing 失败，等待租约回收。submissionId={}",

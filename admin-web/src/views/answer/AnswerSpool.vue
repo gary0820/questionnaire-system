@@ -62,7 +62,7 @@
             v-permission="'survey:spool:retry'"
             size="mini"
             type="text"
-            :disabled="row.status === 'processing' || !!row.errorMessage"
+            :disabled="!!row.errorMessage"
             @click="redeliver(row)"
           >重新投递</el-button>
           <el-button
@@ -160,7 +160,10 @@ export default {
 
     async redeliver (row) {
       try {
-        await this.$confirm(`立即重新投递答卷者 ${row.userId} 的交卷消息？`, '重新投递', { type: 'warning' })
+        const message = row.status === 'processing'
+          ? `答卷者 ${row.userId} 正在处理中，强制重新投递可能产生重复消息，是否继续？`
+          : `立即重新投递答卷者 ${row.userId} 的交卷消息？`
+        await this.$confirm(message, '重新投递', { type: 'warning' })
       } catch (e) {
         return
       }
