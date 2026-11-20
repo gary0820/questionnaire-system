@@ -128,7 +128,7 @@ public class OrgCatalogService {
     }
 
     /**
-     * 一次加载机构目录后批量校验启用状态，避免批量分配时逐机构扫描整张表。
+     * 一次加载机构目录后批量校验启用状态，避免逐机构扫描整张表。
      *
      * @param ids 待校验机构 ID
      * @return 按入参顺序返回的启用机构
@@ -206,21 +206,41 @@ public class OrgCatalogService {
     }
 
     private List<ExamineeOrgRow> normalizedRows() {
-        Map<String, ExamineeOrgRow> unique = new LinkedHashMap<>();
+        Map<String, ExamineeOrgRow> bySchoolId = new LinkedHashMap<>();
         for (ExamineeOrgRow raw : scopedUserMapper.listOrganizationRows()) {
+            String schoolId = trim(raw.getSchoolId());
             String city = trim(raw.getCity());
             String county = trim(raw.getCounty());
             String school = trim(raw.getSchoolName());
+            if (schoolId.isEmpty()) {
+                throw new BizException(ResultCode.BIZ_ERROR,
+                        "存在未填写学校ID的答卷账号，请先补全 school_id 后再同步学校信息");
+            }
             if (city.isEmpty() || county.isEmpty() || school.isEmpty()) {
-                continue;
+                throw new BizException(ResultCode.BIZ_ERROR,
+                        "学校ID " + schoolId + " 缺少市州、区县或学校名称");
             }
             ExamineeOrgRow row = new ExamineeOrgRow();
+            row.setSchoolId(schoolId);
             row.setCity(city);
             row.setCounty(county);
             row.setSchoolName(school);
-            unique.putIfAbsent(city + "\u001f" + county + "\u001f" + school, row);
+            ExamineeOrgRow existing = bySchoolId.putIfAbsent(schoolId, row);
+            if (existing != null && !sameOrganization(existing, row)) {
+                throw new BizException(ResultCode.BIZ_ERROR,
+                        "学校ID " + schoolId + " 对应了多个学校或地区，请先清理名单数据");
+            }
         }
-        return new ArrayList<>(unique.values());
+        if (bySchoolId.isEmpty()) {
+            throw new BizException(ResultCode.BIZ_ERROR, "用户表中没有有效的学校ID");
+        }
+        return new ArrayList<>(bySchoolId.values());
+    }
+
+    private boolean sameOrganization(ExamineeOrgRow left, ExamineeOrgRow right) {
+        return left.getCity().equals(right.getCity())
+                && left.getCounty().equals(right.getCounty())
+                && left.getSchoolName().equals(right.getSchoolName());
     }
 
     private List<SysOrg> buildOrganizations(List<ExamineeOrgRow> rows) {
@@ -242,7 +262,7 @@ public class OrgCatalogService {
                     key -> organization(city.getId(), "county", countyCode, row.getCounty(),
                             countySorts.get(row.getCity() + "\u001f" + row.getCounty())));
             String schoolKey = row.getCity() + "\u001f" + row.getCounty() + "\u001f" + row.getSchoolName();
-            String schoolCode = "school:" + row.getCity() + "/" + row.getCounty() + "/" + row.getSchoolName();
+            String schoolCode = row.getSchoolId();
             organizations.computeIfAbsent("school:" + schoolCode,
                     key -> organization(county.getId(), "school", schoolCode,
                             row.getSchoolName(), schoolSorts.get(schoolKey)));
@@ -287,7 +307,7 @@ public class OrgCatalogService {
 
     private SysOrg organization(Long parentId, String type, String code, String name, Integer sortNo) {
         SysOrg org = new SysOrg();
-        org.setId(stableId(code));
+        org.setId(stableId(type + ":" + code));
         org.setParentId(parentId);
         org.setType(type);
         org.setCode(code);

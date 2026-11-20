@@ -25,12 +25,13 @@ public class ReportExportController {
             @RequestParam(value = "includeEmptyExpected", defaultValue = "false")
             boolean includeEmptyExpected) {
         AdminPermissions.require(AdminPermissions.REPORT_EXPORT);
-        StringBuilder csv = new StringBuilder("\uFEFF机构ID,市州,区县,学校,机构,应填人数,已提交人数,完成率\r\n");
+        StringBuilder csv = new StringBuilder("\uFEFF机构ID,学校ID,市州,区县,学校,机构,应填人数,已提交人数,完成率\r\n");
         for (var row : service.region(questionnaireId, includeEmptyExpected)) {
             // 原始人数照实导出；完成率属于进度指标，最多显示 100%。
             double rate = row.getTotal() == 0 ? 0
                     : Math.min(100.0, row.getSubmitted() * 100.0 / row.getTotal());
-            csv.append(CsvUtils.cell(row.getOrgId())).append(',').append(CsvUtils.cell(row.getCity())).append(',')
+            csv.append(CsvUtils.cell(row.getOrgId())).append(',').append(CsvUtils.cell(row.getSchoolId())).append(',')
+                    .append(CsvUtils.cell(row.getCity())).append(',')
                     .append(CsvUtils.cell(row.getCounty())).append(',').append(CsvUtils.cell(row.getSchool())).append(',')
                     .append(CsvUtils.cell(row.getArea())).append(',').append(row.getTotal()).append(',')
                     .append(row.getSubmitted()).append(',').append(String.format(java.util.Locale.ROOT, "%.1f%%", rate))

@@ -3,13 +3,11 @@ package com.guizhou.survey.auth.service.impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
 import com.guizhou.survey.auth.api.vo.AreaAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
-import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
 import com.guizhou.survey.auth.entity.SysUser;
@@ -19,7 +17,6 @@ import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.service.OrgScopeService;
 import com.guizhou.survey.auth.service.OrgCatalogService;
 import com.guizhou.survey.auth.service.RbacService;
-import com.guizhou.survey.auth.support.AdminAccountCredentialService;
 import com.guizhou.survey.auth.support.AdminLoginSnapshotCache;
 import com.guizhou.survey.auth.support.AdminLoginSnapshotSyncManager;
 import com.guizhou.survey.auth.support.AfterCommitExecutor;
@@ -35,7 +32,6 @@ import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.common.auth.DataScope;
 import com.guizhou.survey.common.auth.PermissionChecker;
 import com.guizhou.survey.common.auth.PermissionCodes;
-import com.guizhou.survey.common.util.UuidUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -67,6 +63,8 @@ public class SysUserServiceImpl implements SysUserService {
 
     /** 初始化脚本内置的普通管理员账号，允许重置密码，但不允许删除。 */
     private static final String DEFAULT_NORMAL_ADMIN_USERNAME = "6103634496";
+    /** 历史账号导出仍展示统一初始密码。 */
+    private static final String DEFAULT_ACCOUNT_PASSWORD = "Aa123456";
 
     /** sys_user.status：1 启用 */
     private static final Integer STATUS_ENABLED = 1;
@@ -80,7 +78,6 @@ public class SysUserServiceImpl implements SysUserService {
     private final OrgCatalogService orgCatalog;
     private final InitialPasswordPolicy initialPasswordPolicy;
     private final RbacService rbacService;
-    private final AdminAccountCredentialService credentialService;
     private final AdminLoginSnapshotCache adminLoginSnapshotCache;
     private final AdminLoginSnapshotSyncManager adminLoginSnapshotSyncManager;
     private final AfterCommitExecutor afterCommitExecutor;
@@ -155,42 +152,6 @@ public class SysUserServiceImpl implements SysUserService {
     public LoginSyncTaskVO getLoginSnapshotSyncTask(String taskId) {
         PermissionChecker.require(PermissionCodes.USER_SYNC);
         return adminLoginSnapshotSyncManager.get(taskId);
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public SysUserCreateResultVO create(SysUserCreateRequestDTO dto) {
-        PermissionChecker.require(PermissionCodes.USER_ADD);
-        SysRole role = rbacService.requireEnabledRole(dto.getRoleId());
-        if (Integer.valueOf(1).equals(role.getSuperAdmin())) {
-            throw new BizException(ResultCode.FORBIDDEN, "不能通过账号新增创建超级管理员");
-        }
-        Long orgId = requireOrgForRole(role, dto.getOrgId());
-        requireAvailableOrg(orgId, role.getId(), null);
-        AdminAccountCredentialService.GeneratedCredential credential =
-                credentialService.generateUnique();
-
-        SysUser user = new SysUser();
-        user.setId(UuidUtils.nextId());
-        user.setUsername(credential.username());
-        // 姓名可空：空白一律存 NULL，不存空串（否则前端会渲染出一行空白而不是"—"）
-        user.setRealName(StringUtils.hasText(dto.getRealName()) ? dto.getRealName().trim() : null);
-        // 业务要求密码明文存储，新增后台账号不再生成 BCrypt 密文。
-        user.setPassword(credential.password());
-        user.setRole(Roles.ADMIN);
-        user.setRoleId(role.getId());
-        user.setStatus(STATUS_ENABLED);
-        user.setOrgId(orgId);
-        user.setMustChangePassword(initialPasswordPolicy.initialFlag());
-        user.setCreatedBy(UserContext.require().getUserId());
-        try { sysUserMapper.insert(user); }
-        catch (DuplicateKeyException exception) {
-            throw new BizException(ResultCode.BIZ_ERROR, "登录名已存在，或该机构已分配账号");
-        }
-        afterCommitExecutor.execute(() -> adminLoginSnapshotCache.put(
-                AdminLoginSnapshotCache.snapshotOf(user)));
-        log.info("[后台账号新增] username={} roleId={}", user.getUsername(), role.getId());
-        return new SysUserCreateResultVO(user.getId(), user.getUsername(), credential.password());
     }
 
     @Override
@@ -385,7 +346,7 @@ public class SysUserServiceImpl implements SysUserService {
             current = byId.get(current.getParentId());
         }
         return new SchoolAccountExportRowVO(city, county, school == null ? "" : school.getName(),
-                user.getUsername(), AdminAccountCredentialService.DEFAULT_PASSWORD);
+                user.getUsername(), DEFAULT_ACCOUNT_PASSWORD);
     }
 
     @Override
@@ -434,7 +395,7 @@ public class SysUserServiceImpl implements SysUserService {
                 }
             }
             rows.add(new AreaAccountExportRowVO(city, county, org.getName(), user.getUsername(),
-                    user.getRealName(), role.getRoleName(), AdminAccountCredentialService.DEFAULT_PASSWORD));
+                    user.getRealName(), role.getRoleName(), DEFAULT_ACCOUNT_PASSWORD));
         }
         log.info("[{}账号导出] 账号 {} 行，角色 {} 个，命中账号 {} 行",
                 "city".equals(orgType) ? "市" : "区县", users.size(), rolesById.size(), rows.size());

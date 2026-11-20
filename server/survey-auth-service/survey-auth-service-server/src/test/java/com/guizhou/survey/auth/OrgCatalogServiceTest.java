@@ -63,8 +63,8 @@ class OrgCatalogServiceTest {
         SysUserMapper adminMapper = mock(SysUserMapper.class);
         SysRoleOrgMapper roleOrgMapper = mock(SysRoleOrgMapper.class);
         when(userMapper.listOrganizationRows()).thenReturn(List.of(
-                row("贵阳市", "云岩区", "学校A"),
-                row("贵阳市", "南明区", "学校B")));
+                row("S-A", "贵阳市", "云岩区", "学校A"),
+                row("S-B", "贵阳市", "南明区", "学校B")));
         when(adminMapper.selectList(any())).thenReturn(List.of());
         when(roleOrgMapper.selectList(null)).thenReturn(List.of());
         OrgCatalogService service = service(
@@ -81,7 +81,47 @@ class OrgCatalogServiceTest {
         assertThat(result.getCityCount()).isEqualTo(1);
         assertThat(result.getCountyCount()).isEqualTo(2);
         assertThat(result.getSchoolCount()).isEqualTo(2);
+        assertThat(captor.getValue().stream()
+                .filter(org -> "school".equals(org.getType()))
+                .map(SysOrg::getCode))
+                .containsExactlyInAnyOrder("S-A", "S-B");
         assertThat(result.getTotalCount()).isEqualTo(6);
+    }
+
+    @Test
+    void syncRejectsLegacyWhitespaceDifferencesForSameSchoolId() {
+        SysOrgMapper orgMapper = mock(SysOrgMapper.class);
+        ScopedUserMapper userMapper = mock(ScopedUserMapper.class);
+        SysUserMapper adminMapper = mock(SysUserMapper.class);
+        SysRoleOrgMapper roleOrgMapper = mock(SysRoleOrgMapper.class);
+        when(userMapper.listOrganizationRows()).thenReturn(List.of(
+                row("S-A", "贵阳市", "云岩区", "测试小学"),
+                row("S-A", "贵阳市", "云岩区", "测试\n小学")));
+        when(adminMapper.selectList(any())).thenReturn(List.of());
+        when(roleOrgMapper.selectList(null)).thenReturn(List.of());
+        OrgCatalogService service = service(
+                orgMapper, adminMapper, roleOrgMapper, userMapper);
+
+        assertThatThrownBy(service::syncFromExaminees)
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("S-A");
+    }
+
+    @Test
+    void syncRejectsSameSchoolIdWithDifferentSchoolNames() {
+        SysOrgMapper orgMapper = mock(SysOrgMapper.class);
+        ScopedUserMapper userMapper = mock(ScopedUserMapper.class);
+        SysUserMapper adminMapper = mock(SysUserMapper.class);
+        SysRoleOrgMapper roleOrgMapper = mock(SysRoleOrgMapper.class);
+        when(userMapper.listOrganizationRows()).thenReturn(List.of(
+                row("S-A", "贵阳市", "云岩区", "学校A"),
+                row("S-A", "贵阳市", "南明区", "学校A")));
+        OrgCatalogService service = service(
+                orgMapper, adminMapper, roleOrgMapper, userMapper);
+
+        assertThatThrownBy(service::syncFromExaminees)
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("S-A");
     }
 
     @Test
@@ -91,7 +131,7 @@ class OrgCatalogServiceTest {
         SysUserMapper adminMapper = mock(SysUserMapper.class);
         SysRoleOrgMapper roleOrgMapper = mock(SysRoleOrgMapper.class);
         when(userMapper.listOrganizationRows())
-                .thenReturn(List.of(row("贵阳市", "云岩区", "学校A")));
+                .thenReturn(List.of(row("S-A", "贵阳市", "云岩区", "学校A")));
         SysUser account = new SysUser();
         account.setId(10L);
         account.setOrgId(999L);
@@ -116,8 +156,9 @@ class OrgCatalogServiceTest {
                 redis, new AfterCommitExecutor());
     }
 
-    private ExamineeOrgRow row(String city, String county, String school) {
+    private ExamineeOrgRow row(String schoolId, String city, String county, String school) {
         ExamineeOrgRow row = new ExamineeOrgRow();
+        row.setSchoolId(schoolId);
         row.setCity(city);
         row.setCounty(county);
         row.setSchoolName(school);

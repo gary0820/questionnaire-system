@@ -139,8 +139,10 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_exam.sql
 
 > 密码统一明文存储。历史 BCrypt 数据执行 `sql/migrations/20261113_remove_password_hashing.sql`，
 > 并在账号下次成功登录时由服务端回写为明文。
-> 已有库若缺少后台账号批量分配/导出索引，执行
+> 已有库若缺少后台账号查询/导出索引，执行
 > `sql/migrations/20261118_auth_account_query_indexes.sql`。
+> 已上线过批量分配功能的旧库，还需执行
+> `sql/migrations/20261120_remove_account_allocation.sql` 清理分配字段和审计表。
 
 角色管理、菜单管理和角色菜单授权的完整数据快照在
 `sql/data/survey_auth_rbac_full.sql`。迁移后如需把当前完整 RBAC 数据同步到另一个库：
@@ -149,7 +151,7 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_exam.sql
 mysql -uroot -p survey_auth < sql/data/survey_auth_rbac_full.sql
 ```
 
-该文件保存当前全部角色、59 个菜单节点和角色菜单关系，不删除额外创建的业务数据。
+该文件保存当前全部角色、56 个菜单节点和角色菜单关系，不删除额外创建的业务数据。
 
 ### 2. 启动 Redis
 

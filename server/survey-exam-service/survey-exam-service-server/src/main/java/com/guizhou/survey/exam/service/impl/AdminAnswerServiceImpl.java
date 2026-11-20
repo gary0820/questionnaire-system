@@ -300,9 +300,7 @@ public class AdminAnswerServiceImpl implements AdminAnswerService {
 
     private boolean inScope(UserBriefVO user, List<SchoolScopeVO> scopes) {
         return user != null && scopes.stream().anyMatch(scope ->
-                Objects.equals(user.getCity(), scope.getCity())
-                        && Objects.equals(user.getCounty(), scope.getCounty())
-                        && Objects.equals(user.getSchoolName(), scope.getSchool()));
+                Objects.equals(user.getSchoolId(), scope.getSchoolId()));
     }
 
 }

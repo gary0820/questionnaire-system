@@ -5,8 +5,8 @@
  * 老浏览器兼容性差），而 CSV 用 TextDecoder 就能流式读 —— 27 万行也不会把主线程卡死。
  * 代价是用户要把 Excel「另存为 → CSV UTF-8」，这个代价旧系统已经接受了。
  *
- * <p>列（6~9 列，后三列可省略）：
- * <pre>账号, 密码, 姓名, 角色码, 学校, 年级, [市], [区], [学校ID]</pre>
+ * <p>列（固定 9 列）：
+ * <pre>账号, 密码, 姓名, 角色码, 学校, 年级, 市, 区, 学校ID</pre>
  *
  * <p>为什么角色填「码」不填 id：{@code exam_role.id} 是自增，重建库就会变；
  * {@code code}（{@code student_primary}）是业务码，稳定、可读。后端按 code 换 id。
@@ -14,6 +14,21 @@
  * <p>空密码 / 空单元格一律传空串。后端会把空串转 null：
  * 新建行密码为空用默认 123456，覆盖行空字段不清空库里已有值。
  */
+
+/**
+ * 清理导入文本：换行、制表符、全角空格等只可能来自 Excel 单元格格式，
+ * 不能进入账号、角色码和机构字段，否则同一个学校ID会生成多个学校身份。
+ */
+function compactImportValue (value) {
+  return String(value == null ? '' : value).replace(/[\s\u0085\u200B\uFEFF]+/g, '')
+}
+
+/** 姓名等展示文本保留普通空格，只去掉会把一行拆开的换行和控制字符。 */
+function singleLineImportValue (value) {
+  return String(value == null ? '' : value)
+    .replace(/[\r\n\t\v\f\u0085\u2028\u2029]+/g, '')
+    .trim()
+}
 
 /** 单行 CSV：支持引号字段和双引号转义，拒绝无法确定字段边界的输入。 */
 function splitCsvLine (line) {
@@ -54,7 +69,7 @@ function splitCsvLine (line) {
     }
   }
   if (inQuotes) {
-    throw new Error('双引号未闭合；每行须完整填写一个人，不支持字段内换行')
+    throw new Error('双引号未闭合；字段内换行必须放在双引号中，每行须完整填写一个人')
   }
   fields.push(value.trim())
   return fields
@@ -73,29 +88,37 @@ export function parseExamineeImportLine (rawLine, lineNo) {
   const line = rawLine.trim()
   if (!line) return null
   const parts = splitCsvLine(line)
-  // 前六列固定，市/区/学校ID可省略；不静默丢弃多余列。
-  if (parts.length < 6 || parts.length > 9) {
-    throw new Error('应填写 6 至 9 列（账号、密码、姓名、角色码、学校、年级，市/区/学校ID可省略）')
+  // 九列全部固定；学校权限按学校ID匹配，缺列会失败关闭。
+  if (parts.length !== 9) {
+    throw new Error('应填写 9 列（账号、密码、姓名、角色码、学校、年级、市、区、学校ID）')
   }
   // 表头行直接跳过（按第一列中文名判断，用户自己写的表头也能认）
-  if (parts[0] === '账号') return null
-  if (!parts[0]) throw new Error('账号不能为空')
+  const username = compactImportValue(parts[0])
+  const roleCode = compactImportValue(parts[3])
+  const schoolName = compactImportValue(parts[4])
+  const grade = compactImportValue(parts[5])
+  const city = compactImportValue(parts[6])
+  const county = compactImportValue(parts[7])
+  const schoolId = compactImportValue(parts[8])
+  if (username === '账号') return null
+  if (!username) throw new Error('账号不能为空')
   // 角色码不设默认值：补出来的码若不在字典里，后端会整批报失败，
   // 而写错的码会让人「看着正常、其实答不了卷」—— 必须当场点名报错。
-  if (!parts[3]) throw new Error('角色码不能为空，请填写角色编码（如 student_primary）')
+  if (!roleCode) throw new Error('角色码不能为空，请填写角色编码（如 student_primary）')
+  if (!schoolId) throw new Error('学校ID不能为空')
   return {
     lineNo,
-    username: parts[0],
+    username,
     // 密码列只对新建行生效；已存在账号的密码列由后端忽略。
-    password: parts[1],
-    realName: parts[2],
-    roleCode: parts[3],
-    schoolName: parts[4],
-    grade: parts[5],
-    city: parts[6] || '',
+    password: singleLineImportValue(parts[1]),
+    realName: singleLineImportValue(parts[2]),
+    roleCode,
+    schoolName,
+    grade,
+    city,
     // 注意字段名是 county（库里叫 county），CSV 里写「区」
-    county: parts[7] || '',
-    schoolId: parts[8] || ''
+    county,
+    schoolId
   }
 }
 
@@ -105,25 +128,61 @@ export function parseSchoolIdImportLine (rawLine, lineNo) {
   if (!line) return null
   const parts = splitCsvLine(line)
   if (parts.length !== 2) throw new Error('应填写两列：账号、学校ID')
-  if ((parts[0] === '账号' || parts[0] === 'username')
-      && (parts[1] === '学校ID' || parts[1] === 'schoolId')) return null
-  if (!parts[0]) throw new Error('账号不能为空')
-  if (!parts[1]) throw new Error('学校ID不能为空')
-  if (parts[0].length > 255) throw new Error('账号最长255字符')
-  if (parts[1].length > 64) throw new Error('学校ID最长64字符')
-  return { lineNo, username: parts[0], schoolId: parts[1] }
+  const username = compactImportValue(parts[0])
+  const schoolId = compactImportValue(parts[1])
+  if ((username === '账号' || username === 'username')
+      && (schoolId === '学校ID' || schoolId === 'schoolId')) return null
+  if (!username) throw new Error('账号不能为空')
+  if (!schoolId) throw new Error('学校ID不能为空')
+  if (username.length > 255) throw new Error('账号最长255字符')
+  if (schoolId.length > 64) throw new Error('学校ID最长64字符')
+  return { lineNo, username, schoolId }
+}
+
+/**
+ * 按 CSV 规则切分完整记录；引号内换行属于字段内容，不在这里拆成两个人。
+ * lineNo 使用记录起始的物理行号，便于用户回到 Excel 定位。
+ */
+function splitCsvRecords (text) {
+  const records = []
+  let start = 0
+  let startLine = 1
+  let physicalLine = 1
+  let inQuotes = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        i++
+      } else {
+        inQuotes = !inQuotes
+      }
+    } else if (ch === '\n') {
+      if (inQuotes) {
+        physicalLine++
+      } else {
+        records.push({ text: text.slice(start, i), lineNo: startLine })
+        start = i + 1
+        startLine = physicalLine + 1
+        physicalLine++
+      }
+    }
+  }
+  if (start < text.length) {
+    records.push({ text: text.slice(start), lineNo: startLine })
+  }
+  return records
 }
 
 /** 全批校验通过才返回数据；报错只包含行号和格式原因，不回显密码。 */
 export function parseExamineeImport (text) {
   const rows = []
-  const lines = text.split('\n')
-  for (let index = 0; index < lines.length; index++) {
+  for (const record of splitCsvRecords(text)) {
     try {
-      const row = parseExamineeImportLine(lines[index], index + 1)
+      const row = parseExamineeImportLine(record.text, record.lineNo)
       if (row) rows.push(row)
     } catch (error) {
-      throw new Error(`第 ${index + 1} 行：${error.message}`)
+      throw new Error(`第 ${record.lineNo} 行：${error.message}`)
     }
   }
   return rows
@@ -151,10 +210,11 @@ function pickDecoder (firstChunk) {
  * 2. 首行可能带 UTF-8 BOM —— 行号 1 去掉，否则表头会变成一个叫「账号」的人。
  *
  * <p>onLine 会被 await：调用方在回调里攒批、发请求时，读取自然形成背压，
- * 不会把整个文件先解析成行数组堆在内存里。
+ * 不会把整个文件先解析成行数组堆在内存里。引号内的换行不会拆记录，
+ * 后续由字段清理函数去掉，避免学校名称被写进换行。
  *
  * @param {Blob} file 待读文件（浏览器 File）
- * @param {(line: string, lineNo: number) => (void|Promise<void>)} onLine 逐行回调，空行也会回调
+ * @param {(line: string, lineNo: number) => (void|Promise<void>)} onLine 逐记录回调，空行也会回调
  * @param {{chunkSize?: number, onProgress?: (bytesRead: number, total: number) => void}} [options]
  * @returns {Promise<number>} 读到的总行数（含空行）
  */
@@ -162,7 +222,15 @@ export async function readExamineeCsv (file, onLine, options = {}) {
   if (!file || !file.size) return 0
   const chunkSize = options.chunkSize || 4 * 1024 * 1024
   const onProgress = options.onProgress
-  const state = { offset: 0, decoder: null, buffer: '', lineNo: 0 }
+  const state = {
+    offset: 0,
+    decoder: null,
+    buffer: '',
+    scanFrom: 0,
+    inQuotes: false,
+    nextLineNo: 1,
+    physicalLines: 0
+  }
 
   // 浏览器原生报错是英文的，对考务老师没有可操作性；统一换成「怎么修」。
   const ENCODING_ERROR = '文件编码无法解析（不是合法的 UTF-8 / GBK 文本），请用 Excel「另存为 → CSV UTF-8」后重试'
@@ -182,18 +250,47 @@ export async function readExamineeCsv (file, onLine, options = {}) {
   }
 
   const emit = async (rawLine) => {
-    state.lineNo += 1
-    const line = state.lineNo === 1 ? rawLine.replace(/^\uFEFF/, '') : rawLine
-    await onLine(line, state.lineNo)
+    const line = state.nextLineNo === 1 ? rawLine.replace(/^\uFEFF/, '') : rawLine
+    await onLine(line, state.nextLineNo)
+    const lineBreaks = (rawLine.match(/\n/g) || []).length
+    state.physicalLines += lineBreaks + 1
+    state.nextLineNo += lineBreaks + 1
   }
 
-  // 把 buffer 里所有以 \n 结尾的完整行喂给 onLine。先移除、再回调：
-  // 回调失败时这一行已被消费，重试不会重复喂同一行。
+  // 查找引号外的记录结束符。引号内换行作为字段内容保留，交给解析器清理。
   const drainBuffer = async () => {
-    let cut
-    while ((cut = state.buffer.indexOf('\n')) >= 0) {
+    while (true) {
+      let cut = -1
+      for (let i = state.scanFrom; i < state.buffer.length; i++) {
+        const ch = state.buffer[i]
+        if (ch === '"') {
+          if (state.inQuotes) {
+            if (i + 1 >= state.buffer.length) {
+              // 分块边界落在引号上，下一块到达后再判断是转义还是闭合。
+              state.scanFrom = i
+              return
+            }
+            if (state.buffer[i + 1] === '"') {
+              i++
+            } else {
+              state.inQuotes = false
+            }
+          } else {
+            state.inQuotes = true
+          }
+        } else if (ch === '\n' && !state.inQuotes) {
+          cut = i
+          break
+        }
+      }
+      if (cut < 0) {
+        state.scanFrom = state.buffer.length
+        return
+      }
       const line = state.buffer.slice(0, cut)
       state.buffer = state.buffer.slice(cut + 1)
+      state.scanFrom = 0
+      state.inQuotes = false
       await emit(line)
     }
   }
@@ -218,5 +315,5 @@ export async function readExamineeCsv (file, onLine, options = {}) {
     state.buffer = ''
     await emit(line)
   }
-  return state.lineNo
+  return state.physicalLines
 }

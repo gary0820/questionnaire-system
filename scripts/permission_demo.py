@@ -73,7 +73,6 @@ def wait_dependencies(state):
 def initialize(state, directory):
     suffix = secrets.token_hex(3)
     state.update(dbPassword=secrets.token_urlsafe(24), redisPassword=secrets.token_urlsafe(24),
-                 allocationKey=base64.b64encode(secrets.token_bytes(32)).decode(),
                  innerTokens={name: secrets.token_urlsafe(32) for name in ['auth', 'exam', 'report', 'question']},
                  containers={name: f'survey-permission-demo-{name}-{suffix}' for name in ['mysql', 'redis', 'rabbit']})
     save(directory/'state.json', state)
@@ -143,7 +142,7 @@ def configuration(state, directory, name):
         'spring.data.redis.password': state['redisPassword'], 'spring.data.redis.database': 0,
         'spring.jackson.date-format': 'yyyy-MM-dd HH:mm:ss', 'spring.jackson.time-zone': 'Asia/Shanghai',
         'logging.level.root': 'INFO', 'logging.level.com.guizhou.survey': 'INFO',
-        'survey.inner.caller': name, 'survey.account-allocation.key': state['allocationKey'],
+        'survey.inner.caller': name,
         'survey.export.directory': directory/'exports', 'springdoc.api-docs.enabled': 'false',
         'spring.cloud.openfeign.client.config.default.connect-timeout': 3000,
         'spring.cloud.openfeign.client.config.default.read-timeout': 60000,

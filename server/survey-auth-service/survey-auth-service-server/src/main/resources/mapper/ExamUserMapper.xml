@@ -118,11 +118,7 @@
                 <otherwise>
                     AND (
                     <foreach collection="schoolScopes" item="scope" separator=" OR ">
-                        (
-                            CAST(u.city AS BINARY) &lt;=&gt; CAST(#{scope.city} AS BINARY)
-                            AND CAST(u.county AS BINARY) &lt;=&gt; CAST(#{scope.county} AS BINARY)
-                            AND CAST(u.school_name AS BINARY) = CAST(#{scope.school} AS BINARY)
-                        )
+                        u.school_id = #{scope.schoolId}
                     </foreach>
                     )
                 </otherwise>
@@ -140,22 +136,7 @@
                 <otherwise>
                     AND (
                     <foreach collection="schoolScopes" item="scope" separator=" OR ">
-                        (
-                            <choose>
-                                <when test="scope.city == null">u.city IS NULL</when>
-                                <otherwise>u.city = #{scope.city}</otherwise>
-                            </choose>
-                            AND
-                            <choose>
-                                <when test="scope.county == null">u.county IS NULL</when>
-                                <otherwise>u.county = #{scope.county}</otherwise>
-                            </choose>
-                            AND
-                            <choose>
-                                <when test="scope.school == null">u.school_name IS NULL</when>
-                                <otherwise>u.school_name = #{scope.school}</otherwise>
-                            </choose>
-                        )
+                        u.school_id = #{scope.schoolId}
                     </foreach>
                     )
                 </otherwise>

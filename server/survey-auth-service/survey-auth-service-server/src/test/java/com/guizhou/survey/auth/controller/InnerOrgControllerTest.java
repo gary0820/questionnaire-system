@@ -22,13 +22,13 @@ class InnerOrgControllerTest {
         OrgScopeService scopeService = mock(OrgScopeService.class);
         ScopedUserMapper mapper = mock(ScopedUserMapper.class);
         InnerOrgController controller = new InnerOrgController(scopeService, mapper);
-        SchoolScopeVO target = school(1L, "目标学校");
-        SchoolScopeVO notTarget = school(2L, "非目标学校");
-        SchoolScopeVO noRoster = school(3L, "未配置学校");
+        SchoolScopeVO target = school(1L, "目标学校", "S001");
+        SchoolScopeVO notTarget = school(2L, "非目标学校", "S002");
+        SchoolScopeVO noRoster = school(3L, "未配置学校", "S003");
         when(scopeService.schools()).thenReturn(List.of(target, notTarget, noRoster));
         when(mapper.countsByScopes(eq(9), any())).thenReturn(List.of(
-                count("目标学校", 10L, 20L),
-                count("非目标学校", 0L, 5L)));
+                count("S001", 10L, 20L),
+                count("S002", 0L, 5L)));
 
         var rows = controller.schools(9).getData();
 
@@ -39,15 +39,16 @@ class InnerOrgControllerTest {
         assertEquals(0L, rows.get(1).getExpected());
     }
 
-    private SchoolScopeVO school(Long orgId, String school) {
-        return new SchoolScopeVO(orgId, "甲市", "甲县", school, null);
+    private SchoolScopeVO school(Long orgId, String school, String schoolId) {
+        return new SchoolScopeVO(orgId, "甲市", "甲县", school, null, null, schoolId);
     }
 
-    private SchoolScopeCount count(String school, Long count, Long activeCount) {
+    private SchoolScopeCount count(String schoolId, Long count, Long activeCount) {
         SchoolScopeCount row = new SchoolScopeCount();
+        row.setSchoolId(schoolId);
         row.setCity("甲市");
         row.setCounty("甲县");
-        row.setSchool(school);
+        row.setSchool(schoolId);
         row.setCount(count);
         row.setActiveCount(activeCount);
         return row;

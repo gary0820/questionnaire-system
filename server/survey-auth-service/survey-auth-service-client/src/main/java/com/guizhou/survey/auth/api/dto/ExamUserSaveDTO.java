@@ -32,7 +32,9 @@ public class ExamUserSaveDTO {
     @Size(max = 120, message = "学校名称最长 120 字符")
     private String schoolName;
 
-    @Schema(description = "原始学校编码，按字符串保留前导零")
+    @Schema(description = "原始学校编码，按字符串保留前导零；学校权限匹配的唯一身份",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+    @NotBlank(message = "学校ID不能为空")
     @Size(max = 64, message = "学校ID最长64字符")
     private String schoolId;
 

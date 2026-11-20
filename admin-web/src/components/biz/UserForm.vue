@@ -36,7 +36,7 @@
       />
     </el-form-item>
 
-    <el-form-item label="学校ID">
+    <el-form-item label="学校ID" required>
       <el-input :value="value.schoolId" maxlength="64" placeholder="原始名单中的学校编码"
         @input="patch('schoolId', $event)" />
       <div class="u-form__hint">请按原名单填写，保留前导零。</div>

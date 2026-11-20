@@ -48,6 +48,7 @@
   <resultMap id="scopedUserAnswerStatMap"
              type="com.guizhou.survey.exam.mapper.model.ScopedUserAnswerStat">
     <id column="user_id" property="userId"/>
+    <result column="school_id" property="schoolId"/>
     <result column="city" property="city"/>
     <result column="county" property="county"/>
     <result column="school_name" property="school"/>
@@ -58,6 +59,7 @@
 
   <select id="selectScopedUserStats" resultMap="scopedUserAnswerStatMap">
     SELECT
+      u.school_id,
       u.city,
       u.county,
       u.school_name,
@@ -75,16 +77,15 @@
     WHERE m.questionnaire_id = #{questionnaireId}
       AND (
       <foreach collection="scopes" item="scope" separator=" OR ">
-        (u.city = #{scope.city}
-         AND u.county = #{scope.county}
-         AND u.school_name = #{scope.school})
+        u.school_id = #{scope.schoolId}
       </foreach>
       )
-    GROUP BY u.city, u.county, u.school_name, a.user_id
+    GROUP BY u.school_id, u.city, u.county, u.school_name, a.user_id
   </select>
 
   <select id="selectAllEligibleUserStats" resultMap="scopedUserAnswerStatMap">
     SELECT
+      u.school_id,
       u.city,
       u.county,
       u.school_name,
@@ -107,6 +108,7 @@
       GROUP BY user_id
     ) AS a ON a.user_id = u.id
     WHERE u.status = 1
+      AND u.school_id IS NOT NULL AND u.school_id &lt;&gt; ''
   </select>
 
   <select id="selectParticipants" resultMap="participantAggregateMap">

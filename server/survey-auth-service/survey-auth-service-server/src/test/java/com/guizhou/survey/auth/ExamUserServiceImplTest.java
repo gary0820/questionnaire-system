@@ -407,7 +407,7 @@ class ExamUserServiceImplTest {
     }
 
     private SchoolScopeVO schoolScope() {
-        return new SchoolScopeVO(10L, "贵阳市", "云岩区", "测试小学", null);
+        return new SchoolScopeVO(10L, "贵阳市", "云岩区", "测试小学", null, null, "S10");
     }
 
     @Test
@@ -509,6 +509,7 @@ class ExamUserServiceImplTest {
         other.setCity("贵阳市");
         other.setCounty("南明区");
         other.setSchoolName("其他小学");
+        other.setSchoolId("S-OTHER");
         when(examUserMapper.selectById(9L)).thenReturn(other);
 
         assertThrows(BizException.class, () -> service.resetPassword(9L, "newpass123"));
@@ -536,6 +537,7 @@ class ExamUserServiceImplTest {
         existing.setCity("贵阳市");
         existing.setCounty("南明区");
         existing.setSchoolName("其他小学");
+        existing.setSchoolId("S-OTHER");
         when(examUserMapper.selectList(any())).thenReturn(List.of(existing));
         ExamUserImportRowDTO row = new ExamUserImportRowDTO();
         row.setLineNo(2);
@@ -544,6 +546,7 @@ class ExamUserServiceImplTest {
         row.setCity("贵阳市");
         row.setCounty("云岩区");
         row.setSchoolName("测试小学");
+        row.setSchoolId("S10");
         when(validator.validate(row)).thenReturn(Set.of());
 
         var result = service.importUsers(List.of(row), false);
@@ -564,7 +567,7 @@ class ExamUserServiceImplTest {
         when(validator.validate(any(SchoolIdImportRowRequestDTO.class))).thenReturn(Set.of());
         ExamUser existing = new ExamUser();
         existing.setId(9L); existing.setUsername("principal");
-        existing.setCity("贵阳市"); existing.setCounty("云岩区"); existing.setSchoolName("测试小学");
+        existing.setCity("贵阳市"); existing.setCounty("云岩区"); existing.setSchoolName("测试小学"); existing.setSchoolId("S10");
         when(examUserMapper.selectList(any())).thenReturn(List.of(existing));
         when(examUserMapper.update(isNull(), any())).thenReturn(1);
 
@@ -591,7 +594,7 @@ class ExamUserServiceImplTest {
         when(validator.validate(row)).thenReturn(Set.of());
         ExamUser user = new ExamUser();
         user.setId(10L); user.setUsername("other"); user.setCity("贵阳市");
-        user.setCounty("南明区"); user.setSchoolName("其他小学");
+        user.setCounty("南明区"); user.setSchoolName("其他小学"); user.setSchoolId("S-OTHER");
         when(examUserMapper.selectList(any())).thenReturn(List.of(user));
 
         assertEquals(1, service.importSchoolIds(List.of(row)).getFailed());
@@ -681,6 +684,34 @@ class ExamUserServiceImplTest {
         assertEquals("123456", captor.getValue().getFirst().getPassword());
         assertEquals(1, captor.getValue().getFirst().getStatus());
         verify(examUserMapper, never()).insert(any(ExamUser.class));
+    }
+
+    @Test
+    void importRemovesLineBreaksFromSchoolIdentityFields() {
+        ExamRole role = role(3, "teacher_primary", "小学教师");
+        when(examRoleMapper.selectList(any())).thenReturn(List.of(role));
+        when(examUserMapper.selectList(any())).thenReturn(List.of());
+        when(examUserMapper.batchUpsert(anyList())).thenReturn(1);
+        when(examUserMapper.selectBatchIds(anyList())).thenReturn(List.of());
+        ExamUserImportRowDTO row = importRow(" new\n_user ", "teacher_primary");
+        row.setSchoolName("关岭布依族苗族自治县\n永宁镇尧上小学");
+        row.setCity("安顺\t市");
+        row.setCounty("关岭\n县");
+        row.setSchoolId("37\t38");
+        when(validator.validate(any(ExamUserImportRowDTO.class))).thenReturn(Set.of());
+
+        var result = service.importUsers(List.of(row), false);
+
+        assertEquals(1, result.getImported());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ExamUser>> captor = ArgumentCaptor.forClass(List.class);
+        verify(examUserMapper).batchUpsert(captor.capture());
+        ExamUser imported = captor.getValue().getFirst();
+        assertEquals("new_user", imported.getUsername());
+        assertEquals("关岭布依族苗族自治县永宁镇尧上小学", imported.getSchoolName());
+        assertEquals("安顺市", imported.getCity());
+        assertEquals("关岭县", imported.getCounty());
+        assertEquals("3738", imported.getSchoolId());
     }
 
     @Test
@@ -1220,6 +1251,7 @@ class ExamUserServiceImplTest {
         row.setCity("贵阳市");
         row.setCounty("云岩区");
         row.setSchoolName("测试小学");
+        row.setSchoolId("S10");
         return row;
     }
 

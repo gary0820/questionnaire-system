@@ -38,6 +38,9 @@ public class RegionStatVO {
     @Schema(description = "规范学校名称")
     private String school;
 
+    @Schema(description = "原始名单学校编码；学校权限匹配的唯一身份")
+    private String schoolId;
+
     @Schema(description = "已交人数（分子）", example = "42000")
     private Integer submitted;
 
@@ -66,11 +69,17 @@ public class RegionStatVO {
     /** 学校展示完整归属，不把不同地区的同名学校渲染成无法区分的行。 */
     public static RegionStatVO forSchool(Long orgId, String city, String county, String school,
                                          Integer submitted, Integer total) {
-        return forSchool(orgId, city, county, school, submitted, total, null);
+        return forSchool(orgId, city, county, school, submitted, total, null, null);
     }
 
     public static RegionStatVO forSchool(Long orgId, String city, String county, String school,
                                          Integer submitted, Integer total, String targetState) {
+        return forSchool(orgId, city, county, school, submitted, total, targetState, null);
+    }
+
+    public static RegionStatVO forSchool(Long orgId, String city, String county, String school,
+                                         Integer submitted, Integer total, String targetState,
+                                         String schoolId) {
         String label = java.util.stream.Stream.of(city, county, school)
                 .filter(value -> value != null && !value.isBlank())
                 .collect(java.util.stream.Collectors.joining(" / "));
@@ -79,6 +88,7 @@ public class RegionStatVO {
         row.setCity(city);
         row.setCounty(county);
         row.setSchool(school);
+        row.setSchoolId(schoolId);
         row.setTargetState(targetState);
         return row;
     }

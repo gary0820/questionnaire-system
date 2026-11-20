@@ -15,5 +15,5 @@ test('首页辖区图表限量和明细表分页', () => {
   assert.match(page, /pagedRegions/)
   assert.match(page, /:page\.sync="regionPage"/)
   assert.match(page, /:page-size\.sync="regionPageSize"/)
-  assert.doesNotMatch(page, /:show-pager="false"/)
+  assert.doesNotMatch(page, /:show-pager=/)
 })

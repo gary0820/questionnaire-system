@@ -247,7 +247,7 @@ public class ReportStatServiceImpl implements ReportStatService {
                 .filter(row -> includeEmptyExpected || (row.getTotal() != null && row.getTotal() > 0))
                 .map(row -> RegionStatVO.forSchool(row.getOrgId(), row.getCity(), row.getCounty(),
                         row.getSchool(), Math.toIntExact(row.getSubmitted()),
-                        Math.toIntExact(row.getTotal()), row.getTargetState()))
+                        Math.toIntExact(row.getTotal()), row.getTargetState(), row.getSchoolId()))
                 .toList();
     }
 
@@ -292,7 +292,7 @@ public class ReportStatServiceImpl implements ReportStatService {
                 String key = "school:" + String.valueOf(row.getOrgId());
                 target = grouped.computeIfAbsent(key, ignored -> RegionStatVO.forSchool(
                         row.getOrgId(), row.getCity(), row.getCounty(), row.getSchool(),
-                        0, 0, row.getTargetState()));
+                        0, 0, row.getTargetState(), row.getSchoolId()));
             }
             target.setTotal(target.getTotal() + Math.toIntExact(row.getTotal()));
             target.setSubmitted(target.getSubmitted() + Math.toIntExact(row.getSubmitted()));

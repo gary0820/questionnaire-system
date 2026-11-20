@@ -52,8 +52,6 @@ public class SysUser {
     private Integer mustChangePassword;
     private LocalDateTime passwordChangedAt;
     private LocalDateTime lastLoginAt;
-    private Long createdBy;
-    private Long allocationBatchId;
 
     @TableField(insertStrategy = FieldStrategy.NEVER, updateStrategy = FieldStrategy.NEVER)
     private LocalDateTime createTime;

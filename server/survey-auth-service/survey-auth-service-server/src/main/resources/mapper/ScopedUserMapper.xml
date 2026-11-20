@@ -6,15 +6,10 @@
     FROM exam_role_questionnaire AS m
     WHERE EXISTS (
       SELECT 1
-      FROM exam_user AS u FORCE INDEX(idx_user_city_county_school)
+      FROM exam_user AS u FORCE INDEX(idx_user_role_status_school_id)
       WHERE u.role_id = m.role_id
         AND u.status = 1
-        AND u.city = #{scope.city}
-        AND u.county = #{scope.county}
-        AND u.school_name = #{scope.school}
-        AND CAST(u.city AS BINARY) &lt;=&gt; CAST(#{scope.city} AS BINARY)
-        AND CAST(u.county AS BINARY) &lt;=&gt; CAST(#{scope.county} AS BINARY)
-        AND CAST(u.school_name AS BINARY) = CAST(#{scope.school} AS BINARY)
+        AND u.school_id = #{scope.schoolId}
     )
     ORDER BY m.questionnaire_id
   </select>
@@ -26,37 +21,31 @@
     ORDER BY m.questionnaire_id
   </select>
   <sql id="eligibleSchool">
-    FROM exam_user AS u FORCE INDEX(idx_user_city_county_school)
+    FROM exam_user AS u FORCE INDEX(idx_user_school_status_id)
     JOIN exam_role_questionnaire AS m ON m.role_id = u.role_id AND m.questionnaire_id = #{questionnaireId}
     WHERE u.status = 1
-      AND u.city &lt;=&gt; #{scope.city}
-      AND u.county &lt;=&gt; #{scope.county}
-      AND u.school_name = #{scope.school}
-      AND CAST(u.city AS BINARY) &lt;=&gt; CAST(#{scope.city} AS BINARY)
-      AND CAST(u.county AS BINARY) &lt;=&gt; CAST(#{scope.county} AS BINARY)
-      AND CAST(u.school_name AS BINARY) = CAST(#{scope.school} AS BINARY)
+      AND u.school_id = #{scope.schoolId}
   </sql>
   <select id="countsByScopes"
           resultType="com.guizhou.survey.auth.mapper.model.SchoolScopeCount">
     SELECT
+      u.school_id AS school_id,
       u.city AS city,
       u.county AS county,
       u.school_name AS school,
       SUM(CASE WHEN m.role_id IS NOT NULL THEN 1 ELSE 0 END) AS count,
       COUNT(*) AS active_count
-    FROM survey_auth.exam_user AS u FORCE INDEX(idx_user_city_county_school)
+    FROM survey_auth.exam_user AS u FORCE INDEX(idx_user_role_status_school_id)
     LEFT JOIN survey_auth.exam_role_questionnaire AS m
       ON m.role_id = u.role_id
      AND m.questionnaire_id = #{questionnaireId}
     WHERE u.status = 1
       AND (
       <foreach collection="scopes" item="scope" separator=" OR ">
-        (u.city = #{scope.city}
-         AND u.county = #{scope.county}
-         AND u.school_name = #{scope.school})
+        u.school_id = #{scope.schoolId}
       </foreach>
       )
-    GROUP BY u.city, u.county, u.school_name
+    GROUP BY u.school_id, u.city, u.county, u.school_name
   </select>
   <select id="ids" resultType="long">
     SELECT u.id <include refid="eligibleSchool"/>
@@ -66,14 +55,16 @@
   <select id="listOrganizationRows" timeout="10"
           resultType="com.guizhou.survey.auth.mapper.model.ExamineeOrgRow">
     SELECT
+      u.school_id AS school_id,
       u.city AS city,
       u.county AS county,
       u.school_name AS school_name
     FROM exam_user AS u
-    WHERE u.city IS NOT NULL AND u.city &lt;&gt; ''
+    WHERE u.school_id IS NOT NULL AND u.school_id &lt;&gt; ''
+      AND u.city IS NOT NULL AND u.city &lt;&gt; ''
       AND u.county IS NOT NULL AND u.county &lt;&gt; ''
       AND u.school_name IS NOT NULL AND u.school_name &lt;&gt; ''
-    GROUP BY u.city, u.county, u.school_name
-    ORDER BY city, county, school_name
+    GROUP BY u.school_id, u.city, u.county, u.school_name
+    ORDER BY city, county, school_name, school_id
   </select>
 </mapper>

@@ -21,7 +21,7 @@ class ScopedUserMapperXmlTest {
         Configuration configuration = configuration();
         Map<String, Object> params = new HashMap<>();
         params.put("scope", new SchoolScopeVO(
-                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null, null, "S100"));
 
         String sql = configuration.getMappedStatement(
                         "com.guizhou.survey.auth.mapper.ScopedUserMapper.questionnaireIds")
@@ -29,10 +29,8 @@ class ScopedUserMapperXmlTest {
 
         assertThat(sql).contains(
                 "WHERE EXISTS",
-                "FORCE INDEX(idx_user_city_county_school)",
-                "u.city = ?",
-                "u.county = ?",
-                "u.school_name = ?",
+                "FORCE INDEX(idx_user_role_status_school_id)",
+                "u.school_id = ?",
                 "ORDER BY m.questionnaire_id");
     }
 
@@ -40,7 +38,7 @@ class ScopedUserMapperXmlTest {
     void scopedCountsUseOneRoleOrgQueryAndIdsKeepSchoolIndex() throws Exception {
         Configuration configuration = configuration();
         SchoolScopeVO school = new SchoolScopeVO(
-                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null);
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null, null, "S100");
         Map<String, Object> params = new HashMap<>();
         params.put("questionnaireId", 9);
         params.put("scope", school);
@@ -55,12 +53,12 @@ class ScopedUserMapperXmlTest {
                 .getBoundSql(params).getSql().replaceAll("\\s+", " ");
 
         assertThat(countSql).contains(
-                "FORCE INDEX(idx_user_city_county_school)",
+                "FORCE INDEX(idx_user_role_status_school_id)",
                 "LEFT JOIN survey_auth.exam_role_questionnaire",
                 "m.questionnaire_id = ?",
                 "COUNT(*) AS active_count",
-                "GROUP BY u.city, u.county, u.school_name");
-        assertThat(idsSql).contains("FORCE INDEX(idx_user_city_county_school)");
+                "GROUP BY u.school_id, u.city, u.county, u.school_name");
+        assertThat(idsSql).contains("FORCE INDEX(idx_user_school_status_id)");
     }
 
     private Configuration configuration() throws Exception {

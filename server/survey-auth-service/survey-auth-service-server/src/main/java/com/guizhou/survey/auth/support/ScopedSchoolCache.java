@@ -23,7 +23,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ScopedSchoolCache {
 
-    private static final String PREFIX = "survey:auth:scoped-school:";
+    private static final String PREFIX = "survey:auth:scoped-school:v2:";
     private static final String ORG_VERSION_KEY = "survey:auth:org-catalog:version";
     private static final String RBAC_VERSION_KEY = "survey:auth:rbac:version";
     private static final TypeReference<List<SchoolScopeVO>> TYPE = new TypeReference<>() { };

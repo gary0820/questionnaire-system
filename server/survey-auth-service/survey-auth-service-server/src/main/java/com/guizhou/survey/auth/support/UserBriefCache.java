@@ -39,8 +39,8 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class UserBriefCache {
 
-    /** 全局一个 Hash：field = userId，value = UserBriefVO JSON */
-    private static final String KEY = "survey:auth:user-brief";
+    /** 全局一个 Hash：field = userId，value = UserBriefVO JSON；v2 增加 schoolId。 */
+    private static final String KEY = "survey:auth:user-brief:v2";
     /** 单次 HMGET / HMSET 的字段数上限，避免一条命令参数过多 */
     private static final int CHUNK_SIZE = 1000;
 

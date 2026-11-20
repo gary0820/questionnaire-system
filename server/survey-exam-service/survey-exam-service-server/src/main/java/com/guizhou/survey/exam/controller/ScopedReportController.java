@@ -66,12 +66,11 @@ public class ScopedReportController {
         List<ScopedUserAnswerStat> allStats = schools.isEmpty()
                 ? List.of() : queryGuard.dashboard(
                         () -> mapper.selectScopedUserStats(questionnaireId, schools));
-        Map<SchoolKey, List<ScopedUserAnswerStat>> statsBySchool = allStats.stream()
-                .collect(java.util.stream.Collectors.groupingBy(stat -> new SchoolKey(
-                        stat.getCity(), stat.getCounty(), stat.getSchool())));
+        Map<String, List<ScopedUserAnswerStat>> statsBySchool = allStats.stream()
+                .collect(java.util.stream.Collectors.groupingBy(ScopedUserAnswerStat::getSchoolId));
         for (SchoolScopeVO school : schools) {
             List<ScopedUserAnswerStat> stats = statsBySchool.getOrDefault(
-                    new SchoolKey(school.getCity(), school.getCounty(), school.getSchool()), List.of());
+                    school.getSchoolId(), List.of());
             long schoolSubmitted = stats.size();
             for (ScopedUserAnswerStat stat : stats) {
                 if (stat.getSubmitCount() != null && stat.getSubmitCount() >= 2) {
@@ -95,7 +94,7 @@ public class ScopedReportController {
             total += school.getExpected();
             submitted += schoolSubmitted;
             rows.add(new ScopedSummaryVO.SchoolProgress(school.getOrgId(), school.getCity(), school.getCounty(), school.getSchool(),
-                    school.getExpected(), schoolSubmitted, school.getTargetState()));
+                    school.getExpected(), schoolSubmitted, school.getTargetState(), school.getSchoolId()));
         }
         List<AnswerTrendVO> points = trend.entrySet().stream()
                 .map(item -> new AnswerTrendVO(item.getKey(), item.getValue())).toList();
@@ -115,7 +114,7 @@ public class ScopedReportController {
                                           String bucket) {
         Map<String, Long> orgIds = new HashMap<>();
         for (SchoolScopeVO scope : scopes) {
-            orgIds.put(scopeKey(scope.getCity(), scope.getCounty(), scope.getSchool()), scope.getOrgId());
+            orgIds.put(scope.getSchoolId(), scope.getOrgId());
         }
         long total = 0L;
         long submitted = 0L;
@@ -142,20 +141,14 @@ public class ScopedReportController {
                 source.forEach((key, count) -> trend.merge(key, count, Integer::sum));
             }
             rows.add(new ScopedSummaryVO.SchoolProgress(
-                    orgIds.get(scopeKey(snapshot.getCity(), snapshot.getCounty(), snapshot.getSchool())),
+                    orgIds.get(snapshot.getSchoolId()),
                     snapshot.getCity(), snapshot.getCounty(), snapshot.getSchool(),
-                    snapshot.getTotal(), snapshot.getSubmitted(), SchoolScopeVO.TARGET));
+                    snapshot.getTotal(), snapshot.getSubmitted(), SchoolScopeVO.TARGET,
+                    snapshot.getSchoolId()));
         }
         List<AnswerTrendVO> points = trend.entrySet().stream()
                 .map(item -> new AnswerTrendVO(item.getKey(), item.getValue())).toList();
         return new ScopedSummaryVO(total, submitted, repeat, first, last, rows, points);
-    }
-
-    private String scopeKey(String city, String county, String school) {
-        return String.valueOf(city) + '\u0000' + String.valueOf(county) + '\u0000' + String.valueOf(school);
-    }
-
-    private record SchoolKey(String city, String county, String school) {
     }
 
     /** 两个时间参数共用格式校验。 */

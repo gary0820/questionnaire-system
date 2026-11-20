@@ -70,14 +70,12 @@ class ExamUserMapperXmlTest {
         params.put("dto", new ExamUserPageDTO());
         params.put("usernameUpper", null);
         params.put("schoolScopes",
-                List.of(new SchoolScopeVO(10L, "贵阳市", "云岩区", "测试小学", null)));
+                List.of(new SchoolScopeVO(10L, "贵阳市", "云岩区", "测试小学", null, null, "S10")));
 
         String countSql = configuration.getMappedStatement(
                 "com.guizhou.survey.auth.mapper.ExamUserMapper.countWithRoleScoped")
                 .getBoundSql(params).getSql().replaceAll("\\s+", " ");
-        assertThat(countSql).contains(
-                "CAST(u.city AS BINARY)", "CAST(u.county AS BINARY)",
-                "CAST(u.school_name AS BINARY)");
+        assertThat(countSql).contains("u.school_id = ?");
 
         params.put("offset", 0L);
         params.put("limit", 20);
@@ -86,21 +84,18 @@ class ExamUserMapperXmlTest {
         String pageSql = configuration.getMappedStatement(
                 "com.guizhou.survey.auth.mapper.ExamUserMapper.selectPageIdsWithRoleScoped")
                 .getBoundSql(params).getSql().replaceAll("\\s+", " ");
-        assertThat(pageSql).contains(
-                "CAST(u.city AS BINARY)", "CAST(u.school_name AS BINARY)",
-                "ORDER BY u.id DESC");
+        assertThat(pageSql).contains("u.school_id = ?", "ORDER BY u.id DESC");
     }
 
     @Test
     void roleUserCountsUseIndexableSchoolIdentity() {
         Map<String, Object> params = Map.of("schoolScopes",
-                List.of(new SchoolScopeVO(10L, "贵阳市", "云岩区", "测试小学", null)));
+                List.of(new SchoolScopeVO(10L, "贵阳市", "云岩区", "测试小学", null, null, "S10")));
         String sql = configuration.getMappedStatement(
                 "com.guizhou.survey.auth.mapper.ExamUserMapper.countByRole")
                 .getBoundSql(params).getSql().replaceAll("\\s+", " ");
 
-        assertThat(sql).contains(
-                "u.city = ?", "u.county = ?", "u.school_name = ?", "GROUP BY u.role_id")
+        assertThat(sql).contains("u.school_id = ?", "GROUP BY u.role_id")
                 .doesNotContain("CAST(");
     }
 

@@ -14,18 +14,6 @@ export function pageSysUsers (params) {
   return request.get('/user/admin/page', { params })
 }
 
-/**
- * 新增后台账号。密码按业务要求明文入库。
- *
- * 服务端生成10位随机账号，初始密码统一为 Aa123456。
- *
- * @param {{realName?:string,roleId:number|string,orgId?:number|string}} data
- * @returns {Promise<{id:string,username:string,initialPassword:string}>} 新账号及初始凭据
- */
-export function createSysUser (data) {
-  return request.post('/user/admin', data)
-}
-
 /** 编辑后台账号：只改姓名与角色（登录名、密码、状态各有自己的接口） */
 export function updateSysUser (id, data) {
   return request.put(`/user/admin/${id}`, data)
@@ -62,9 +50,6 @@ export function getAdminLoginSnapshotSyncTask (taskId) {
 
 export const listOrgs = () => request.get('/org/tree')
 export const syncSchoolOrganizations = () => request.post('/org/sync-examinees', null, { timeout: 120000 })
-export const previewAllocation = data => request.post('/user/admin/allocation/preview', data)
-export const allocateAccounts = data => request.post('/user/admin/allocation', data, { timeout: 120000 })
-export const allocationHistory = () => request.get('/user/admin/allocation')
 export const schoolAccountExportUrl = '/user/admin/school-export'
 export const cityAccountExportUrl = '/user/admin/city-export'
 export const countyAccountExportUrl = '/user/admin/county-export'

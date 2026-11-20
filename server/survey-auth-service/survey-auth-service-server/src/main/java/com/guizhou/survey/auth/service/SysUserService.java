@@ -1,12 +1,10 @@
 package com.guizhou.survey.auth.service;
 
-import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
 import com.guizhou.survey.auth.api.vo.AreaAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
-import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
 
@@ -43,16 +41,6 @@ public interface SysUserService {
 
     /** 查询后台账号登录快照同步任务进度。 */
     LoginSyncTaskVO getLoginSnapshotSyncTask(String taskId);
-
-    /**
-     * 新增后台账号。密码明文入库。
-     *
-     * <p>登录名唯一性只能应用层挡 —— 库里的 {@code uk_username} 是规划，实际只有主键。
-     *
-     * @param dto 姓名 / 角色 / 机构；登录名和初始密码由服务端生成
-     * @return 新账号及一次性初始登录信息
-     */
-    SysUserCreateResultVO create(SysUserCreateRequestDTO dto);
 
     /**
      * 编辑后台账号：只改姓名与角色。角色变化时会吊销旧会话，强制按新权限重新登录。

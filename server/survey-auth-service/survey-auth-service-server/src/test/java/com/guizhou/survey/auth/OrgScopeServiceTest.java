@@ -91,6 +91,21 @@ class OrgScopeServiceTest {
                 result.stream().map(com.guizhou.survey.auth.api.vo.SysOrgVO::getName).toList());
     }
 
+    @Test void countyAdminSeesAllSubordinateSchoolIds() {
+        rows.add(org(8L, 3L, "school", "学校B"));
+        SysUser countyUser = new SysUser();
+        countyUser.setId(10L); countyUser.setRole("admin"); countyUser.setRoleId(1L);
+        countyUser.setStatus(1); countyUser.setOrgId(3L);
+        when(users.selectById(10L)).thenReturn(countyUser);
+        UserContext.get().setOrgId(3L);
+
+        var schools = service.schoolsForScope();
+
+        assertEquals(2, schools.size());
+        assertEquals(Set.of("test-4", "test-8"),
+                schools.stream().map(scope -> scope.getSchoolId()).collect(java.util.stream.Collectors.toSet()));
+    }
+
     @Test void rosterScopeDoesNotRequireReportPermission() {
         UserContext.get().setPermissions(List.of());
         var result = service.schoolsForScope();
@@ -98,9 +113,16 @@ class OrgScopeServiceTest {
         assertEquals("学校A", result.get(0).getSchool());
     }
 
-    @Test void sameNameWithinSameCountyIsAmbiguousEvenIfOtherAccount() {
+    @Test void sameNameWithinSameCountyRemainsDistinctBySchoolId() {
         rows.add(org(8L, 3L, "school", "学校A"));
-        assertThrows(BizException.class, () -> service.schools());
+        SysUser countyUser = new SysUser();
+        countyUser.setId(10L); countyUser.setRole("admin"); countyUser.setRoleId(1L);
+        countyUser.setStatus(1); countyUser.setOrgId(3L);
+        when(users.selectById(10L)).thenReturn(countyUser);
+        UserContext.get().setOrgId(3L);
+        var schools = service.schools();
+        assertEquals(2, schools.size());
+        assertEquals(2, schools.stream().map(scope -> scope.getSchoolId()).distinct().count());
     }
 
     @Test void sameNameInAnotherCityDoesNotMerge() {

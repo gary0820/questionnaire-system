@@ -99,10 +99,10 @@ class AnswerLatestRecordQueryXmlTest {
         params.put("city", null);
         params.put("county", null);
         params.put("scopes", List.of(new SchoolScopeVO(
-                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null)));
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null, null, "S100")));
         String scoped = boundSql(
                 "com.guizhou.survey.exam.mapper.AnswerMapper.countRowsByProfile", params);
-        assertThat(scoped).contains("u.city = ?", "u.county = ?", "u.school_name = ?");
+        assertThat(scoped).contains("u.school_id = ?");
 
         params.put("scopes", List.of());
         String empty = boundSql(
@@ -184,12 +184,12 @@ class AnswerLatestRecordQueryXmlTest {
         Map<String, Object> params = new HashMap<>();
         params.put("questionnaireId", 9);
         params.put("scopes", List.of(
-                new SchoolScopeVO(1L, "甲市", "甲县", "甲校", 10L),
-                new SchoolScopeVO(2L, "甲市", "乙县", "乙校", 20L)));
+                new SchoolScopeVO(1L, "甲市", "甲县", "甲校", 10L, null, "S1"),
+                new SchoolScopeVO(2L, "甲市", "乙县", "乙校", 20L, null, "S2")));
         String sql = boundSql(
                 "com.guizhou.survey.exam.mapper.AnswerReportMapper.selectScopedUserStats", params);
-        assertThat(sql).contains("idx_user_role_status_org_id", "m.questionnaire_id = ?",
-                        "u.school_name = ?", "GROUP BY u.city, u.county, u.school_name, a.user_id")
+        assertThat(sql).contains("m.questionnaire_id = ?", "u.school_id = ?",
+                        "GROUP BY u.school_id, u.city, u.county, u.school_name, a.user_id")
                 .contains(" OR ");
     }
 
@@ -199,12 +199,12 @@ class AnswerLatestRecordQueryXmlTest {
         params.put("questionnaireId", 13);
         params.put("roleId", 7);
         params.put("scopes", List.of(new SchoolScopeVO(
-                100L, "铜仁市", "碧江区", "铜仁市碧江区第198学校", null)));
+                100L, "铜仁市", "碧江区", "铜仁市碧江区第198学校", null, null, "S198")));
 
         String sql = boundSql(
                 "com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper.countAnsweredByRole", params);
 
-        assertThat(sql).contains("COUNT(DISTINCT a.user_id)", "u.city = ?", "u.school_name = ?")
+        assertThat(sql).contains("COUNT(DISTINCT a.user_id)", "u.school_id = ?")
                 .doesNotContain("NOT EXISTS");
     }
 

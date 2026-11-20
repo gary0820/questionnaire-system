@@ -78,6 +78,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -111,6 +112,14 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     /** 新增时的默认初始密码。密码全程明文入库。 */
     private static final String DEFAULT_PASSWORD = "123456";
+
+    /** Excel 单元格中的换行、制表符和不可见空白不能进入机构身份字段。 */
+    private static final Pattern IMPORT_FORMAT_WHITESPACE =
+            Pattern.compile("[\\s\\p{Z}\\u200B\\uFEFF]+");
+
+    /** 姓名等展示字段保留普通空格，只移除会导致一条记录变形的控制字符。 */
+    private static final Pattern IMPORT_LINE_BREAKS =
+            Pattern.compile("[\\r\\n\\t\\u000B\\u000C\\u0085\\u2028\\u2029]+");
 
     /**
      * 小学学段合法年级（只对 {@code student_*_primary} 生效）。
@@ -726,7 +735,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     @Override
     public Long create(ExamUserSaveDTO dto) {
         PermissionChecker.require(PermissionCodes.ROSTER_ADD);
-        requireSchoolAllowed(currentSchoolScopes(), dto.getCity(), dto.getCounty(), dto.getSchoolName());
+        requireSchoolAllowed(currentSchoolScopes(), dto.getSchoolId());
 
         // 1. 账号预检查：uk_username 是数据库最终防线，这里提前返回友好错误
         Long same = examUserMapper.selectCount(new LambdaQueryWrapper<ExamUser>()
@@ -777,7 +786,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         ExamUser existing = requireUser(id);
         List<SchoolScopeVO> schoolScopes = currentSchoolScopes();
         requireUserInScope(existing, schoolScopes);
-        requireSchoolAllowed(schoolScopes, dto.getCity(), dto.getCounty(), dto.getSchoolName());
+        requireSchoolAllowed(schoolScopes, dto.getSchoolId());
         ExamRole role = examRoleMapper.selectById(dto.getRoleId());
         if (role == null) {
             throw new BizException(ResultCode.BIZ_ERROR, "所选角色不存在，请刷新页面重试");
@@ -915,27 +924,22 @@ public class ExamUserServiceImpl implements ExamUserService {
     }
 
     private void requireUserInScope(ExamUser user, List<SchoolScopeVO> scopes) {
-        if (!schoolAllowed(scopes, user.getCity(), user.getCounty(), user.getSchoolName())) {
+        if (!schoolAllowed(scopes, user.getSchoolId())) {
             throw new BizException(ResultCode.FORBIDDEN, "无权操作非授权学校的名单");
         }
     }
 
-    private void requireSchoolAllowed(List<SchoolScopeVO> scopes, String city,
-                                      String county, String schoolName) {
-        if (!schoolAllowed(scopes, city, county, schoolName)) {
+    private void requireSchoolAllowed(List<SchoolScopeVO> scopes, String schoolId) {
+        if (!schoolAllowed(scopes, schoolId)) {
             throw new BizException(ResultCode.FORBIDDEN, "只能维护授权学校的数据");
         }
     }
 
-    private boolean schoolAllowed(List<SchoolScopeVO> scopes, String city,
-                                  String county, String schoolName) {
+    private boolean schoolAllowed(List<SchoolScopeVO> scopes, String schoolId) {
         if (scopes == null) {
             return true;
         }
-        return scopes.stream().anyMatch(scope ->
-                Objects.equals(scope.getCity(), city)
-                        && Objects.equals(scope.getCounty(), county)
-                        && Objects.equals(scope.getSchool(), schoolName));
+        return scopes.stream().anyMatch(scope -> Objects.equals(scope.getSchoolId(), schoolId));
     }
 
     private void ensureUpdated(int updated) {
@@ -971,6 +975,12 @@ public class ExamUserServiceImpl implements ExamUserService {
         // ② 逐行校验 + 批内去重
         Map<String, ExamUserImportRowDTO> pending = new LinkedHashMap<>();
         for (ExamUserImportRowDTO row : rows) {
+            if (row == null) {
+                result.addError(null, null, "导入行不能为空");
+                continue;
+            }
+            // 页面导入和直接调用接口都必须经过同一道清理，不能依赖上传文件是否规范。
+            normalizeImportRow(row);
             Set<ConstraintViolation<ExamUserImportRowDTO>> violations = validator.validate(row);
             if (!violations.isEmpty()) {
                 result.addError(row.getLineNo(), row.getUsername(),
@@ -982,7 +992,7 @@ public class ExamUserServiceImpl implements ExamUserService {
                         "角色码不存在或已停用：" + row.getRoleCode());
                 continue;
             }
-            if (!schoolAllowed(schoolScopes, row.getCity(), row.getCounty(), row.getSchoolName())) {
+            if (!schoolAllowed(schoolScopes, row.getSchoolId())) {
                 result.addError(row.getLineNo(), row.getUsername(), "无权导入当前学校的数据");
                 continue;
             }
@@ -1030,8 +1040,7 @@ public class ExamUserServiceImpl implements ExamUserService {
                 user.setRoleId(roleId);
                 user.setStatus(STATUS_ENABLED);
                 toInsert.add(user);
-            } else if (!schoolAllowed(schoolScopes, exists.getCity(),
-                    exists.getCounty(), exists.getSchoolName())) {
+            } else if (!schoolAllowed(schoolScopes, exists.getSchoolId())) {
                 result.addError(row.getLineNo(), row.getUsername(), "账号已存在且不属于授权学校");
             } else if (skipExisting) {
                 // 续传重试：库内已存在就一个字段都不动
@@ -1091,13 +1100,16 @@ public class ExamUserServiceImpl implements ExamUserService {
             throw new BizException(ResultCode.BIZ_ERROR, "单批最多 " + MAX_IMPORT_BATCH + " 行，请分批提交");
         }
         List<SchoolScopeVO> scopes = currentSchoolScopes();
-        Set<SchoolIdentity> allowedSchools = schoolIdentities(scopes);
+        Set<String> allowedSchoolIds = scopes == null ? null : scopes.stream()
+                .map(SchoolScopeVO::getSchoolId).collect(Collectors.toSet());
         Map<String, SchoolIdImportRowRequestDTO> pending = new LinkedHashMap<>();
         for (SchoolIdImportRowRequestDTO row : rows) {
             if (row == null) {
                 result.addError(null, null, "补录行不能为空");
                 continue;
             }
+            row.setUsername(compactImportValue(row.getUsername()));
+            row.setSchoolId(compactImportValue(row.getSchoolId()));
             Set<ConstraintViolation<SchoolIdImportRowRequestDTO>> violations = validator.validate(row);
             if (!violations.isEmpty()) {
                 result.addError(row.getLineNo(), row.getUsername(), violations.iterator().next().getMessage());
@@ -1130,8 +1142,7 @@ public class ExamUserServiceImpl implements ExamUserService {
         for (Map.Entry<String, SchoolIdImportRowRequestDTO> entry : pending.entrySet()) {
             ExamUser user = users.get(entry.getKey());
             SchoolIdImportRowRequestDTO row = entry.getValue();
-            if (user == null || allowedSchools != null && !allowedSchools.contains(
-                    new SchoolIdentity(user.getCity(), user.getCounty(), user.getSchoolName()))) {
+            if (user == null || allowedSchoolIds != null && !allowedSchoolIds.contains(user.getSchoolId())) {
                 result.addError(row.getLineNo(), entry.getKey(), "账号不存在或不在授权范围内");
                 continue;
             }
@@ -1188,15 +1199,6 @@ public class ExamUserServiceImpl implements ExamUserService {
 
     private record SchoolIdUpdateGroup(String schoolId, String city, String county, String schoolName) { }
     private record SchoolIdUpdate(SchoolIdImportRowRequestDTO row, ExamUser user) { }
-    private record SchoolIdentity(String city, String county, String schoolName) { }
-
-    /** 批量处理时按学校三元组定位范围，避免每个答卷者线性扫描学校列表。 */
-    private Set<SchoolIdentity> schoolIdentities(List<SchoolScopeVO> scopes) {
-        return scopes == null ? null : scopes.stream()
-                .map(scope -> new SchoolIdentity(scope.getCity(), scope.getCounty(), scope.getSchool()))
-                .collect(Collectors.toSet());
-    }
-
     @Override
     public List<UserSchoolIdVO> schoolIds(List<Long> userIds) {
         LoginUser actor = UserContext.require();
@@ -1214,14 +1216,14 @@ public class ExamUserServiceImpl implements ExamUserService {
             return List.of();
         }
         List<SchoolScopeVO> scopes = currentSchoolScopes();
-        Set<SchoolIdentity> allowedSchools = schoolIdentities(scopes);
+        Set<String> allowedSchoolIds = scopes == null ? null : scopes.stream()
+                .map(SchoolScopeVO::getSchoolId).collect(Collectors.toSet());
         List<ExamUser> users = examUserMapper.selectList(new LambdaQueryWrapper<ExamUser>()
                 .select(ExamUser::getId, ExamUser::getSchoolId, ExamUser::getSchoolName,
                         ExamUser::getCity, ExamUser::getCounty)
                 .in(ExamUser::getId, ids));
         for (ExamUser user : users) {
-            if (allowedSchools != null && !allowedSchools.contains(
-                    new SchoolIdentity(user.getCity(), user.getCounty(), user.getSchoolName()))) {
+            if (allowedSchoolIds != null && !allowedSchoolIds.contains(user.getSchoolId())) {
                 throw new BizException(ResultCode.FORBIDDEN, "无权操作非授权学校的名单");
             }
         }
@@ -1263,6 +1265,33 @@ public class ExamUserServiceImpl implements ExamUserService {
             log.warn("[名单导入] 批量写入失败，降级为逐条写入：rows={}", upsertRows.size(), e);
             return writeOneByOne(toInsert, toUpdate, result);
         }
+    }
+
+    /**
+     * 清理 Excel 带来的格式空白。
+     *
+     * <p>机构名称、地区、学校ID和角色码按“紧凑文本”保存；例如
+     * {@code 关岭县\n永宁镇小学} 会变成 {@code 关岭县永宁镇小学}。
+     * 否则同一个 school_id 会因为隐藏换行被机构同步识别成多个学校。
+     */
+    private void normalizeImportRow(ExamUserImportRowDTO row) {
+        row.setUsername(compactImportValue(row.getUsername()));
+        row.setPassword(singleLineImportValue(row.getPassword()));
+        row.setRealName(singleLineImportValue(row.getRealName()));
+        row.setRoleCode(compactImportValue(row.getRoleCode()));
+        row.setSchoolName(compactImportValue(row.getSchoolName()));
+        row.setGrade(compactImportValue(row.getGrade()));
+        row.setCity(compactImportValue(row.getCity()));
+        row.setCounty(compactImportValue(row.getCounty()));
+        row.setSchoolId(compactImportValue(row.getSchoolId()));
+    }
+
+    private String compactImportValue(String value) {
+        return value == null ? null : IMPORT_FORMAT_WHITESPACE.matcher(value).replaceAll("");
+    }
+
+    private String singleLineImportValue(String value) {
+        return value == null ? null : IMPORT_LINE_BREAKS.matcher(value).replaceAll("").trim();
     }
 
     private ImportWriteResult writeOneByOne(List<ExamUser> toInsert, List<ExamUser> toUpdate,
@@ -1363,7 +1392,7 @@ public class ExamUserServiceImpl implements ExamUserService {
     /** exam_user 行 → 跨服务档案摘要（正好是 innerUserBrief select 的那 6 列） */
     private static UserBriefVO briefOf(ExamUser user) {
         return new UserBriefVO(user.getId(), user.getUsername(), user.getRealName(),
-                user.getSchoolName(), user.getCity(), user.getCounty());
+                user.getSchoolName(), user.getSchoolId(), user.getCity(), user.getCounty());
     }
 
 

@@ -16,7 +16,7 @@ class AdminPermissionsTest {
         assertTrue(AdminPermissions.allowsRequest(user, "POST", "/api/future/endpoint"));
         UserContext.set(user);
         AdminPermissions.require(AdminPermissions.REPORT_VIEW);
-        assertThrows(BizException.class, () -> AdminPermissions.require(AdminPermissions.USER_ALLOCATE));
+        assertThrows(BizException.class, () -> AdminPermissions.require(PermissionCodes.USER_EDIT));
     }
 
     @Test void firstPasswordChangeBlocksAllBusinessEvenAdmin() {

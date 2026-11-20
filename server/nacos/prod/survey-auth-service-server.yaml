@@ -49,10 +49,6 @@ survey:
   inner:
     caller: auth
 
-  account-allocation:
-    # AES-256-GCM 初始凭据密钥，32 字节随机值的 Base64，仅由部署环境注入。
-    key: ${SURVEY_ALLOCATION_KEY}
-
   jwt:
     # RS256 签发私钥：PEM 文本的 base64 单行，auth 独占，网关只配对应公钥。
     # expire-minutes 同时是 Redis 会话的 TTL。

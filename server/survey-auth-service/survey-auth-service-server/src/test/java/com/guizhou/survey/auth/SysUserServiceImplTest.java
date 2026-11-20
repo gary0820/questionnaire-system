@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserUpdateRequestDTO;
 import com.guizhou.survey.auth.entity.SysUser;
@@ -12,7 +11,6 @@ import com.guizhou.survey.auth.entity.SysRole;
 import com.guizhou.survey.auth.entity.SysOrg;
 import com.guizhou.survey.auth.mapper.SysUserMapper;
 import com.guizhou.survey.auth.support.SessionRevoker;
-import com.guizhou.survey.auth.support.AdminAccountCredentialService;
 import com.guizhou.survey.auth.support.AdminLoginSnapshotCache;
 import com.guizhou.survey.auth.support.AdminLoginSnapshotSyncManager;
 import com.guizhou.survey.auth.support.AfterCommitExecutor;
@@ -67,8 +65,6 @@ class SysUserServiceImplTest {
     @Mock
     private RbacService rbacService;
     @Mock
-    private AdminAccountCredentialService credentialService;
-    @Mock
     private AdminLoginSnapshotCache adminLoginSnapshotCache;
     @Mock
     private AdminLoginSnapshotSyncManager adminLoginSnapshotSyncManager;
@@ -102,57 +98,6 @@ class SysUserServiceImplTest {
     @AfterEach
     void clearContext() {
         UserContext.clear();
-    }
-
-    private static SysUserCreateRequestDTO createDto() {
-        SysUserCreateRequestDTO dto = new SysUserCreateRequestDTO();
-        dto.setRealName("李督导");
-        dto.setRoleId(2L);
-        dto.setOrgId(10L);
-        return dto;
-    }
-
-    @Test
-    void create_rejectsNonAdmin() {
-        // viewer 若能建账号，等于可以给自己造一个 admin —— 提权不需要任何漏洞利用
-        UserContext.set(LoginUser.builder().userId(2L).role(Roles.ADMIN).build());
-
-        BizException ex = assertThrows(BizException.class, () -> service.create(createDto()));
-
-        assertTrue(ex.getMessage().contains("未授权"));
-        verify(sysUserMapper, never()).insert(any(SysUser.class));
-    }
-
-    @Test
-    void create_rejectsSuperAdminRole() {
-        SysRole superAdmin = role(1L, 1);
-        superAdmin.setSuperAdmin(1);
-        when(rbacService.requireEnabledRole(2L)).thenReturn(superAdmin);
-
-        BizException ex = assertThrows(BizException.class, () -> service.create(createDto()));
-
-        assertTrue(ex.getMessage().contains("不能通过账号新增创建超级管理员"));
-        verify(sysUserMapper, never()).insert(any(SysUser.class));
-    }
-
-    @Test
-    void create_usesGeneratedUsernameAndDefaultPassword() {
-        when(sysUserMapper.selectCount(any())).thenReturn(0L);
-        when(credentialService.generateUnique()).thenReturn(
-                new AdminAccountCredentialService.GeneratedCredential("ab12cd34ef", "Aa123456"));
-
-        service.create(createDto());
-
-        ArgumentCaptor<SysUser> captor = ArgumentCaptor.forClass(SysUser.class);
-        verify(sysUserMapper).insert(captor.capture());
-        SysUser saved = captor.getValue();
-        assertEquals("ab12cd34ef", saved.getUsername());
-        assertEquals("Aa123456", saved.getPassword());
-        assertEquals(Roles.ADMIN, saved.getRole());
-        assertEquals(2L, saved.getRoleId());
-        // 新账号默认启用
-        assertEquals(1, saved.getStatus());
-        assertEquals(0, saved.getMustChangePassword());
     }
 
     @Test
@@ -232,19 +177,6 @@ class SysUserServiceImplTest {
     }
 
     @Test
-    void create_cachesPlaintextSnapshotAfterInsert() {
-        when(sysUserMapper.selectCount(any())).thenReturn(0L);
-        when(credentialService.generateUnique()).thenReturn(
-                new AdminAccountCredentialService.GeneratedCredential("ab12cd34ef", "Aa123456"));
-
-        service.create(createDto());
-
-        verify(adminLoginSnapshotCache).put(argThat(snapshot ->
-                "ab12cd34ef".equals(snapshot.getUsername())
-                        && "Aa123456".equals(snapshot.getPassword())));
-    }
-
-    @Test
     void resetPassword_cachesNewPlaintextAfterDatabaseUpdate() {
         SysUser existing = new SysUser();
         existing.setId(2L);
@@ -272,16 +204,6 @@ class SysUserServiceImplTest {
 
         assertEquals("task-1", service.startLoginSnapshotSync().getTaskId());
         verify(adminLoginSnapshotSyncManager).start();
-    }
-
-    @Test
-    void createRejectsOccupiedOrgBeforeWriting() {
-        SysUserCreateRequestDTO dto = createDto();
-        dto.setOrgId(10L);
-        when(sysUserMapper.selectCount(any())).thenReturn(1L);
-        BizException ex = assertThrows(BizException.class, () -> service.create(dto));
-        assertTrue(ex.getMessage().contains("该机构已分配相同角色账号"));
-        verify(sysUserMapper, never()).insert(any(SysUser.class));
     }
 
     @Test
@@ -410,7 +332,7 @@ class SysUserServiceImplTest {
 
         assertEquals(1, rows.size());
         assertEquals("ab12cd34ef", rows.getFirst().getUsername());
-        assertEquals(AdminAccountCredentialService.DEFAULT_PASSWORD, rows.getFirst().getDefaultPassword());
+        assertEquals("Aa123456", rows.getFirst().getDefaultPassword());
         verify(rbacService).findRolesByIds(any());
         verify(rbacService, never()).findRole(any());
     }

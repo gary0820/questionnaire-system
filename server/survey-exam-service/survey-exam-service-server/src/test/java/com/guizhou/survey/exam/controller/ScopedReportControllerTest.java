@@ -43,7 +43,7 @@ class ScopedReportControllerTest {
         ScopedReportController controller = new ScopedReportController(
                 auth, mapper, summaryCache, new QueryConcurrencyGuard(1, 1, 1000));
         SchoolScopeVO school = new SchoolScopeVO(
-                100L, "六盘水市", "钟山区", "第80中学", 2L);
+                100L, "六盘水市", "钟山区", "第80中学", 2L, null, "S100");
         when(auth.scopes()).thenReturn(Result.ok(List.of(school)));
         when(summaryCache.getAll(9, List.of(school))).thenReturn(null);
         when(auth.schools(9)).thenReturn(Result.ok(List.of(school)));
@@ -76,9 +76,9 @@ class ScopedReportControllerTest {
         ScopedReportController controller = new ScopedReportController(
                 auth, mapper, summaryCache, new QueryConcurrencyGuard(1, 1, 1000));
         SchoolScopeVO school = new SchoolScopeVO(
-                100L, "六盘水市", "钟山区", "第80中学", 10L);
+                100L, "六盘水市", "钟山区", "第80中学", 10L, null, "S100");
         ScopedSummaryCache.SchoolSnapshot snapshot = new ScopedSummaryCache.SchoolSnapshot(
-                school.getCity(), school.getCounty(), school.getSchool(),
+                school.getCity(), school.getCounty(), school.getSchool(), school.getSchoolId(),
                 10, 7, 1, LocalDateTime.parse("2026-11-12T10:10:00"),
                 LocalDateTime.parse("2026-11-12T11:20:00"),
                 java.util.Map.of("2026-11-12 11:00", 7), java.util.Map.of("2026-11-12", 7));
@@ -147,6 +147,7 @@ class ScopedReportControllerTest {
     private ScopedUserAnswerStat stat(SchoolScopeVO school,
             long submitCount, String firstTime, String lastTime) {
         ScopedUserAnswerStat stat = new ScopedUserAnswerStat();
+        stat.setSchoolId(school.getSchoolId());
         stat.setCity(school.getCity());
         stat.setCounty(school.getCounty());
         stat.setSchool(school.getSchool());

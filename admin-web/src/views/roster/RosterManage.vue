@@ -214,6 +214,7 @@ export default {
       form: this.emptyForm(),
       rules: {
         username: [{ required: true, message: '请输入账号', trigger: 'blur' }],
+        schoolId: [{ required: true, message: '请输入学校ID', trigger: 'blur' }],
         roleId: [{ required: true, message: '请选择角色', trigger: 'change' }]
       }
     }

@@ -1,6 +1,5 @@
 package com.guizhou.survey.auth.controller;
 
-import com.guizhou.survey.auth.api.dto.SysUserCreateRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserBatchDeleteRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPageRequestDTO;
 import com.guizhou.survey.auth.api.dto.SysUserPasswordRequestDTO;
@@ -10,7 +9,6 @@ import com.guizhou.survey.auth.api.vo.LoginSyncTaskVO;
 import com.guizhou.survey.auth.api.vo.SchoolAccountExportRowVO;
 import com.guizhou.survey.auth.api.vo.SysUserPageVO;
 import com.guizhou.survey.auth.api.vo.SysUserVO;
-import com.guizhou.survey.auth.api.vo.SysUserCreateResultVO;
 import com.guizhou.survey.auth.service.SysUserService;
 import com.guizhou.survey.common.api.Result;
 import com.guizhou.survey.common.auth.PermissionCodes;
@@ -32,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 后台账号维护（{@code sys_user}）：新增 / 编辑 / 启停 / 重置密码。
+ * 后台账号维护（{@code sys_user}）：列表 / 编辑 / 启停 / 重置密码 / 导出。
  *
  * <p><b>为什么不并进 {@link AdminAuthController}</b>：那个类管的是"认证"
  * （{@code /api/auth/**}，免登录也能访问、全站共用的入口前缀），
@@ -87,17 +85,6 @@ public class SysUserController {
     @RequirePermission(PermissionCodes.USER_SYNC)
     public Result<LoginSyncTaskVO> getLoginSnapshotSyncTask(@PathVariable("taskId") String taskId) {
         return Result.ok(sysUserService.getLoginSnapshotSyncTask(taskId));
-    }
-
-    /**
-     * 新增后台账号。密码明文入库。
-     */
-    @Operation(summary = "新增后台账号",
-            description = "登录名创建后不可修改；初始密码明文入库；仅 admin 可调用")
-    @PostMapping("/api/user/admin")
-    @RequirePermission(PermissionCodes.USER_ADD)
-    public Result<SysUserCreateResultVO> create(@Valid @RequestBody SysUserCreateRequestDTO dto) {
-        return Result.ok(sysUserService.create(dto));
     }
 
     /** 批量删除普通后台账号；超级管理员、默认普通管理员和当前登录账号由服务层拒绝。 */

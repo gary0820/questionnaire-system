@@ -24,6 +24,8 @@ public class ScopedSummaryVO {
         private String city;
         private String county;
         private String school;
+        /** 原始名单学校编码，学校统计与权限匹配的唯一身份。 */
+        private String schoolId;
         private Long total;
         private Long submitted;
         /** TARGET / NOT_TARGET / NO_ROSTER，地区汇总行为空。 */
@@ -31,11 +33,16 @@ public class ScopedSummaryVO {
 
         public SchoolProgress(Long orgId, String city, String county, String school,
                               Long total, Long submitted) {
-            this(orgId, city, county, school, total, submitted, null);
+            this(orgId, city, county, school, total, submitted, null, null);
         }
 
         public SchoolProgress(Long orgId, String city, String county, String school,
                               Long total, Long submitted, String targetState) {
+            this(orgId, city, county, school, total, submitted, targetState, null);
+        }
+
+        public SchoolProgress(Long orgId, String city, String county, String school,
+                              Long total, Long submitted, String targetState, String schoolId) {
             this.orgId = orgId;
             this.city = city;
             this.county = county;
@@ -43,6 +50,7 @@ public class ScopedSummaryVO {
             this.total = total;
             this.submitted = submitted;
             this.targetState = targetState;
+            this.schoolId = schoolId;
         }
     }
 }

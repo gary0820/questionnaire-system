@@ -205,7 +205,7 @@ class AdminAnswerServiceImplTest {
     @Test
     void schoolAdminUsesScopedCountAndSubmittedPage() {
         List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
-                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null, null, "S100"));
         when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
         when(profileAnswerCountService.count(
                 null, null, null, null, null, null, scopes)).thenReturn(1L);
@@ -216,7 +216,7 @@ class AdminAnswerServiceImplTest {
         when(questionClient.names(List.of(7))).thenReturn(Result.ok(List.of()));
         when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of(
                 new UserBriefVO(10L, "student10", "张伟",
-                        "六盘水市钟山区第80中学", "六盘水市", "钟山区"))));
+                        "六盘水市钟山区第80中学", "S100", "六盘水市", "钟山区"))));
 
         AnswerPageVO result = service.page(new AnswerPageRequestDTO());
 
@@ -227,11 +227,11 @@ class AdminAnswerServiceImplTest {
     @Test
     void schoolAdminCannotOpenAnswerDetailOutsideScope() {
         List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
-                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null, null, "S100"));
         when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
         when(mapper.selectById(1L)).thenReturn(answer(1, 10));
         when(auth.listByIds(List.of(10L))).thenReturn(Result.ok(List.of(
-                new UserBriefVO(10L, "student10", "张伟", "其他学校", "贵阳市", "云岩区"))));
+                new UserBriefVO(10L, "student10", "张伟", "其他学校", "S-OTHER", "贵阳市", "云岩区"))));
 
         BizException error = assertThrows(BizException.class, () -> service.getDetail(1L));
 
@@ -267,7 +267,7 @@ class AdminAnswerServiceImplTest {
     @Test
     void schoolAdminUnsubmittedCountUsesSameSchoolScope() {
         List<SchoolScopeVO> scopes = List.of(new SchoolScopeVO(
-                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null));
+                100L, "六盘水市", "钟山区", "六盘水市钟山区第80中学", null, null, "S100"));
         when(answerDataScopeService.scopedSchools()).thenReturn(scopes);
         when(unsubmittedMapper.selectRoleIds(5)).thenReturn(List.of(1));
         when(unsubmittedMapper.countCandidatesByRole(1, scopes)).thenReturn(10L);

@@ -184,12 +184,8 @@ public class OrgScopeService {
         if (!active) {
             throw new BizException(ResultCode.FORBIDDEN, "授权学校归属异常或机构已停用");
         }
-        if (snapshot.schoolIdentityCounts().getOrDefault(
-                identity(city, county, school.getName()), 0) > 1) {
-            throw new BizException(ResultCode.FORBIDDEN,
-                    "存在同地区同名学校，需确认学校编码映射后才能查询");
-        }
-        return new SchoolScopeVO(school.getId(), city, county, school.getName(), null);
+        return new SchoolScopeVO(school.getId(), city, county, school.getName(), null,
+                null, school.getCode());
     }
 
     private String identity(String city, String county, String school) {

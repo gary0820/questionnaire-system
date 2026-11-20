@@ -67,7 +67,6 @@
             :total="regions.length"
             :page.sync="regionPage"
             :page-size.sync="regionPageSize"
-            :show-pager="regions.length > regionPageSize"
             :index="false"
             row-key="_key"
             empty-text="该问卷还没有应填学校"

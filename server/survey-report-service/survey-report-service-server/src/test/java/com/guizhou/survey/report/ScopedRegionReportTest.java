@@ -56,8 +56,8 @@ class ScopedRegionReportTest {
         summary.setSubmitted(22L);
         summary.setRepeat(3L);
         summary.setSchools(List.of(
-                new ScopedSummaryVO.SchoolProgress(9007199254740993L, "甲市", "甲县", "中心小学", 20L, 10L),
-                new ScopedSummaryVO.SchoolProgress(9007199254740995L, "甲市", "乙县", "中心小学", 30L, 12L)));
+                new ScopedSummaryVO.SchoolProgress(9007199254740993L, "甲市", "甲县", "中心小学", 20L, 10L, "TARGET", "S1"),
+                new ScopedSummaryVO.SchoolProgress(9007199254740995L, "甲市", "乙县", "中心小学", 30L, 12L, "TARGET", "S2")));
         summary.setTrend(List.of(new AnswerTrendVO("2026-11-12 10:00", 22)));
         when(scoped.summary(1, null, null, "hour")).thenReturn(Result.ok(summary));
     }
@@ -228,9 +228,9 @@ class ScopedRegionReportTest {
         sameNameSchools();
         var response = new ReportExportController(service).export(1, false);
         String csv = new String(response.getBody(), StandardCharsets.UTF_8);
-        assertTrue(csv.startsWith("\uFEFF机构ID,市州,区县,学校,机构,应填人数,已提交人数,完成率\r\n"));
-        assertTrue(csv.contains("\"9007199254740993\",\"甲市\",\"甲县\",\"中心小学\""));
-        assertTrue(csv.contains("\"9007199254740995\",\"甲市\",\"乙县\",\"中心小学\""));
+        assertTrue(csv.startsWith("\uFEFF机构ID,学校ID,市州,区县,学校,机构,应填人数,已提交人数,完成率\r\n"));
+        assertTrue(csv.contains("\"9007199254740993\",\"S1\",\"甲市\",\"甲县\",\"中心小学\""));
+        assertTrue(csv.contains("\"9007199254740995\",\"S2\",\"甲市\",\"乙县\",\"中心小学\""));
         assertTrue(csv.contains(",20,10,50.0%"));
         assertEquals("no-store", response.getHeaders().getCacheControl());
     }

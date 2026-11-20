@@ -53,7 +53,7 @@
               :loading="savingOrgs" @click="saveOrgs">保存机构</el-button>
           </template>
           <el-tree ref="orgTree" :data="orgTree" node-key="id" show-checkbox default-expand-all
-            :props="{ label: 'name', children: 'children' }" />
+            :props="{ label: 'displayName', children: 'children' }" />
         </section-card>
       </section>
     </div>
@@ -130,7 +130,11 @@ export default {
   computed: {
     selectedRole () { return this.roles.find(role => role.id === this.selectedId) },
     orgTree () {
-      const nodes = this.orgs.map(org => ({ ...org, children: [] }))
+      const nodes = this.orgs.map(org => ({
+        ...org,
+        children: [],
+        displayName: org.type === 'school' ? `${org.name} [${org.code}]` : org.name
+      }))
       const byId = new Map(nodes.map(node => [node.id, node]))
       const roots = []
       nodes.forEach(node => {

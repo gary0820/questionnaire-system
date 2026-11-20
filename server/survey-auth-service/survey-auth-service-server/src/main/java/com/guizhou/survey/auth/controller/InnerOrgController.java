@@ -31,18 +31,10 @@ public class InnerOrgController {
     public Result<List<SchoolScopeVO>> schools(@RequestParam("questionnaireId") @Positive Integer questionnaireId) {
         List<SchoolScopeVO> schools = scopeService.schools();
         if (!schools.isEmpty()) {
-            Map<SchoolKey, SchoolScopeCount> counts = mapper.countsByScopes(questionnaireId, schools).stream()
-                    .collect(Collectors.toMap(
-                            row -> new SchoolKey(row.getCity(), row.getCounty(), row.getSchool()),
-                            row -> row,
-                            (left, right) -> {
-                                left.setCount(left.getCount() + right.getCount());
-                                left.setActiveCount(left.getActiveCount() + right.getActiveCount());
-                                return left;
-                            }));
+            Map<String, SchoolScopeCount> counts = mapper.countsByScopes(questionnaireId, schools).stream()
+                    .collect(Collectors.toMap(SchoolScopeCount::getSchoolId, row -> row));
             schools.forEach(school -> {
-                SchoolScopeCount count = counts.get(
-                        new SchoolKey(school.getCity(), school.getCounty(), school.getSchool()));
+                SchoolScopeCount count = counts.get(school.getSchoolId());
                 long expected = count == null ? 0L : count.getCount();
                 long active = count == null ? 0L : count.getActiveCount();
                 school.setExpected(expected);
@@ -62,6 +54,4 @@ public class InnerOrgController {
         return Result.ok(mapper.ids(questionnaireId, school, afterId));
     }
 
-    private record SchoolKey(String city, String county, String school) {
-    }
 }

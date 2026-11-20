@@ -38,14 +38,14 @@ class ScopedSummaryCacheTest {
 
     @Test
     void getAllReadsAllSchoolsInOneHashRequestAndTreatsMissingFieldAsZero() throws Exception {
-        SchoolScopeVO target = new SchoolScopeVO(1L, "甲市", "甲县", "学校A", 10L);
-        SchoolScopeVO empty = new SchoolScopeVO(2L, "甲市", "甲县", "学校B", 0L);
+        SchoolScopeVO target = new SchoolScopeVO(1L, "甲市", "甲县", "学校A", 10L, null, "S001");
+        SchoolScopeVO empty = new SchoolScopeVO(2L, "甲市", "甲县", "学校B", 0L, null, "S002");
         ScopedSummaryCache.SchoolSnapshot snapshot = new ScopedSummaryCache.SchoolSnapshot(
-                "甲市", "甲县", "学校A", 10, 3, 0, null, null,
+                "甲市", "甲县", "学校A", "S001", 10, 3, 0, null, null,
                 java.util.Map.of(), java.util.Map.of());
-        String currentKey = "survey:exam:scoped-summary:{9}:current";
-        String targetField = String.join(String.valueOf((char) 0), "甲市", "甲县", "学校A");
-        String emptyField = String.join(String.valueOf((char) 0), "甲市", "甲县", "学校B");
+        String currentKey = "survey:exam:scoped-summary:v2:{9}:current";
+        String targetField = "S001";
+        String emptyField = "S002";
         when(redis.opsForValue()).thenReturn(values);
         when(values.get(RedisKeys.SCOPED_SUMMARY_GLOBAL_VERSION)).thenReturn("1");
         when(values.get(RedisKeys.scopedSummaryAnswerVersion(9))).thenReturn("2");

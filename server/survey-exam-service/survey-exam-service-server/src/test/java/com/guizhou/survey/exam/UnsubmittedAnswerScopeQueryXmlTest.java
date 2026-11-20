@@ -35,22 +35,16 @@ class UnsubmittedAnswerScopeQueryXmlTest {
     @Test
     void schoolScopeAddsExactOrganizationCondition() {
         String sql = boundSql("selectPageByRole", List.of(
-                new SchoolScopeVO(100L, "六盘水市", "钟山区", "第80中学", null)));
+                new SchoolScopeVO(100L, "六盘水市", "钟山区", "第80中学", null, null, "S100")));
 
-        assertThat(sql).contains(
-                "u.city = ?",
-                "u.county = ?",
-                "u.school_name = ?");
+        assertThat(sql).contains("u.school_id = ?");
         assertThat(configuration.getMappedStatement(
                         "com.guizhou.survey.exam.mapper.UnsubmittedAnswerMapper.selectPageByRole")
                 .getBoundSql(params(List.of(
-                        new SchoolScopeVO(100L, "六盘水市", "钟山区", "第80中学", null))))
+                        new SchoolScopeVO(100L, "六盘水市", "钟山区", "第80中学", null, null, "S100"))))
                 .getParameterMappings())
                 .extracting(mapping -> mapping.getProperty())
-                .contains(
-                        "__frch_scope_0.city",
-                        "__frch_scope_0.county",
-                        "__frch_scope_0.school");
+                .contains("__frch_scope_0.schoolId");
     }
 
     @Test
@@ -78,9 +72,9 @@ class UnsubmittedAnswerScopeQueryXmlTest {
     @Test
     void scopedAdminStillJoinsExamUserForQuestionnaireIds() {
         String sql = boundSql("selectMappedQuestionnaireIds", List.of(
-                new SchoolScopeVO(100L, "六盘水市", "钟山区", "第80中学", null)));
+                new SchoolScopeVO(100L, "六盘水市", "钟山区", "第80中学", null, null, "S100")));
 
-        assertThat(sql).contains("exam_user", "u.status = 1", "u.school_name");
+        assertThat(sql).contains("exam_user", "u.status = 1", "u.school_id");
     }
 
     private String boundSql(String statement, List<SchoolScopeVO> scopes) {

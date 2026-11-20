@@ -64,6 +64,7 @@ public class ScopedSummaryCache {
         private String city;
         private String county;
         private String school;
+        private String schoolId;
         private long total;
         private long submitted;
         private long repeat;
@@ -244,7 +245,7 @@ public class ScopedSummaryCache {
                 Object json = values.get(index);
                 snapshots.add(json == null
                         ? new SchoolSnapshot(scope.getCity(), scope.getCounty(), scope.getSchool(),
-                                0, 0, 0, null, null, Map.of(), Map.of())
+                                scope.getSchoolId(), 0, 0, 0, null, null, Map.of(), Map.of())
                         : objectMapper.readValue(String.valueOf(json), SchoolSnapshot.class));
             }
             return snapshots;
@@ -337,9 +338,9 @@ public class ScopedSummaryCache {
         DateTimeFormatter hour = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:00");
         DateTimeFormatter day = DateTimeFormatter.ofPattern("yyyy-MM-dd");
         for (ScopedUserAnswerStat row : rows) {
-            String key = identity(row.getCity(), row.getCounty(), row.getSchool());
+            String key = identity(row.getSchoolId());
             SchoolSnapshot school = result.computeIfAbsent(key, ignored -> new SchoolSnapshot(
-                    row.getCity(), row.getCounty(), row.getSchool(), 0, 0, 0,
+                    row.getCity(), row.getCounty(), row.getSchool(), row.getSchoolId(), 0, 0, 0,
                     null, null, new HashMap<>(), new HashMap<>()));
             school.total++;
             if (row.getSubmitCount() == null || row.getSubmitCount() <= 0) {
@@ -394,7 +395,7 @@ public class ScopedSummaryCache {
     }
 
     private static String keyPrefix(Integer questionnaireId) {
-        return "survey:exam:scoped-summary:{" + questionnaireId + "}:";
+        return "survey:exam:scoped-summary:v2:{" + questionnaireId + "}:";
     }
 
     private static String currentKey(Integer questionnaireId) {
@@ -406,14 +407,14 @@ public class ScopedSummaryCache {
     }
 
     private static String identity(SchoolScopeVO scope) {
-        return identity(scope.getCity(), scope.getCounty(), scope.getSchool());
+        return identity(scope.getSchoolId());
     }
 
     private static String identity(SchoolSnapshot school) {
-        return identity(school.getCity(), school.getCounty(), school.getSchool());
+        return identity(school.getSchoolId());
     }
 
-    private static String identity(String city, String county, String school) {
-        return String.valueOf(city) + '\u0000' + String.valueOf(county) + '\u0000' + String.valueOf(school);
+    private static String identity(String schoolId) {
+        return String.valueOf(schoolId);
     }
 }

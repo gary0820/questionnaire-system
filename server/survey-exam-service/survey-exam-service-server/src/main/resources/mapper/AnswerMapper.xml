@@ -46,9 +46,7 @@
         <otherwise>
           AND (
           <foreach collection="scopes" item="scope" separator=" OR ">
-            (u.city = #{scope.city}
-             AND u.county = #{scope.county}
-             AND u.school_name = #{scope.school})
+            u.school_id = #{scope.schoolId}
           </foreach>
           )
         </otherwise>
