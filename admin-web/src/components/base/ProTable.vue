@@ -162,9 +162,18 @@ export default {
 }
 
 .pro-table__footer {
-  display: flex;
-  justify-content: flex-end;
   padding: 12px 0;
+  text-align: right;
+}
+
+.pro-table__footer ::v-deep .el-pagination {
+  white-space: normal;
+  line-height: 36px;
+}
+
+.pro-table__footer ::v-deep .el-pagination__total,
+.pro-table__footer ::v-deep .el-pagination__jump {
+  white-space: nowrap;
 }
 
 .pro-table__empty {

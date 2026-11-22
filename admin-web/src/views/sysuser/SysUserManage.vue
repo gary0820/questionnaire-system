@@ -45,8 +45,6 @@
         @node-click="selectOrg" />
     </aside>
     <section class="account-table">
-    <el-input v-model="accountFilter" size="small" placeholder="搜索登录名 / 姓名 / 所属机构"
-      clearable style="max-width: 350px; margin-bottom: 12px" @input="scheduleAccountSearch" />
     <pro-table
       ref="accountTable"
       :data="rows"
@@ -55,7 +53,7 @@
       :page.sync="page"
       :page-size.sync="pageSize"
       :pager-layout="narrowScreen ? 'prev, pager, next' : 'total, sizes, prev, pager, next, jumper'"
-      :pager-count="narrowScreen ? 3 : 7"
+      :pager-count="5"
       row-key="id"
       selection
       :index="!narrowScreen"
@@ -64,15 +62,19 @@
       @page-change="handlePageChange"
       @size-change="handlePageSizeChange"
     >
+      <template #toolbar>
+        <el-input v-model="accountFilter" class="account-search" size="small"
+          placeholder="搜索登录名 / 姓名 / 所属机构" clearable @input="scheduleAccountSearch" />
+      </template>
       <!-- 手机端：操作列放最左，不用横滚到表格最右就能点 -->
       <el-table-column v-if="narrowScreen" label="操作" width="62" align="center" class-name="su-op-col" label-class-name="su-op-head">
         <template #default="{ row }">
           <el-button v-if="row.roleKey !== 'super_admin'" type="primary" size="mini" class="su-op-btn" @click="openActions(row)">操作</el-button>
         </template>
       </el-table-column>
-      <el-table-column prop="username" label="登录名" :min-width="narrowScreen ? 60 : 150" show-overflow-tooltip />
-      <el-table-column v-if="!narrowScreen" prop="realName" label="姓名" width="130" />
-      <el-table-column prop="orgName" label="所属机构" :min-width="narrowScreen ? 60 : 170" show-overflow-tooltip />
+      <el-table-column prop="username" label="登录名" :min-width="narrowScreen ? 60 : 132" show-overflow-tooltip />
+      <el-table-column v-if="!narrowScreen" prop="realName" label="姓名" width="88" show-overflow-tooltip />
+      <el-table-column prop="orgName" label="所属机构" :min-width="narrowScreen ? 60 : 156" show-overflow-tooltip />
       <el-table-column v-if="!narrowScreen" label="角色" width="130">
         <template #default="{ row }">
           <el-tag :type="row.roleKey === 'super_admin' ? 'danger' : 'info'" size="small">{{ row.roleName || row.roleKey }}</el-tag>
@@ -87,7 +89,7 @@
       <el-table-column v-if="!narrowScreen" label="密码状态" width="110">
         <template #default="{ row }">{{ row.mustChangePassword === 1 ? '待首次改密' : '已设置' }}</template>
       </el-table-column>
-      <el-table-column v-if="!narrowScreen" label="操作" width="215" align="center" fixed="right">
+      <el-table-column v-if="!narrowScreen" label="操作" width="168" align="center" fixed="right">
         <template #default="{ row }">
           <template v-if="row.roleKey !== 'super_admin'">
             <el-button v-permission="'system:user:edit'" type="text" size="mini" @click="openEdit(row)">编辑</el-button>
@@ -605,8 +607,21 @@ export default {
 .sys-user {
   padding-bottom: 16px;
 }
-.account-layout { display: flex; gap: 16px; margin-top: 16px; }
-.org-sidebar { flex: 0 0 360px; min-width: 0; background: white; padding: 12px; max-height: 700px; overflow: auto; }
+.account-layout { display: flex; align-items: flex-start; gap: 16px; margin-top: 16px; }
+.org-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 240px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-height: 700px;
+  padding: 12px;
+  background: white;
+  border-radius: 8px;
+}
+.org-sidebar > .el-button { align-self: flex-start; }
+.org-sidebar > .el-input { flex-shrink: 0; }
+.org-tree { min-height: 0; margin-top: 8px; overflow: auto; }
 .sys-user ::v-deep .org-tree .el-tree-node__content {
   height: auto;
   min-height: 28px;
@@ -620,6 +635,7 @@ export default {
   line-height: 20px;
 }
 .account-table { flex: 1; min-width: 0; }
+.account-search { max-width: 350px; }
 .sys-user ::v-deep .page-header { flex-wrap: wrap; }
 .sys-user ::v-deep .page-header__main { flex: 1; min-width: 280px; }
 .sys-user ::v-deep .page-header__actions { flex-wrap: wrap; }
@@ -642,6 +658,12 @@ export default {
 @media (max-width: 768px) {
   .sys-user ::v-deep .page-header__actions { gap: 8px; flex-wrap: nowrap; }
   .org-sidebar { max-height: 200px; }
+  .account-table ::v-deep .el-pagination.is-background .btn-prev,
+  .account-table ::v-deep .el-pagination.is-background .btn-next,
+  .account-table ::v-deep .el-pagination.is-background .el-pager li {
+    min-width: 26px;
+    margin: 0 2px;
+  }
   /* 手机端操作列：按钮左右留足内边距，"操作"两字横排完整显示不截断 */
   .su-op-col .cell { padding-left: 1px; padding-right: 1px; }
   .sys-user ::v-deep .su-op-head .cell { padding-left: 0; padding-right: 0; white-space: nowrap; }
