@@ -1,7 +1,9 @@
 <template>
   <span v-if="inline" class="multi-input multi-input--inline">
-    <!-- 每段的文字和它后面的填空绑成一个不可分割的单元，窄容器里整组换行，
-         避免"标签留在上一行、输入框掉到下一行"的错位。 -->
+    <!-- 题干按占位符切成两种段：
+         · 文字段——普通内联文本，随容器自由换行（长引导语不会顶出屏幕）
+         · 填空组——短标签 + FieldInput 包成 inline-block，整组换行不被拆散，
+           且 inline-block 宽度不超过父容器，天然不会溢出。 -->
     <template v-for="(seg, index) in segments">
       <span v-if="seg.field" :key="'f' + index" class="multi-input__seg">{{ seg.label }}<field-input :field="seg.field"
         :value="current[seg.field.key]" :disabled="disabled" @input="setValue(seg.field.key, $event)" /></span>
@@ -34,8 +36,11 @@ export default {
   computed: {
     fields () { return (this.question.inputCfg && this.question.inputCfg.fields) || [] },
     current () { return this.value || {} },
-    // 把题干拆成「文字 + 紧随其后的填空」的分段：遇到 {{key}} 就把它和前面累积的文字
-    // 合成一段，这样渲染时文字与输入框绑在一起，不会在窄容器里被拆散错位。
+    // 把题干按 {{key}} 切成「文字段 + 填空组」：
+    // 只有当占位符前的文字正好以该字段的短标签(field.label)结尾时，才把这段短标签
+    // 和输入框绑成一组（如"中专以下[输入框]人"）；否则把文字整段独立出来、输入框
+    // 单独成组（如题干"…论文有{{papers}}"对不上label"撰写论文"），避免长引导语
+    // 被焊进组里造成窄屏溢出。
     segments () {
       const result = []
       let text = ''
@@ -43,7 +48,14 @@ export default {
         const match = /^\{\{([A-Za-z0-9_-]+)\}\}$/.exec(part)
         const field = match && this.fields.find(item => item.key === match[1])
         if (field) {
-          result.push({ label: text, field })
+          if (field.label && text.endsWith(field.label)) {
+            const lead = text.slice(0, text.length - field.label.length)
+            if (lead) result.push({ label: lead, field: null })
+            result.push({ label: field.label, field })   // 短标签绑组
+          } else {
+            if (text) result.push({ label: text, field: null }) // 长文字独立
+            result.push({ label: '', field })                  // 输入框单独成组
+          }
           text = ''
         } else if (part) {
           text += part
@@ -64,12 +76,11 @@ export default {
 .multi-input { padding-left: 28px; }
 .multi-input--inline { padding-left: 0; }
 .multi-input__row { display: block; margin-bottom: 8px; }
-/* 文字与填空绑成一组：inline-flex 保证它们不被换行拆开，窄屏整组另起一行 */
-.multi-input__seg { display: inline-flex; align-items: center; flex-wrap: nowrap; margin: 0 8px 8px 0; }
-.multi-input__seg .field-input .el-input { width: 140px; }
+/* 填空组用 inline-block：组内(短标签+输入框+单位)不拆行，整组作为整体换行；
+   宽度上限是父容器，不会像 nowrap 那样顶出屏幕。 */
+.multi-input__seg { display: inline-block; vertical-align: middle; margin: 0 8px 8px 0; }
 @media (max-width: 640px) {
   .multi-input { padding-left: 0; }
   .multi-input__seg { margin-right: 0; }
-  .multi-input__seg .field-input .el-input { width: 120px; }
 }
 </style>
