@@ -147,6 +147,8 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/survey_exam.sql
 > `sql/migrations/20261120_admin_account_import.sql`。
 > 需要移除学校、区县、市账号导出权限和导出专用索引时，执行
 > `sql/migrations/20261120_remove_admin_account_exports.sql`。
+> 已有库通过 `sql/migrations/20261127_report_export_all_permission.sql` 注册「导出全部试卷汇总」按钮，
+> 首次迁移为已拥有「导出辖区汇总」的角色保留全卷导出权限。
 
 角色管理、菜单管理和角色菜单授权的完整数据快照在
 `sql/data/survey_auth_rbac_full.sql`。迁移后如需把当前完整 RBAC 数据同步到另一个库：

@@ -9,6 +9,7 @@ import com.guizhou.survey.common.auth.Roles;
 import com.guizhou.survey.common.auth.UserContext;
 import com.guizhou.survey.exam.api.vo.ScopedSummaryVO;
 import com.guizhou.survey.exam.mapper.AnswerReportMapper;
+import com.guizhou.survey.exam.mapper.model.SchoolSubmissionCount;
 import com.guizhou.survey.exam.mapper.model.ScopedUserAnswerStat;
 import com.guizhou.survey.exam.support.QueryConcurrencyGuard;
 import com.guizhou.survey.exam.support.ScopedSummaryCache;
@@ -25,6 +26,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** 辖区首页直接按学校聚合，避免逐批拉取数万用户 ID。 */
@@ -125,6 +127,32 @@ class ScopedReportControllerTest {
         assertEquals(SchoolScopeVO.TARGET, summary.getSchools().get(0).getTargetState());
         assertEquals(SchoolScopeVO.NOT_TARGET, summary.getSchools().get(1).getTargetState());
         assertEquals(SchoolScopeVO.NO_ROSTER, summary.getSchools().get(2).getTargetState());
+    }
+
+    @Test
+    void schoolProgressUsesOnlyAuthorizedSchoolsAndSkipsProvinceSnapshot() {
+        AuthOrgClient auth = mock(AuthOrgClient.class);
+        AnswerReportMapper mapper = mock(AnswerReportMapper.class);
+        ScopedSummaryCache cache = mock(ScopedSummaryCache.class);
+        var controller = new ScopedReportController(auth, mapper, cache, new QueryConcurrencyGuard(1, 1, 1000));
+        var target = new SchoolScopeVO(1L, "甲市", "甲县", "学校", 10L, SchoolScopeVO.TARGET, "S1");
+        var empty = new SchoolScopeVO(2L, "甲市", "甲县", "学校", 0L, SchoolScopeVO.NOT_TARGET, "S2");
+        when(auth.schools(9)).thenReturn(Result.ok(List.of(target, empty)));
+        var count = new SchoolSubmissionCount();
+        count.setSchoolId("S1");
+        count.setSubmitted(6);
+        when(mapper.selectScopedSchoolSubmittedCounts(9, List.of("S1", "S2"))).thenReturn(List.of(count));
+        UserContext.set(LoginUser.builder().role(Roles.ADMIN)
+                .permissions(List.of(PermissionCodes.REPORT_VIEW)).build());
+
+        var result = controller.schoolProgress(9).orThrow();
+
+        assertEquals(List.of("S1", "S2"), result.stream().map(ScopedSummaryVO.SchoolProgress::getSchoolId).toList());
+        assertEquals(List.of(6L, 0L), result.stream().map(ScopedSummaryVO.SchoolProgress::getSubmitted).toList());
+        assertEquals(List.of(10L, 0L), result.stream().map(ScopedSummaryVO.SchoolProgress::getTotal).toList());
+        assertEquals(SchoolScopeVO.NOT_TARGET, result.getLast().getTargetState());
+        verifyNoInteractions(cache);
+        verify(mapper, never()).selectScopedUserStats(anyInt(), any());
     }
 
     @Test

@@ -3,7 +3,8 @@ package com.guizhou.survey.report.controller;
 import com.guizhou.survey.common.auth.AdminPermissions;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
-import com.guizhou.survey.common.util.CsvUtils;
+import com.guizhou.survey.report.service.AllQuestionnaireReportExportService;
+import com.guizhou.survey.report.service.RegionSummaryCsv;
 import com.guizhou.survey.report.service.ReportStatService;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 @RequiredArgsConstructor
 public class ReportExportController {
     private final ReportStatService service;
+    private final AllQuestionnaireReportExportService allQuestionnaireExport;
+
     @GetMapping("/api/report/export")
     @RequirePermission(PermissionCodes.REPORT_EXPORT)
     public ResponseEntity<byte[]> export(
@@ -25,21 +28,23 @@ public class ReportExportController {
             @RequestParam(value = "includeEmptyExpected", defaultValue = "false")
             boolean includeEmptyExpected) {
         AdminPermissions.require(AdminPermissions.REPORT_EXPORT);
-        StringBuilder csv = new StringBuilder("\uFEFF机构ID,学校ID,市州,区县,学校,机构,应填人数,已提交人数,完成率\r\n");
+        StringBuilder csv = new StringBuilder(RegionSummaryCsv.SINGLE_HEADER);
         for (var row : service.region(questionnaireId, includeEmptyExpected)) {
-            // 原始人数照实导出；完成率属于进度指标，最多显示 100%。
-            double rate = row.getTotal() == 0 ? 0
-                    : Math.min(100.0, row.getSubmitted() * 100.0 / row.getTotal());
-            csv.append(CsvUtils.cell(row.getOrgId())).append(',').append(CsvUtils.cell(row.getSchoolId())).append(',')
-                    .append(CsvUtils.cell(row.getCity())).append(',')
-                    .append(CsvUtils.cell(row.getCounty())).append(',').append(CsvUtils.cell(row.getSchool())).append(',')
-                    .append(CsvUtils.cell(row.getArea())).append(',').append(row.getTotal()).append(',')
-                    .append(row.getSubmitted()).append(',').append(String.format(java.util.Locale.ROOT, "%.1f%%", rate))
-                    .append("\r\n");
+            RegionSummaryCsv.appendRegion(csv, row, false);
         }
+        return csvDownload("scope-summary.csv", csv.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    @GetMapping("/api/report/export/all")
+    @RequirePermission(PermissionCodes.REPORT_EXPORT_ALL)
+    public ResponseEntity<byte[]> exportAll() {
+        return csvDownload("all-questionnaire-scope-summary.csv", allQuestionnaireExport.export());
+    }
+
+    private ResponseEntity<byte[]> csvDownload(String filename, byte[] body) {
         return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=scope-summary.csv")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=" + filename)
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
-                .body(csv.toString().getBytes(StandardCharsets.UTF_8));
+                .body(body);
     }
 }

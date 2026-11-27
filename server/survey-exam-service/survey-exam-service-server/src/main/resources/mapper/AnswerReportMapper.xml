@@ -83,6 +83,30 @@
     GROUP BY u.school_id, u.city, u.county, u.school_name, a.user_id
   </select>
 
+  <select id="selectScopedSchoolSubmittedCounts" resultType="com.guizhou.survey.exam.mapper.model.SchoolSubmissionCount">
+    <!-- 以有效名单为准，每人至多计一次提交。 -->
+    SELECT u.school_id AS schoolId, COUNT(*) AS submitted
+    FROM survey_auth.exam_user AS u FORCE INDEX(idx_user_school_status_id)
+    JOIN survey_auth.exam_role_questionnaire AS m
+      ON m.role_id = u.role_id
+     AND m.questionnaire_id = #{questionnaireId}
+    WHERE u.status = 1
+    <choose>
+      <when test="schoolIds != null and schoolIds.size() > 0">
+        AND u.school_id IN
+        <foreach collection="schoolIds" item="schoolId" open="(" separator="," close=")">#{schoolId}</foreach>
+      </when>
+      <otherwise>AND 1 = 0</otherwise>
+    </choose>
+      AND EXISTS (
+        SELECT 1
+        FROM answer AS a FORCE INDEX(idx_questionnaire_user)
+        WHERE a.questionnaire_id = m.questionnaire_id
+          AND a.user_id = u.id
+      )
+    GROUP BY u.school_id
+  </select>
+
   <select id="selectAllEligibleUserStats" resultMap="scopedUserAnswerStatMap">
     SELECT
       u.school_id,
@@ -170,27 +194,22 @@
      AND m.questionnaire_id = #{questionnaireId}
   </select>
 
-  <select id="selectSubmittedUserIdsPage" resultType="java.lang.Long">
-    <!-- 地区报表的游标分页也必须使用与应填人数相同的有效名单口径。 -->
-    SELECT DISTINCT a.user_id
-    FROM answer AS a FORCE INDEX(idx_questionnaire_user)
+  <select id="selectSubmittedRegionCounts" resultType="com.guizhou.survey.auth.api.vo.UserRegionCountVO">
+    <!-- 先从覆盖索引取每卷的去重提交者，再关联有效名单并聚合地区。 -->
+    SELECT u.city, u.county, COUNT(*) AS count
+    FROM (
+      SELECT DISTINCT a.user_id
+      FROM answer AS a FORCE INDEX(idx_questionnaire_user)
+      WHERE a.questionnaire_id = #{questionnaireId}
+        AND a.user_id &gt; 0
+    ) AS submitted
     JOIN survey_auth.exam_user AS u
-      ON u.id = a.user_id
+      ON u.id = submitted.user_id
      AND u.status = 1
     JOIN survey_auth.exam_role_questionnaire AS m
       ON m.role_id = u.role_id
      AND m.questionnaire_id = #{questionnaireId}
-    WHERE a.questionnaire_id = #{questionnaireId}
-      <choose>
-        <when test="afterId != null">
-          AND a.user_id &gt; #{afterId}
-        </when>
-        <otherwise>
-          AND a.user_id &gt; 0
-        </otherwise>
-      </choose>
-    ORDER BY a.user_id
-    LIMIT #{limit}
+    GROUP BY u.city, u.county
   </select>
 
   <select id="selectTrendByHour" resultMap="trendPointMap">

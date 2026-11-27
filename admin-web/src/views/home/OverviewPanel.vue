@@ -18,6 +18,8 @@
         title="重新生成最新辖区统计" @click="refresh">刷新</el-button>
       <el-button v-permission="'survey:report:export'" size="small" :disabled="!questionnaireId"
         :loading="exporting" @click="exportSummary">导出辖区汇总</el-button>
+      <el-button v-permission="'survey:report:export:all'" size="small" :disabled="questionnairesLoading || !questionnaires.length"
+        :loading="exportingAll" @click="exportAllSummaries">导出全部试卷汇总</el-button>
       <span v-if="overview.lastSubmitTime" class="dashboard__hint">
         最后一次提交：{{ overview.lastSubmitTime }}
       </span>
@@ -160,6 +162,7 @@ export default {
       loading: false,
       questionnairesLoading: true,
       exporting: false,
+      exportingAll: false,
       questionnaireId: null,
       questionnaires: [],
       questionnairesLoaded: false,
@@ -251,6 +254,17 @@ export default {
       try {
         await protectedDownload('/report/export?questionnaireId=' + this.questionnaireId, '辖区汇总.csv')
       } catch (error) { this.$message.error(displayErrorMessage(error, '下载失败，请稍后重试')) } finally { this.exporting = false }
+    },
+    async exportAllSummaries () {
+      if (this.exportingAll || this.questionnairesLoading || !this.questionnaires.length) return
+      this.exportingAll = true
+      try {
+        await protectedDownload('/report/export/all', '全部试卷辖区汇总.csv')
+      } catch (error) {
+        this.$message.error(displayErrorMessage(error, '下载失败，请稍后重试'))
+      } finally {
+        this.exportingAll = false
+      }
     },
     async loadQuestionnaires (forceRefresh = false) {
       const sequence = ++this.questionnaireRequestSequence

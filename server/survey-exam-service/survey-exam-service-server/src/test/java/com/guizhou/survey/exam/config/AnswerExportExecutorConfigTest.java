@@ -13,21 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class AnswerExportExecutorConfigTest {
 
     @Test
-    void reportAggregationExecutorUsesBoundedFixedPool() {
-        AnswerExportExecutorConfig config = new AnswerExportExecutorConfig();
-        ThreadPoolTaskExecutor executor = config.reportAggregationExecutor();
-
-        try {
-            assertEquals(8, executor.getCorePoolSize());
-            assertEquals(8, executor.getMaxPoolSize());
-            assertEquals(ThreadPoolExecutor.AbortPolicy.class,
-                    executor.getThreadPoolExecutor().getRejectedExecutionHandler().getClass());
-        } finally {
-            executor.shutdown();
-        }
-    }
-
-    @Test
     void latestAnswerCountExecutorUsesFourBoundedWorkers() {
         AnswerExportExecutorConfig config = new AnswerExportExecutorConfig();
         ThreadPoolTaskExecutor executor = config.latestAnswerCountExecutor();

@@ -93,7 +93,7 @@ public class ReportStatServiceImpl implements ReportStatService {
         AdminPermissions.require(AdminPermissions.REPORT_VIEW);
         if (isScoped()) {
             return scopedRegions(
-                    scopedReportClient.summary(questionnaireId, null, null, "hour").orThrow(),
+                    scopedReportClient.schoolProgress(questionnaireId).orThrow(),
                     includeEmptyExpected);
         }
         List<CityCountyCountVO> countyExpected = authUserClient.countByCounty(questionnaireId).orThrow();
@@ -242,8 +242,9 @@ public class ReportStatServiceImpl implements ReportStatService {
         return result;
     }
 
-    private List<RegionStatVO> scopedRegions(ScopedSummaryVO scoped, boolean includeEmptyExpected) {
-        return scoped.getSchools().stream()
+    private List<RegionStatVO> scopedRegions(List<ScopedSummaryVO.SchoolProgress> schools,
+                                             boolean includeEmptyExpected) {
+        return schools.stream()
                 .filter(row -> includeEmptyExpected || (row.getTotal() != null && row.getTotal() > 0))
                 .map(row -> RegionStatVO.forSchool(row.getOrgId(), row.getCity(), row.getCounty(),
                         row.getSchool(), Math.toIntExact(row.getSubmitted()),

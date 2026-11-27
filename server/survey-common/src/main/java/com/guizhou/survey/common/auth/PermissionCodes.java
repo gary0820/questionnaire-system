@@ -5,6 +5,7 @@ public final class PermissionCodes {
     public static final String ALL = "*:*:*";
     public static final String REPORT_VIEW = "survey:report:view";
     public static final String REPORT_EXPORT = "survey:report:export";
+    public static final String REPORT_EXPORT_ALL = "survey:report:export:all";
     public static final String QUESTIONNAIRE_VIEW = "survey:questionnaire:view";
     public static final String QUESTIONNAIRE_ADD = "survey:questionnaire:add";
     public static final String QUESTIONNAIRE_EDIT = "survey:questionnaire:edit";

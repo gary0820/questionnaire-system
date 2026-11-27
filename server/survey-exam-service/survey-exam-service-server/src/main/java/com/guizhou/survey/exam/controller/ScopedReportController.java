@@ -8,6 +8,7 @@ import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.exam.api.vo.*;
 import com.guizhou.survey.exam.mapper.AnswerReportMapper;
+import com.guizhou.survey.exam.mapper.model.SchoolSubmissionCount;
 import com.guizhou.survey.exam.mapper.model.ScopedUserAnswerStat;
 import com.guizhou.survey.exam.support.QueryConcurrencyGuard;
 import com.guizhou.survey.exam.support.ScopedSummaryCache;
@@ -19,6 +20,7 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /** scoped 聚合不使用全省缓存，不把姓名或答案搬到 report。@author survey @since 2026-11-10 */
 @RestController
@@ -29,6 +31,26 @@ public class ScopedReportController {
     private final AnswerReportMapper mapper;
     private final ScopedSummaryCache summaryCache;
     private final QueryConcurrencyGuard queryGuard;
+
+    @GetMapping("/inner/answers/scoped-school-progress")
+    @RequirePermission(PermissionCodes.REPORT_VIEW)
+    public Result<List<ScopedSummaryVO.SchoolProgress>> schoolProgress(
+            @RequestParam("questionnaireId") @Positive Integer questionnaireId) {
+        AdminPermissions.require(AdminPermissions.REPORT_VIEW);
+        List<SchoolScopeVO> schools = auth.schools(questionnaireId).orThrow();
+        if (schools.isEmpty()) {
+            return Result.ok(List.of());
+        }
+        List<String> schoolIds = schools.stream().map(SchoolScopeVO::getSchoolId).toList();
+        Map<String, Long> counts = queryGuard.dashboard(
+                        () -> mapper.selectScopedSchoolSubmittedCounts(questionnaireId, schoolIds)).stream()
+                .collect(Collectors.toMap(SchoolSubmissionCount::getSchoolId, SchoolSubmissionCount::getSubmitted));
+        return Result.ok(schools.stream()
+                .map(school -> new ScopedSummaryVO.SchoolProgress(school.getOrgId(), school.getCity(),
+                        school.getCounty(), school.getSchool(), school.getExpected(),
+                        counts.getOrDefault(school.getSchoolId(), 0L), school.getTargetState(), school.getSchoolId()))
+                .toList());
+    }
 
     @GetMapping("/inner/answers/scoped-summary")
     @RequirePermission(PermissionCodes.REPORT_VIEW)
@@ -67,7 +89,7 @@ public class ScopedReportController {
                 ? List.of() : queryGuard.dashboard(
                         () -> mapper.selectScopedUserStats(questionnaireId, schools));
         Map<String, List<ScopedUserAnswerStat>> statsBySchool = allStats.stream()
-                .collect(java.util.stream.Collectors.groupingBy(ScopedUserAnswerStat::getSchoolId));
+                .collect(Collectors.groupingBy(ScopedUserAnswerStat::getSchoolId));
         for (SchoolScopeVO school : schools) {
             List<ScopedUserAnswerStat> stats = statsBySchool.getOrDefault(
                     school.getSchoolId(), List.of());

@@ -40,6 +40,42 @@ test('首页刷新会重建问卷范围，并用请求序号防止旧响应覆�
   assert.match(home, /beforeDestroy \(\)[\s\S]*dashboardRequestSequence \+= 1/)
 })
 
+test('全部试卷汇总独立于当前选卷，避免重复下载并在失败后恢复', async () => {
+  const home = source('views/home/OverviewPanel.vue')
+  assert.match(home, /v-permission="'survey:report:export'"[^>]*@click="exportSummary">导出辖区汇总/)
+  assert.match(home, /v-permission="'survey:report:export:all'"[^>]*@click="exportAllSummaries">导出全部试卷汇总/)
+  const [method] = home.match(/async exportAllSummaries \(\) \{[\s\S]*?\n    \},/)
+  const calls = []
+  const errors = []
+  let failDownload
+  const download = (...args) => {
+    calls.push(args)
+    return new Promise((resolve, reject) => { failDownload = reject })
+  }
+  const { exportAllSummaries } = new Function('protectedDownload', 'displayErrorMessage',
+    'return {' + method + '}')(download, error => error.message)
+  const state = {
+    questionnaires: [],
+    questionnairesLoading: false,
+    exportingAll: false,
+    questionnaireId: 9,
+    $message: { error: message => errors.push(message) }
+  }
+
+  await exportAllSummaries.call(state)
+  assert.deepEqual(calls, [])
+  state.questionnaires = [{ id: 3 }, { id: 9 }]
+  const pending = exportAllSummaries.call(state)
+  assert.equal(state.exportingAll, true)
+  state.questionnaireId = 3
+  await exportAllSummaries.call(state)
+  assert.deepEqual(calls, [['/report/export/all', '全部试卷辖区汇总.csv']])
+  failDownload(new Error('汇总导出超时，请稍后重试'))
+  await pending
+  assert.deepEqual(errors, ['汇总导出超时，请稍后重试'])
+  assert.equal(state.exportingAll, false)
+})
+
 test('首页明确按当前有效名单去重，并把趋势标为人数趋势', () => {
   const home = source('views/home/OverviewPanel.vue')
 

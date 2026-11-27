@@ -2,9 +2,11 @@ package com.guizhou.survey.auth.controller;
 
 import com.guizhou.survey.auth.api.vo.SysOrgVO;
 import com.guizhou.survey.auth.api.vo.OrgSyncResultVO;
+import com.guizhou.survey.auth.api.vo.ScopeQuestionnaireVO;
 import com.guizhou.survey.auth.service.OrgScopeService;
 import com.guizhou.survey.auth.support.ScopeQuestionnaireCache;
 import com.guizhou.survey.common.api.Result;
+import com.guizhou.survey.common.auth.AdminPermissions;
 import com.guizhou.survey.common.auth.PermissionCodes;
 import com.guizhou.survey.common.auth.RequirePermission;
 import com.guizhou.survey.common.auth.PermissionChecker;
@@ -35,7 +37,7 @@ public class SysOrgController {
     }
 
     @GetMapping("/api/org/questionnaires")
-    public Result<List<com.guizhou.survey.auth.api.vo.ScopeQuestionnaireVO>> questionnaires() {
+    public Result<List<ScopeQuestionnaireVO>> questionnaires() {
         PermissionChecker.requireAny(PermissionCodes.REPORT_VIEW, PermissionCodes.ANSWER_VIEW);
         var actor = com.guizhou.survey.common.auth.UserContext.require();
         var cached = scopeQuestionnaireCache.get(actor);
@@ -58,14 +60,21 @@ public class SysOrgController {
         }
         var result = questions.names(List.copyOf(ids)).orThrow().stream()
                 .filter(item -> Integer.valueOf(1).equals(item.getStatus()))
-                .map(item -> new com.guizhou.survey.auth.api.vo.ScopeQuestionnaireVO(
+                .map(item -> new ScopeQuestionnaireVO(
                         item.getId(), item.getName(), item.getStatus(), item.getSortNo()))
                 .sorted(java.util.Comparator.comparing(
-                        com.guizhou.survey.auth.api.vo.ScopeQuestionnaireVO::getSortNo,
+                        ScopeQuestionnaireVO::getSortNo,
                         java.util.Comparator.nullsLast(Integer::compareTo))
-                        .thenComparing(com.guizhou.survey.auth.api.vo.ScopeQuestionnaireVO::getId))
+                        .thenComparing(ScopeQuestionnaireVO::getId))
                 .toList();
         scopeQuestionnaireCache.put(actor, result);
         return Result.ok(result);
+    }
+
+    @GetMapping("/inner/org/questionnaires")
+    public Result<List<ScopeQuestionnaireVO>> exportQuestionnaires() {
+        AdminPermissions.require(AdminPermissions.REPORT_VIEW);
+        AdminPermissions.require(AdminPermissions.REPORT_EXPORT_ALL);
+        return questionnaires();
     }
 }

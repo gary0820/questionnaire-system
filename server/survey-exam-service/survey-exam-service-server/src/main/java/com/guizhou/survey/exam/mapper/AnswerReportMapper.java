@@ -1,8 +1,10 @@
 package com.guizhou.survey.exam.mapper;
 
 import com.guizhou.survey.auth.api.vo.SchoolScopeVO;
+import com.guizhou.survey.auth.api.vo.UserRegionCountVO;
 import com.guizhou.survey.exam.mapper.model.AnswerParticipantAggregate;
 import com.guizhou.survey.exam.mapper.model.AnswerTrendPoint;
+import com.guizhou.survey.exam.mapper.model.SchoolSubmissionCount;
 import com.guizhou.survey.exam.mapper.model.ScopedUserAnswerStat;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -10,7 +12,7 @@ import org.apache.ibatis.annotations.Param;
 import java.time.LocalDateTime;
 import java.util.List;
 
-/** 报表聚合查询；单表但需要数据库聚合，因此使用显式 XML。 */
+/** 报表聚合查询，使用显式 XML。 */
 @Mapper
 public interface AnswerReportMapper {
 
@@ -28,6 +30,10 @@ public interface AnswerReportMapper {
             @Param("questionnaireId") Integer questionnaireId,
             @Param("scopes") List<SchoolScopeVO> scopes);
 
+    /** 按授权学校汇总当前有效名单中的已提交人数。 */
+    List<SchoolSubmissionCount> selectScopedSchoolSubmittedCounts(
+            @Param("questionnaireId") Integer questionnaireId, @Param("schoolIds") List<String> schoolIds);
+
     /** 一次构建全量学校聚合快照：每个有效应签账号一行，未提交时 answer 聚合字段为空。 */
     List<ScopedUserAnswerStat> selectAllEligibleUserStats(
             @Param("questionnaireId") Integer questionnaireId);
@@ -36,10 +42,8 @@ public interface AnswerReportMapper {
     AnswerParticipantAggregate selectQuestionnaireAggregate(
             @Param("questionnaireId") Integer questionnaireId);
 
-    List<Long> selectSubmittedUserIdsPage(
-            @Param("questionnaireId") Integer questionnaireId,
-            @Param("afterId") Long afterId,
-            @Param("limit") int limit);
+    /** 按地区统计当前有效名单中提交过该卷的去重人数。 */
+    List<UserRegionCountVO> selectSubmittedRegionCounts(@Param("questionnaireId") Integer questionnaireId);
 
     List<AnswerTrendPoint> selectTrendByHour(
             @Param("questionnaireId") Integer questionnaireId,

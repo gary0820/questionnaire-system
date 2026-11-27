@@ -34,18 +34,6 @@ public class AnswerExportExecutorConfig {
         return executor;
     }
 
-    @Bean(name = "reportAggregationExecutor")
-    public ThreadPoolTaskExecutor reportAggregationExecutor() {
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(8);
-        executor.setMaxPoolSize(8);
-        executor.setQueueCapacity(128);
-        executor.setThreadNamePrefix("report-aggregation-");
-        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
-        executor.initialize();
-        return executor;
-    }
-
     /** 已答卷总数按问卷并行去重；固定四路避免整表组合去重和线程膨胀。 */
     @Bean(name = "latestAnswerCountExecutor")
     public ThreadPoolTaskExecutor latestAnswerCountExecutor() {

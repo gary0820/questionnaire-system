@@ -6,6 +6,7 @@ import java.util.List;
 public final class AdminPermissions {
     public static final String REPORT_VIEW = PermissionCodes.REPORT_VIEW;
     public static final String REPORT_EXPORT = PermissionCodes.REPORT_EXPORT;
+    public static final String REPORT_EXPORT_ALL = PermissionCodes.REPORT_EXPORT_ALL;
     public static final String USER_MANAGE = PermissionCodes.USER_VIEW;
 
     private AdminPermissions() { }

@@ -19,8 +19,6 @@ import com.guizhou.survey.exam.mapper.model.AnswerParticipantAggregate;
 import com.guizhou.survey.exam.mapper.model.AnswerTrendPoint;
 import com.guizhou.survey.exam.service.AnswerReportService;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.core.task.TaskExecutor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -36,7 +34,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.concurrent.CompletableFuture;
 
 /** exam 侧报表聚合：只返回原始计数，不计算百分比。 */
 @Service
@@ -44,8 +41,6 @@ import java.util.concurrent.CompletableFuture;
 public class AnswerReportServiceImpl implements AnswerReportService {
     private static final int USER_BATCH_SIZE = 1000;
     private static final int USER_PAGE_SIZE = 5000;
-    private static final int PROFILE_USER_PAGE_SIZE = 20_000;
-    private static final int PROFILE_AGGREGATION_PARALLELISM = 8;
     private static final Duration PROFILE_CACHE_TTL = Duration.ofMinutes(5);
     /** 缓存键追加名单/答卷版本，避免名单变化后旧分子与新分母混用。 */
     private static final String PROFILE_CACHE_PREFIX =
@@ -55,19 +50,16 @@ public class AnswerReportServiceImpl implements AnswerReportService {
     private final AuthUserClient authUserClient;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
-    private final TaskExecutor reportAggregationExecutor;
 
     public AnswerReportServiceImpl(
             AnswerReportMapper answerReportMapper,
             AuthUserClient authUserClient,
             StringRedisTemplate redis,
-            ObjectMapper objectMapper,
-            @Qualifier("reportAggregationExecutor") TaskExecutor reportAggregationExecutor) {
+            ObjectMapper objectMapper) {
         this.answerReportMapper = answerReportMapper;
         this.authUserClient = authUserClient;
         this.redis = redis;
         this.objectMapper = objectMapper;
-        this.reportAggregationExecutor = reportAggregationExecutor;
     }
 
     @Override
@@ -205,9 +197,7 @@ public class AnswerReportServiceImpl implements AnswerReportService {
     }
 
     /**
-     * 按用户 ID 游标分页读取已答卷用户，并增量累计城市/区县人数。
-     * 每页 5000 个 ID 交给 auth 聚合成少量地区行，最多 8 页并发处理；
-     * 城市和区县接口共用 5 分钟缓存。
+     * 由数据库去重并聚合到区县，城市和区县接口共用 5 分钟缓存。
      */
     private SubmittedProfileCounts countSubmittedProfiles(Integer questionnaireId) {
         // 读取和写入必须使用同一个版本键：计算过程中若名单/答卷版本推进，
@@ -218,63 +208,26 @@ public class AnswerReportServiceImpl implements AnswerReportService {
             return cached;
         }
 
-        Map<CityCounty, Long> regionCounts = new HashMap<>();
-        long totalPeople = 0;
-        Long afterId = 0L;
-        List<CompletableFuture<List<UserRegionCountVO>>> futures =
-                new ArrayList<>(PROFILE_AGGREGATION_PARALLELISM);
-        while (true) {
-            List<Long> page = answerReportMapper.selectSubmittedUserIdsPage(
-                    questionnaireId, afterId, PROFILE_USER_PAGE_SIZE);
-            if (page.isEmpty()) {
-                break;
-            }
-            totalPeople += page.size();
-            List<Long> immutablePage = List.copyOf(page);
-            futures.add(CompletableFuture.supplyAsync(
-                    () -> authUserClient.countRegionsByIds(immutablePage).orThrow(),
-                    reportAggregationExecutor));
-            if (futures.size() == PROFILE_AGGREGATION_PARALLELISM) {
-                mergeRegionCounts(futures, regionCounts);
-                futures.clear();
-            }
-            afterId = page.get(page.size() - 1);
-            if (page.size() < PROFILE_USER_PAGE_SIZE) {
-                break;
-            }
-        }
-        mergeRegionCounts(futures, regionCounts);
-
-        SubmittedProfileCounts result = toProfileCounts(totalPeople, regionCounts);
-        writeProfileCache(cacheKey, result);
+        List<UserRegionCountVO> regions = answerReportMapper.selectSubmittedRegionCounts(questionnaireId);
+        long totalPeople = regions.stream().mapToLong(region -> longValue(region.getCount())).sum();
+        CachedProfileCounts counts = new CachedProfileCounts(totalPeople, regions);
+        SubmittedProfileCounts result = toProfileCounts(counts);
+        writeProfileCache(cacheKey, counts);
         return result;
     }
 
-    private void mergeRegionCounts(
-            List<CompletableFuture<List<UserRegionCountVO>>> futures,
-            Map<CityCounty, Long> regionCounts) {
-        for (CompletableFuture<List<UserRegionCountVO>> future : futures) {
-            for (UserRegionCountVO region : future.join()) {
-                regionCounts.merge(
-                        new CityCounty(region.getCity(), region.getCounty()),
-                        longValue(region.getCount()), Long::sum);
-            }
-        }
-    }
-
-    private SubmittedProfileCounts toProfileCounts(
-            long totalPeople, Map<CityCounty, Long> regionCounts) {
+    private SubmittedProfileCounts toProfileCounts(CachedProfileCounts counts) {
         Map<String, Integer> cityCounts = new HashMap<>();
         Map<CityCounty, Integer> countyCounts = new HashMap<>();
         long matchedPeople = 0;
-        for (Map.Entry<CityCounty, Long> entry : regionCounts.entrySet()) {
-            int count = toInt(entry.getValue());
+        for (UserRegionCountVO region : counts.regionCounts()) {
+            int count = toInt(longValue(region.getCount()));
             matchedPeople += count;
-            cityCounts.merge(entry.getKey().city(), count, Integer::sum);
-            countyCounts.merge(entry.getKey(), count, Integer::sum);
+            cityCounts.merge(region.getCity(), count, Integer::sum);
+            countyCounts.merge(new CityCounty(region.getCity(), region.getCounty()), count, Integer::sum);
         }
         return new SubmittedProfileCounts(
-                cityCounts, countyCounts, Math.max(0, totalPeople - matchedPeople));
+                cityCounts, countyCounts, Math.max(0, counts.totalPeople() - matchedPeople));
     }
 
     /**
@@ -313,34 +266,19 @@ public class AnswerReportServiceImpl implements AnswerReportService {
             }
             CachedProfileCounts cached = objectMapper.readValue(
                     json, new TypeReference<CachedProfileCounts>() {});
-            Map<CityCounty, Long> regionCounts = new HashMap<>();
-            for (UserRegionCountVO region : cached.regionCounts()) {
-                regionCounts.merge(
-                        new CityCounty(region.getCity(), region.getCounty()),
-                        longValue(region.getCount()), Long::sum);
-            }
-            return toProfileCounts(cached.totalPeople(), regionCounts);
+            return toProfileCounts(cached);
         } catch (Exception exception) {
             log.warn("[地区报表] 读取缓存失败 key={}", cacheKey, exception);
             return null;
         }
     }
 
-    private void writeProfileCache(String cacheKey, SubmittedProfileCounts counts) {
+    private void writeProfileCache(String cacheKey, CachedProfileCounts counts) {
         if (cacheKey == null) {
             return;
         }
         try {
-            long totalPeople = counts.cityCounts().values().stream()
-                    .mapToLong(Integer::longValue)
-                    .sum() + counts.missingProfiles();
-            List<UserRegionCountVO> regions = counts.countyCounts().entrySet().stream()
-                    .map(entry -> new UserRegionCountVO(
-                            entry.getKey().city(), entry.getKey().county(),
-                            entry.getValue().longValue()))
-                    .toList();
-            String json = objectMapper.writeValueAsString(
-                    new CachedProfileCounts(totalPeople, regions));
+            String json = objectMapper.writeValueAsString(counts);
             redis.opsForValue().set(cacheKey, json, PROFILE_CACHE_TTL);
         } catch (Exception exception) {
             log.warn("[地区报表] 写入缓存失败 key={}", cacheKey, exception);

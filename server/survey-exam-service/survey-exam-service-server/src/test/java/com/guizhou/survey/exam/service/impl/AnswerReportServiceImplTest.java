@@ -33,12 +33,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -54,7 +54,7 @@ class AnswerReportServiceImplTest {
         lenient().when(redis.opsForValue()).thenReturn(valueOperations);
         lenient().when(valueOperations.get(anyString())).thenReturn(null);
         service = new AnswerReportServiceImpl(
-                answerReportMapper, authUserClient, redis, new ObjectMapper(), Runnable::run);
+                answerReportMapper, authUserClient, redis, new ObjectMapper());
     }
 
     @Test
@@ -121,12 +121,10 @@ class AnswerReportServiceImplTest {
 
     @Test
     void countByCityReturnsSortedDeduplicatedPeople() {
-        when(answerReportMapper.selectSubmittedUserIdsPage(1, 0L, 20_000))
-                .thenReturn(List.of(1L, 2L, 3L));
-        when(authUserClient.countRegionsByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
+        when(answerReportMapper.selectSubmittedRegionCounts(1)).thenReturn(List.of(
                 new UserRegionCountVO("贵阳市", "云岩区", 1L),
                 new UserRegionCountVO("贵阳市", "南明区", 1L),
-                new UserRegionCountVO("遵义市", "红花岗区", 1L))));
+                new UserRegionCountVO("遵义市", "红花岗区", 1L)));
 
         List<AnswerCityCountVO> result = service.countByCity(1);
 
@@ -134,24 +132,26 @@ class AnswerReportServiceImplTest {
                 new AnswerCityCountVO("贵阳市", 2),
                 new AnswerCityCountVO("遵义市", 1)
         ), result);
+        verifyNoInteractions(authUserClient);
     }
 
     @Test
-    void countByCountyKeepsCityCountyPairAndMissingCounty() {
-        when(answerReportMapper.selectSubmittedUserIdsPage(1, 0L, 20_000))
-                .thenReturn(List.of(1L, 2L, 3L));
-        when(authUserClient.countRegionsByIds(List.of(1L, 2L, 3L))).thenReturn(Result.ok(List.of(
+    void countByCountyKeepsCityCountyPairAndMissingDistricts() {
+        when(answerReportMapper.selectSubmittedRegionCounts(1)).thenReturn(List.of(
                 new UserRegionCountVO("贵阳市", "云岩区", 1L),
+                new UserRegionCountVO(null, null, 2L),
                 new UserRegionCountVO("贵阳市", null, 1L),
-                new UserRegionCountVO("遵义市", "红花岗区", 1L))));
+                new UserRegionCountVO("遵义市", "红花岗区", 1L)));
 
         List<AnswerCountyCountVO> result = service.countByCounty(1);
 
         assertEquals(List.of(
+                new AnswerCountyCountVO(null, null, 2),
                 new AnswerCountyCountVO("贵阳市", null, 1),
                 new AnswerCountyCountVO("贵阳市", "云岩区", 1),
                 new AnswerCountyCountVO("遵义市", "红花岗区", 1)
         ), result);
+        verifyNoInteractions(authUserClient);
     }
 
     @Test
@@ -169,18 +169,18 @@ class AnswerReportServiceImplTest {
                 new AnswerCityCountVO("贵阳市", 2),
                 new AnswerCityCountVO("遵义市", 1)
         ), result);
-        verify(answerReportMapper, never()).selectSubmittedUserIdsPage(any(), any(), anyInt());
+        verify(answerReportMapper, never()).selectSubmittedRegionCounts(any());
     }
 
     @Test
     void profileCacheMovesToNewKeyWhenRosterVersionChanges() {
         when(valueOperations.get(RedisKeys.SCOPED_SUMMARY_GLOBAL_VERSION)).thenReturn("8");
         when(valueOperations.get(RedisKeys.scopedSummaryAnswerVersion(1))).thenReturn("11");
-        when(answerReportMapper.selectSubmittedUserIdsPage(1, 0L, 20_000)).thenReturn(List.of());
+        when(answerReportMapper.selectSubmittedRegionCounts(1)).thenReturn(List.of());
 
         assertEquals(List.of(), service.countByCity(1));
 
-        verify(answerReportMapper).selectSubmittedUserIdsPage(1, 0L, 20_000);
+        verify(answerReportMapper).selectSubmittedRegionCounts(1);
         verify(valueOperations).get("survey:exam:report:eligible-profile-counts:v2:8:11:1");
     }
 

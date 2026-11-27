@@ -16,6 +16,8 @@ import com.guizhou.survey.report.provider.AnswerDataProvider;
 import com.guizhou.survey.report.provider.dto.CityCountySubmittedDTO;
 import com.guizhou.survey.report.provider.dto.ParticipantsDTO;
 import com.guizhou.survey.report.provider.dto.TrendDTO;
+import com.guizhou.survey.report.service.AllQuestionnaireReportExportService;
+import com.guizhou.survey.report.service.ReportStatService;
 import com.guizhou.survey.report.service.impl.ReportStatServiceImpl;
 import com.guizhou.survey.report.vo.RegionStatVO;
 import org.junit.jupiter.api.AfterEach;
@@ -33,10 +35,12 @@ import static org.mockito.Mockito.*;
 class ScopedRegionReportTest {
     private ScopedReportClient scoped;
     private ReportStatServiceImpl service;
+    private AllQuestionnaireReportExportService allQuestionnaireExport;
 
     @BeforeEach
     void setup() {
         scoped = mock(ScopedReportClient.class);
+        allQuestionnaireExport = mock(AllQuestionnaireReportExportService.class);
         service = new ReportStatServiceImpl(
                 mock(AnswerDataProvider.class), mock(AuthUserClient.class), scoped,
                 new SyncTaskExecutor());
@@ -60,6 +64,7 @@ class ScopedRegionReportTest {
                 new ScopedSummaryVO.SchoolProgress(9007199254740995L, "甲市", "乙县", "中心小学", 30L, 12L, "TARGET", "S2")));
         summary.setTrend(List.of(new AnswerTrendVO("2026-11-12 10:00", 22)));
         when(scoped.summary(1, null, null, "hour")).thenReturn(Result.ok(summary));
+        when(scoped.schoolProgress(1)).thenReturn(Result.ok(summary.getSchools()));
     }
 
     @Test
@@ -108,6 +113,7 @@ class ScopedRegionReportTest {
                 new ScopedSummaryVO.SchoolProgress(3L, "甲市", "甲县", "未配名单学校", 0L, 0L, "NO_ROSTER")));
         summary.setTrend(List.of());
         when(scoped.summary(1, null, null, "hour")).thenReturn(Result.ok(summary));
+        when(scoped.schoolProgress(1)).thenReturn(Result.ok(summary.getSchools()));
 
         assertEquals(1, service.region(1, false).size());
         var allRows = service.region(1, true);
@@ -120,18 +126,12 @@ class ScopedRegionReportTest {
 
     @Test
     void exportCanExplicitlyIncludeZeroExpectedSchools() {
-        ScopedSummaryVO summary = new ScopedSummaryVO();
-        summary.setTotal(0L);
-        summary.setSubmitted(0L);
-        summary.setRepeat(0L);
-        summary.setSchools(List.of(
-                new ScopedSummaryVO.SchoolProgress(2L, "甲市", "甲县", "非目标小学", 0L, 0L, "NOT_TARGET")));
-        summary.setTrend(List.of());
-        when(scoped.summary(1, null, null, "hour")).thenReturn(Result.ok(summary));
+        when(scoped.schoolProgress(1)).thenReturn(Result.ok(List.of(
+                new ScopedSummaryVO.SchoolProgress(2L, "甲市", "甲县", "非目标小学", 0L, 0L, "NOT_TARGET"))));
 
-        String defaultCsv = new String(new ReportExportController(service).export(1, false).getBody(),
+        String defaultCsv = new String(new ReportExportController(service, allQuestionnaireExport).export(1, false).getBody(),
                 StandardCharsets.UTF_8);
-        String allCsv = new String(new ReportExportController(service).export(1, true).getBody(),
+        String allCsv = new String(new ReportExportController(service, allQuestionnaireExport).export(1, true).getBody(),
                 StandardCharsets.UTF_8);
 
         assertFalse(defaultCsv.contains("非目标小学"));
@@ -226,7 +226,7 @@ class ScopedRegionReportTest {
     @Test
     void csvContainsFullInstitutionIdentityAndExistingCounts() {
         sameNameSchools();
-        var response = new ReportExportController(service).export(1, false);
+        var response = new ReportExportController(service, allQuestionnaireExport).export(1, false);
         String csv = new String(response.getBody(), StandardCharsets.UTF_8);
         assertTrue(csv.startsWith("\uFEFF机构ID,学校ID,市州,区县,学校,机构,应填人数,已提交人数,完成率\r\n"));
         assertTrue(csv.contains("\"9007199254740993\",\"S1\",\"甲市\",\"甲县\",\"中心小学\""));
@@ -245,13 +245,14 @@ class ScopedRegionReportTest {
                 new ScopedSummaryVO.SchoolProgress(1L, "甲市", "甲县", "甲学校", 10L, 12L)));
         summary.setTrend(List.of());
         when(scoped.summary(1, null, null, "hour")).thenReturn(Result.ok(summary));
+        when(scoped.schoolProgress(1)).thenReturn(Result.ok(summary.getSchools()));
 
         var overview = service.overview(1);
         assertEquals(10, overview.getTotal());
         assertEquals(12, overview.getSubmitted());
         assertEquals(0, new BigDecimal("100.0").compareTo(overview.getRate()));
 
-        String csv = new String(new ReportExportController(service).export(1, false).getBody(),
+        String csv = new String(new ReportExportController(service, allQuestionnaireExport).export(1, false).getBody(),
                 StandardCharsets.UTF_8);
         assertTrue(csv.contains(",10,12,100.0%"));
     }
@@ -269,9 +270,10 @@ class ScopedRegionReportTest {
     @Test
     void exportEscapesEachIdentityField() {
         var row = RegionStatVO.forSchool(1L, "=甲市", "乙,县", "学校\"A", 0, 2);
-        var reports = mock(com.guizhou.survey.report.service.ReportStatService.class);
+        var reports = mock(ReportStatService.class);
         when(reports.region(1, false)).thenReturn(List.of(row));
-        String csv = new String(new ReportExportController(reports).export(1, false).getBody(), StandardCharsets.UTF_8);
+        String csv = new String(new ReportExportController(reports, allQuestionnaireExport).export(1, false).getBody(),
+                StandardCharsets.UTF_8);
         assertTrue(csv.contains("\"'=甲市\""));
         assertTrue(csv.contains("\"乙,县\""));
         assertTrue(csv.contains("\"学校\"\"A\""));
@@ -281,7 +283,7 @@ class ScopedRegionReportTest {
     void newIdentityFieldsDoNotBypassReportPermission() {
         UserContext.set(LoginUser.builder().role(Roles.EXAMINEE).build());
         assertThrows(BizException.class, () -> service.region(1));
-        assertThrows(BizException.class, () -> new ReportExportController(service).export(1, false));
+        assertThrows(BizException.class, () -> new ReportExportController(service, allQuestionnaireExport).export(1, false));
         verifyNoInteractions(scoped);
     }
 }

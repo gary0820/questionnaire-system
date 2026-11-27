@@ -157,26 +157,44 @@ class AnswerLatestRecordQueryXmlTest {
     }
 
     @Test
-    void submittedUserIdsPageFiltersEligibleRosterBeforePagination() {
+    void submittedRegionCountsDeduplicatesAndGroupsTheEligibleRosterInSql() {
         Map<String, Object> params = new HashMap<>();
         params.put("questionnaireId", 9);
-        params.put("afterId", 100L);
-        params.put("limit", 5000);
 
         String sql = boundSql(
-                "com.guizhou.survey.exam.mapper.AnswerReportMapper.selectSubmittedUserIdsPage", params)
+                "com.guizhou.survey.exam.mapper.AnswerReportMapper.selectSubmittedRegionCounts", params)
                 .replaceAll("\\s+", " ");
 
         assertThat(sql).contains(
+                "SELECT u.city, u.county, COUNT(*)",
                 "SELECT DISTINCT a.user_id",
                 "FORCE INDEX(idx_questionnaire_user)",
+                "a.questionnaire_id = ?",
+                "a.user_id > 0",
                 "JOIN survey_auth.exam_user AS u",
+                "u.id = submitted.user_id",
                 "u.status = 1",
                 "JOIN survey_auth.exam_role_questionnaire AS m",
+                "m.role_id = u.role_id",
                 "m.questionnaire_id = ?",
-                "a.user_id > ?",
-                "ORDER BY a.user_id",
-                "LIMIT ?");
+                "GROUP BY u.city, u.county")
+                .doesNotContain("LIMIT");
+    }
+
+    @Test
+    void scopedSchoolProgressCountsEachEligibleUserOnceWithinTheAuthorizedSchools() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("questionnaireId", 9);
+        params.put("schoolIds", List.of("S1", "S2"));
+        String statement = "com.guizhou.survey.exam.mapper.AnswerReportMapper.selectScopedSchoolSubmittedCounts";
+
+        assertThat(boundSql(statement, params).replaceAll("\\s+", " ")).contains(
+                "SELECT u.school_id AS schoolId, COUNT(*) AS submitted",
+                "u.status = 1", "m.role_id = u.role_id", "m.questionnaire_id = ?",
+                "u.school_id IN", "AND EXISTS", "a.questionnaire_id = m.questionnaire_id",
+                "a.user_id = u.id", "GROUP BY u.school_id");
+        params.put("schoolIds", List.of());
+        assertThat(boundSql(statement, params)).contains("AND 1 = 0");
     }
 
     @Test

@@ -199,6 +199,7 @@ VALUES
   (40000, NULL, '系统管理', 'M', NULL, NULL, NULL, 'el-icon-setting', 40, 1, 1),
   (1, 10000, '首页', 'C', '', 'Home', 'survey:report:view', 'el-icon-s-home', 10, 1, 1),
   (101, 1, '导出辖区汇总', 'F', NULL, NULL, 'survey:report:export', NULL, 10, 1, 1),
+  (102, 1, '导出全部试卷汇总', 'F', NULL, NULL, 'survey:report:export:all', NULL, 20, 1, 1),
   (2, 20000, '问卷管理', 'C', 'questionnaire', 'QuestionnaireManage', 'survey:questionnaire:view', 'el-icon-document', 10, 1, 1),
   (201, 2, '新增问卷', 'F', NULL, NULL, 'survey:questionnaire:add', NULL, 10, 1, 1),
   (202, 2, '编辑问卷', 'F', NULL, NULL, 'survey:questionnaire:edit', NULL, 20, 1, 1),
@@ -263,7 +264,8 @@ VALUES
   (200004, 2, 7),
   (200005, 2, 10000),
   (200006, 2, 30000),
-  (200007, 2, 702);
+  (200007, 2, 702),
+  (200008, 2, 102);
 
 INSERT INTO sys_role_menu (id, role_id, menu_id)
 SELECT
@@ -277,7 +279,7 @@ SELECT
 FROM sys_role AS role
 JOIN sys_menu AS menu
   ON (
-    menu.id IN (10000, 1, 101, 30000)
+    menu.id IN (10000, 1, 101, 102, 30000)
     OR menu.parent_id = 30000
     OR menu.parent_id IN (
       SELECT child.id
