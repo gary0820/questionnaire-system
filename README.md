@@ -232,6 +232,66 @@ mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
 - 验证：Nacos 控制台「服务管理 → 服务列表」能看到 5 个服务；
   浏览器打开 <http://localhost:8190/api/exam/questionnaires> 应返回 `{"code":0,...}`
 
+### SkyWalking 链路追踪（本地）
+
+SkyWalking 组件使用 Docker 运行，Java 服务仍然在宿主机通过 IDEA、Maven 或 `java -jar` 启动。
+OAP 使用 BanyanDB 保存链路数据，数据卷名为 `questionnaire-system_skywalking-banyandb-data`。
+
+启动 SkyWalking：
+
+```bash
+docker compose -f docker/docker-compose.yml --profile observability up -d skywalking-ui
+docker compose -f docker/docker-compose.yml --profile observability ps
+```
+
+访问地址：
+
+| 组件 | 地址 | 用途 |
+|---|---|---|
+| SkyWalking UI | <http://localhost:8080> | 查看服务拓扑和调用链 |
+| OAP HTTP | `127.0.0.1:12800` | UI 查询接口 |
+| OAP gRPC | `127.0.0.1:11800` | Java Agent 上报链路 |
+
+停止 SkyWalking（保留链路数据）：
+
+```bash
+docker compose -f docker/docker-compose.yml --profile observability stop skywalking-ui skywalking-oap skywalking-banyandb
+```
+
+使用仓库脚本启动带 Agent 的服务。脚本首次运行会把 Java Agent 下载到 `.tmp/skywalking-agent/`：
+
+```bash
+scripts/skywalking-agent.sh survey-gateway-service \
+  mvn -f server/pom.xml -pl survey-gateway-service spring-boot:run
+
+scripts/skywalking-agent.sh survey-exam-service-server \
+  mvn -f server/pom.xml -pl survey-exam-service/survey-exam-service-server spring-boot:run
+```
+
+其余服务对应的 `service_name` 如下：
+
+| 服务 | SkyWalking service name |
+|---|---|
+| 网关 | `survey-gateway-service` |
+| 认证 | `survey-auth-service-server` |
+| 题库 | `survey-question-service-server` |
+| 答题 | `survey-exam-service-server` |
+| 报表 | `survey-report-service-server` |
+
+使用 IDEA 或直接运行 JAR 前，先执行 `scripts/skywalking-agent.sh --prepare`。
+该命令会安装 Agent、启用 Spring Cloud Gateway 4.x 插件，并输出 Agent JAR 的绝对路径。
+把下面的 JVM 参数追加到 IDEA 的 VM options，或放在 `java -jar` 前：
+
+```text
+-javaagent:/绝对路径/.tmp/skywalking-agent/9.8.0/skywalking-agent/skywalking-agent.jar
+-Dskywalking.agent.service_name=survey-gateway-service
+-Dskywalking.collector.backend_service=127.0.0.1:11800
+```
+
+重启带 Agent 的服务后，可以访问 `http://localhost:8190/api/auth/v3/api-docs`
+生成一条从网关到认证服务的链路。在 [常规服务 → 服务](http://localhost:8080/General-Service/Services)
+刷新页面，使时间范围覆盖刚发出的请求，然后在 **Trace** 标签查看链路。
+
 ### 热部署：只有配置热更新
 
 ⚠️ **本项目不启用 Java 代码热部署**（devtools 已移除）。改 Java 代码要重新构建、重启进程。

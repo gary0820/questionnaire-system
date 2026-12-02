@@ -2,6 +2,7 @@ name: questionnaire-system
 
 # ============================================================
 # 本地开发中间件：MySQL 8.4 / Redis 7 / RabbitMQ 3.13 / Nacos 2.5.1
+# 可选观测组件：SkyWalking OAP/UI 10.2.0 + BanyanDB 0.8.0
 #
 # 端口和密码都对齐 server/nacos/dev/ 下的配置，改这里必须同步改那边：
 #   MySQL    → survey-{auth,question,exam}-service-server.yaml 的 spring.datasource
@@ -14,6 +15,7 @@ name: questionnaire-system
 #   docker compose -f docker/docker-compose.yml --profile local-infra up -d  启动全部本地中间件
 #   docker compose -f docker/docker-compose.yml ps           看健康状态
 #   docker compose -f docker/docker-compose.yml logs -f mysql
+#   docker compose -f docker/docker-compose.yml --profile observability up -d skywalking-ui
 #   docker compose -f docker/docker-compose.yml stop         停止（保留数据）
 #   docker compose -f docker/docker-compose.yml down -v      停止并清空数据（下次启动重新建库）
 #
@@ -156,9 +158,60 @@ services:
       - nacos-logs:/home/nacos/logs
     restart: unless-stopped
 
+  # ----------------------------------------------------------
+  # SkyWalking BanyanDB：本地链路数据持久化存储。
+  # 只在 observability profile 下启动，避免改变原有本地基础设施启动行为。
+  # ----------------------------------------------------------
+  skywalking-banyandb:
+    profiles: [observability]
+    image: apache/skywalking-banyandb:0.8.0
+    container_name: survey-skywalking-banyandb
+    command: standalone
+    volumes:
+      # 容器重建后继续使用原有链路数据。
+      - skywalking-banyandb-data:/data
+    restart: unless-stopped
+
+  # ----------------------------------------------------------
+  # SkyWalking OAP：11800 接收 Java Agent，12800 提供 UI/API 查询接口。
+  # ----------------------------------------------------------
+  skywalking-oap:
+    profiles: [observability]
+    image: apache/skywalking-oap-server:10.2.0
+    container_name: survey-skywalking-oap
+    depends_on:
+      - skywalking-banyandb
+    environment:
+      SW_STORAGE: banyandb
+      # OAP 通过 Compose 网络访问 BanyanDB 的 gRPC 接口。
+      SW_STORAGE_BANYANDB_TARGETS: skywalking-banyandb:17912
+      TZ: Asia/Shanghai
+    # 宿主机上的 Java Agent 和查询客户端通过本机回环地址访问 OAP。
+    ports:
+      - "127.0.0.1:${SKYWALKING_GRPC_PORT:-11800}:11800"
+      - "127.0.0.1:${SKYWALKING_HTTP_PORT:-12800}:12800"
+    restart: unless-stopped
+
+  # ----------------------------------------------------------
+  # SkyWalking UI：本机访问 http://localhost:8080。
+  # ----------------------------------------------------------
+  skywalking-ui:
+    profiles: [observability]
+    image: apache/skywalking-ui:10.2.0
+    container_name: survey-skywalking-ui
+    depends_on:
+      - skywalking-oap
+    environment:
+      SW_OAP_ADDRESS: http://skywalking-oap:12800
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${SKYWALKING_UI_PORT:-8080}:8080"
+    restart: unless-stopped
+
 volumes:
   mysql-data:
   redis-data:
   rabbitmq-data:
   nacos-data:
   nacos-logs:
+  skywalking-banyandb-data:
